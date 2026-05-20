@@ -1,0 +1,16 @@
+# 가상환경 무시
+.venv/
+venv/
+
+# 모든 위치의 .env 무시
+.env
+**/backend/.env
+
+# 파이썬 캐시 무시
+__pycache__/
+*.pyc
+
+# 시스템 및 DB 파일 무시
+.DS_Store
+*.db
+.vscode/
