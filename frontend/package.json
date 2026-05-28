@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "test:review-queue": "node scripts/review-queue-model.test.cjs",
     "start": "next start",
     "lint": "next lint"
   },
