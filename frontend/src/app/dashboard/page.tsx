@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useAuth } from '@/components/auth/AuthProvider';
 import PcfForm from '@/components/dashboard/PcfForm';
 import GovernanceDashboard from '@/components/dashboard/GovernanceDashboard';
+import ReviewQueuePanel from '@/components/dashboard/ReviewQueuePanel';
 import { DashboardCard } from '@/components/dashboard/DashboardCard';
 import { EmissionChart } from '@/components/dashboard/EmissionChart';
 import { Button } from '@/components/ui/button';
@@ -14,9 +15,12 @@ import apiClient from '@/lib/api';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState('governance');
-  const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
   const inspectionMode = true;
+  const [activeTab, setActiveTab] = useState(inspectionMode ? 'reviewQueue' : 'governance');
+  const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
+  const displayUser = user ?? (inspectionMode
+    ? { email: 'inspection@local', tier_level: 0, company_id: 0 }
+    : null);
 
   const openRevisionForm = (month: string) => {
     setRevisionMonth(month);
@@ -30,10 +34,10 @@ export default function DashboardPage() {
       const response = await apiClient.get('/api/pcf/rollup/1');
       return response.data;
     },
-    enabled: !!user
+    enabled: !!displayUser
   });
 
-  if (!user) return <div className="p-10 text-center font-medium text-slate-500 font-sans">인증 세션 확인 중...</div>;
+  if (!displayUser) return <div className="p-10 text-center font-medium text-slate-500 font-sans">인증 세션 확인 중...</div>;
 
   return (
     <div className="bg-slate-50 min-h-screen font-sans">
@@ -44,10 +48,10 @@ export default function DashboardPage() {
               <UserIcon className="w-7 h-7" />
             </div>
             <div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tighter">{user.email}</h1>
+              <h1 className="text-2xl font-black text-slate-900 tracking-tighter">{displayUser.email}</h1>
               <div className="flex items-center gap-3 mt-1">
                 <span className="text-[10px] font-black bg-blue-600 text-white px-2 py-0.5 rounded-full uppercase tracking-widest">
-                  Tier-{user.tier_level}
+                  Tier-{displayUser.tier_level}
                 </span>
                 <p className="text-[11px] text-slate-400 font-black uppercase tracking-[0.2em]">
                   공급망 탄소 관리 콘솔
@@ -95,6 +99,9 @@ export default function DashboardPage() {
                 <TabsTrigger value="governance" className="rounded-[14px] px-10 py-3 data-[state=active]:bg-white data-[state=active]:shadow-lg data-[state=active]:text-slate-900 font-black text-[11px] uppercase tracking-widest transition-all">
                   거버넌스 원장
                 </TabsTrigger>
+                <TabsTrigger value="reviewQueue" className="rounded-[14px] px-10 py-3 data-[state=active]:bg-white data-[state=active]:shadow-lg data-[state=active]:text-slate-900 font-black text-[11px] uppercase tracking-widest transition-all">
+                  검토 큐
+                </TabsTrigger>
                 <TabsTrigger value="submission" className="rounded-[14px] px-10 py-3 data-[state=active]:bg-white data-[state=active]:shadow-lg data-[state=active]:text-slate-900 font-black text-[11px] uppercase tracking-widest transition-all">
                   데이터 제출
                 </TabsTrigger>
@@ -110,6 +117,10 @@ export default function DashboardPage() {
             
             <TabsContent value="governance" className="mt-0 focus-visible:outline-none ring-0 outline-none">
               <GovernanceDashboard onOpenRevision={openRevisionForm} showInspectionData={inspectionMode} />
+            </TabsContent>
+
+            <TabsContent value="reviewQueue" className="mt-0 focus-visible:outline-none ring-0 outline-none">
+              <ReviewQueuePanel showInspectionData={inspectionMode} />
             </TabsContent>
             
             <TabsContent value="submission" className="mt-0 focus-visible:outline-none ring-0 outline-none">
