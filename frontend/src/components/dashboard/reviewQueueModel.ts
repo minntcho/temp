@@ -1,0 +1,230 @@
+export interface ReviewCandidate {
+  entity_id?: string;
+  canonical_name?: string;
+  matched_alias?: string;
+  similarity_score?: number;
+  message?: string;
+  observed?: number;
+  baseline?: number;
+}
+
+export interface ReviewQueueItem {
+  review_item_id?: number;
+  sub_id?: number;
+  field_path: string;
+  field_label?: string;
+  raw_value: string | number;
+  normalized_value?: string | number;
+  engine: string;
+  decision: string;
+  candidate_json: ReviewCandidate[];
+  confidence?: number;
+  ai_status?: string;
+  admin_action?: string;
+  queue_status?: string;
+  rfi_template_draft?: string | null;
+  created_at?: string | null;
+}
+
+export interface AgentDraft {
+  item_key: string;
+  review_item_id?: number;
+  raw_value: string | number;
+  suggested_action: string;
+  explanation: string;
+  rfi_question?: string;
+  target_entity_id?: string;
+  status: 'draft';
+  source: 'mock_agent';
+  created_at: string;
+}
+
+export interface TransformationRow {
+  item_key: string;
+  submission_label: string;
+  field_label: string;
+  raw_value: string;
+  normalized_value: string;
+  sl_decision: string;
+  sl_summary: string;
+  confidence_label: string;
+  ai_summary: string;
+  final_value: string;
+  decision_label: 'AI draft' | 'Waiting';
+  admin_action: string;
+}
+
+export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
+  {
+    review_item_id: 90001,
+    sub_id: 123,
+    field_path: 'activity_data.raw_input',
+    field_label: '소재명',
+    raw_value: '铝板',
+    normalized_value: '铝板',
+    engine: 'sklearn',
+    decision: 'mapped_candidate',
+    candidate_json: [
+      {
+        entity_id: 'MAT_ALUMINUM_SHEET',
+        canonical_name: 'Aluminum Sheet',
+        matched_alias: '铝板',
+        similarity_score: 1,
+      },
+    ],
+    confidence: 1,
+    ai_status: 'not_run',
+    admin_action: 'match_existing_material',
+    queue_status: 'OPEN',
+  },
+  {
+    review_item_id: 90002,
+    sub_id: 123,
+    field_path: 'activity_data.total_power',
+    field_label: '전력 사용량',
+    raw_value: '12000 kWh',
+    normalized_value: '12 MWh',
+    engine: 'sklearn',
+    decision: 'numeric_outlier',
+    candidate_json: [
+      {
+        message: 'mock baseline 대비 전력 사용량이 높습니다.',
+        observed: 12000,
+        baseline: 10000,
+      },
+    ],
+    confidence: 0.87,
+    ai_status: 'not_run',
+    admin_action: 'review_numeric_outlier',
+    queue_status: 'OPEN',
+  },
+  {
+    review_item_id: 90003,
+    sub_id: 124,
+    field_path: 'activity_data.raw_input',
+    field_label: '소재명',
+    raw_value: '高导热复合片',
+    normalized_value: '高导热复合片',
+    engine: 'sklearn',
+    decision: 'evidence_required',
+    candidate_json: [],
+    confidence: 0.12,
+    ai_status: 'not_run',
+    admin_action: 'request_evidence',
+    queue_status: 'OPEN',
+    rfi_template_draft: 'MSDS 또는 사양서를 증빙 파일로 첨부해 주세요.',
+  },
+];
+
+export function getReviewItemKey(item: ReviewQueueItem) {
+  if (item.review_item_id !== undefined && item.review_item_id !== null) {
+    return String(item.review_item_id);
+  }
+
+  return `${item.sub_id ?? 'draft'}-${item.field_path}-${String(item.raw_value)}`;
+}
+
+export function formatConfidence(confidence?: number) {
+  if (confidence === undefined || confidence === null) return '-';
+  return `${Math.round(confidence * 100)}%`;
+}
+
+export function candidateSummary(item: ReviewQueueItem) {
+  const first = item.candidate_json?.[0];
+  if (!first) return '후보 없음';
+
+  if (first.entity_id) {
+    return `${first.entity_id}${first.canonical_name ? ` · ${first.canonical_name}` : ''}`;
+  }
+
+  return first.message || '검사 신호 있음';
+}
+
+export function actionLabel(action?: string) {
+  const labels: Record<string, string> = {
+    match_existing_material: '매칭 확정',
+    review_numeric_outlier: '수치 확인',
+    request_evidence: '증빙 요청',
+    review_new_catalog_candidate: '신규 검토',
+  };
+
+  return labels[action || ''] || '직접 확인';
+}
+
+export function buildMockAgentDraft(item: ReviewQueueItem): AgentDraft {
+  const firstCandidate = item.candidate_json?.[0];
+  const itemKey = getReviewItemKey(item);
+  const base = {
+    item_key: itemKey,
+    review_item_id: item.review_item_id,
+    raw_value: item.raw_value,
+    status: 'draft' as const,
+    source: 'mock_agent' as const,
+    created_at: new Date().toISOString(),
+  };
+
+  if (item.decision === 'mapped_candidate' && firstCandidate?.entity_id) {
+    return {
+      ...base,
+      suggested_action: 'match_existing_material',
+      target_entity_id: firstCandidate.entity_id,
+      explanation:
+        `Mock agent draft: SKLearn matched this raw value to governance catalog entity ${firstCandidate.entity_id}. Admin should confirm the governance ID, not invent a new material.`,
+    };
+  }
+
+  if (item.decision === 'numeric_outlier') {
+    return {
+      ...base,
+      suggested_action: 'review_numeric_outlier',
+      explanation:
+        'Mock agent draft: the normalized number is retained, but the value is outside the current baseline band and should stay in manager review.',
+      rfi_question:
+        'Please confirm the reporting period, site scope, and source meter used for this activity value.',
+    };
+  }
+
+  if (item.decision === 'evidence_required') {
+    return {
+      ...base,
+      suggested_action: 'request_evidence',
+      explanation:
+        'Mock agent draft: no governance catalog entity is confident enough. This is not an error by itself if the submitter can provide evidence.',
+      rfi_question:
+        'Please attach evidence such as MSDS, product spec, supplier certificate, or an internal material master reference.',
+    };
+  }
+
+  return {
+    ...base,
+    suggested_action: item.admin_action || 'manual_review',
+    explanation:
+      'Mock agent draft: this item needs manager review because the current rule result does not authorize an automatic final value.',
+  };
+}
+
+export function buildTransformationRows(
+  items: ReviewQueueItem[],
+  draftsByItemKey: Record<string, AgentDraft>,
+): TransformationRow[] {
+  return items.map((item) => {
+    const itemKey = getReviewItemKey(item);
+    const draft = draftsByItemKey[itemKey];
+    const fallbackFinalValue = String(item.normalized_value ?? item.raw_value);
+
+    return {
+      item_key: itemKey,
+      submission_label: `#${String(item.sub_id ?? 0).padStart(5, '0')}`,
+      field_label: item.field_label || item.field_path,
+      raw_value: String(item.raw_value),
+      normalized_value: String(item.normalized_value ?? '-'),
+      sl_decision: item.decision,
+      sl_summary: candidateSummary(item),
+      confidence_label: formatConfidence(item.confidence),
+      ai_summary: draft?.explanation || 'AI draft has not been generated yet.',
+      final_value: draft?.target_entity_id || fallbackFinalValue,
+      decision_label: draft ? 'AI draft' : 'Waiting',
+      admin_action: draft?.suggested_action || item.admin_action || 'manual_review',
+    };
+  });
+}
