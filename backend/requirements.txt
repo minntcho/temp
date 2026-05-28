@@ -4,4 +4,8 @@ sqlalchemy
 pymysql
 cryptography
 pydantic
+bcrypt
 python-dotenv
+python-jose[cryptography]
+passlib[bcrypt]
+python-multipart

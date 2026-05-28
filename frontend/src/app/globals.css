@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Professional ESG Slate & Deep Blue Palette */
+    --background: 210 40% 98%;
+    --foreground: 224 71% 4%;
+    
+    --card: 0 0% 100%;
+    --card-foreground: 224 71% 4%;
+    
+    --popover: 0 0% 100%;
+    --popover-foreground: 224 71% 4%;
+    
+    /* Primary: Trustworthy Deep Blue */
+    --primary: 221 83% 43%;
+    --primary-foreground: 210 40% 98%;
+    
+    /* Secondary: Clean Slate Blue */
+    --secondary: 215 25% 27%;
+    --secondary-foreground: 210 40% 98%;
+    
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    
+    --accent: 210 40% 96%;
+    --accent-foreground: 222 47% 11%;
+    
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 221 83% 43%;
+    
+    /* Enterprise Radius */
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 222 47% 11%;
+    --foreground: 210 40% 98%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 222 47% 11%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+@layer components {
+  /* Subtle Shadows for Depth */
+  .shadow-subtle {
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  }
+  
+  /* EDC Masking Blur Effect */
+  .edc-mask {
+    @apply relative overflow-hidden;
+  }
+  .edc-mask::after {
+    content: '';
+    @apply absolute inset-0 backdrop-blur-[4px] bg-white/30 z-10;
+  }
+
+  /* AI Pulse Indicator */
+  .ai-pulse {
+    @apply relative flex h-2 w-2;
+  }
+  .ai-pulse-dot {
+    @apply animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75;
+  }
+}

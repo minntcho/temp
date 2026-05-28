@@ -1,0 +1,62 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: esg_schema
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: '1111'
+      MYSQL_DATABASE: 'esg_schema'
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - esg_network
+
+  backend:
+    build: ./backend
+    container_name: esg_backend
+    restart: always
+    environment:
+      - DATABASE_URL=mysql+pymysql://root:1111@db:3306/esg_schema
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_USER=root
+      - DB_PASSWORD=1111
+      - DB_NAME=esg_schema
+    ports:
+      - "8080:8000"
+    depends_on:
+      - db
+    networks:
+      - esg_network
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        - NEXT_PUBLIC_API_URL=http://localhost:8080
+    container_name: esg_frontend
+    restart: always
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - esg_network
+
+  agent:
+    build: ./agent
+    container_name: esg_agent
+    restart: always
+    depends_on:
+      - db
+    networks:
+      - esg_network
+
+volumes:
+  mysql_data:
+
+networks:
+  esg_network:
+    driver: bridge
