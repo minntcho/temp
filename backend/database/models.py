@@ -76,6 +76,7 @@ class Submission(Base):
     workflow_status = Column(String(20), default="DRAFT") # DRAFT, SUBMITTED, ACCEPTED, RFI_REQUESTED, OVERDUE
     dqr_level = Column(String(10), default="High")       # Proxy, Low, Medium, High
     dqr_reason = Column(String(255), nullable=True)      # 등급 판정 근거
+    rfi_reason = Column(Text, nullable=True)
     
     # [P3·P4·P5] 제출 타입 및 할당 방식 분기
     submission_type = Column(String(20), default="ACTIVITY") # ACTIVITY, EPD, COMPOSITION, PROXY

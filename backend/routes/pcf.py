@@ -9,6 +9,7 @@ from services.pcf_service import PCFService
 from services.ai_service import AIService
 from services.ruledb_service import RuleDBService
 from services.rollup_service import RollupService
+from services.review_queue_service import ReviewQueueService
 from routes.auth import get_current_user, TierChecker
 
 router = APIRouter(prefix="/api/pcf", tags=["PCF Calculation"])
@@ -74,6 +75,7 @@ def calculate_pcf(
         total_power=request.get('totalFactoryPower')
     )
     db.add(new_activity)
+    ReviewQueueService.create_review_logs(db, new_submission.sub_id, request)
     db.commit()
     
     return {

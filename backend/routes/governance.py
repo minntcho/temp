@@ -6,6 +6,7 @@ from database.connection import get_db
 from database.models import User
 from routes.auth import TierChecker
 from services.governance_service import GovernanceService
+from services.review_queue_service import ReviewQueueService
 
 router = APIRouter(prefix="/api/governance", tags=["Governance"])
 
@@ -47,3 +48,11 @@ def reject_submission(
 @router.get("/verify/{submission_id}")
 def verify_integrity(submission_id: int, db: Session = Depends(get_db)):
     return GovernanceService.verify_integrity(db, submission_id)
+
+
+@router.get("/review-queue")
+def get_review_queue(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    return {"items": ReviewQueueService.list_review_items(db)}
