@@ -104,4 +104,29 @@ assert.equal(thirdSeries.at(-3).month, '2026-06');
 assert.equal(thirdSeries.at(-2).month, '2026-07');
 assert.equal(thirdSeries.at(-1).month, '2026-08');
 
+let variedState = INITIAL_INJECTION_WORKFLOW_STATE;
+for (let index = 0; index < 8; index += 1) {
+  variedState = advanceInjectionWorkflow(variedState);
+}
+
+const generatedBatches = variedState.appliedBatches.slice(2);
+const generatedScenarioIds = new Set(generatedBatches.map((batch) => batch.scenario_id));
+assert(generatedScenarioIds.size >= 4);
+
+const generatedEffectTypes = new Set(
+  generatedBatches.flatMap((batch) => batch.queue_rows.map((row) => row.effect_type)),
+);
+assert(generatedEffectTypes.has('seasonal_recovery'));
+assert(generatedEffectTypes.has('production_energy_decoupling'));
+
+const generatedInitials = generatedBatches.map((batch) => batch.emission_point.initial_tco2e);
+const generatedInitialSteps = generatedInitials
+  .slice(1)
+  .map((value, index) => value - generatedInitials[index]);
+assert(new Set(generatedInitialSteps).size > 1);
+
+const generatedDeltas = generatedBatches.map((batch) => batch.emission_point.delta_tco2e);
+assert(generatedDeltas.some((value) => value > 0));
+assert(generatedDeltas.some((value) => value < 0));
+
 console.log('injection workflow model tests passed');
