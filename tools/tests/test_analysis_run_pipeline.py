@@ -44,17 +44,27 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             )
 
             initial_results = read_csv(out_dir / "analysis" / "initial_analysis_results.csv")
-            self.assertEqual(len(initial_results), 3)
+            self.assertEqual(len(initial_results), 4)
             self.assertEqual(
                 {row["reason_code"] for row in initial_results},
-                {"intensity_spike", "gradual_drift", "unit_error"},
+                {"intensity_spike", "gradual_drift", "unit_error", "missing_amount"},
             )
-            self.assertEqual({row["proxy_used"] for row in initial_results}, {"false"})
-            self.assertTrue(all(row["target_type"] == "monthly_observation" for row in initial_results))
-            self.assertTrue(all(row["target_id"].startswith("OBS-") for row in initial_results))
+            proxy_results = [row for row in initial_results if row["proxy_used"] == "true"]
+            self.assertEqual(len(proxy_results), 1)
+            self.assertEqual(proxy_results[0]["target_type"], "field_value")
+            self.assertEqual(proxy_results[0]["target_id"], "ACT-9203.total_power")
+            self.assertEqual(proxy_results[0]["raw_value"], "")
+            self.assertEqual(proxy_results[0]["normalized_value"], "12400")
+            self.assertEqual(proxy_results[0]["proxy_value"], "12400")
+            self.assertEqual(proxy_results[0]["proxy_reason"], "company_baseline_proxy")
+
+            non_proxy_results = [row for row in initial_results if row["proxy_used"] == "false"]
+            self.assertEqual(len(non_proxy_results), 3)
+            self.assertTrue(all(row["target_type"] == "monthly_observation" for row in non_proxy_results))
+            self.assertTrue(all(row["target_id"].startswith("OBS-") for row in non_proxy_results))
 
             queue_items = read_csv(out_dir / "analysis" / "review_queue_items.csv")
-            self.assertEqual(len(queue_items), 3)
+            self.assertEqual(len(queue_items), 4)
             self.assertEqual(
                 {row["initial_result_id"] for row in queue_items},
                 {row["initial_result_id"] for row in initial_results},
@@ -69,10 +79,12 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(item_by_reason["intensity_spike"]["item_type"], "ANOMALY_REVIEW")
             self.assertEqual(item_by_reason["gradual_drift"]["item_type"], "ANOMALY_REVIEW")
             self.assertEqual(item_by_reason["unit_error"]["item_type"], "FIELD_REVIEW")
+            self.assertEqual(item_by_reason["missing_amount"]["item_type"], "PROXY_REVIEW")
+            self.assertEqual(item_by_reason["missing_amount"]["auto_status"], "AUTO_WATCH")
 
             self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 1)
-            self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 3)
-            self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 3)
+            self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 4)
+            self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 4)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:

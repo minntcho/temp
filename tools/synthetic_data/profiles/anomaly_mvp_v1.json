@@ -158,5 +158,23 @@
       { "anomaly_event_id": "AE-0002", "company_id": 9106, "target_grain": "line", "target_id": "LINE-9106-001", "activity_type": "steam", "start_period": "2026-03", "end_period": "2026-05", "anomaly_type": "gradual_drift", "severity": "medium", "direction": "up", "root_cause": "steam_trap_leak" },
       { "anomaly_event_id": "AE-0003", "company_id": 9115, "target_grain": "meter", "target_id": "MTR-9115-NATURAL_GAS-001", "activity_type": "natural_gas", "start_period": "2026-05", "end_period": "2026-05", "anomaly_type": "unit_error", "severity": "high", "direction": "up", "root_cause": "unit_reported_as_m3_instead_of_nm3" }
     ]
+  },
+  "analysis": {
+    "proxy_cases": [
+      {
+        "target_type": "field_value",
+        "target_id": "ACT-9203.total_power",
+        "raw_value": "",
+        "normalized_value": 12400,
+        "metric": "electricity_amount",
+        "auto_status": "AUTO_WATCH",
+        "score": 0.62,
+        "severity": "MEDIUM",
+        "reason_code": "missing_amount",
+        "proxy_value": 12400,
+        "proxy_reason": "company_baseline_proxy",
+        "item_type": "PROXY_REVIEW"
+      }
+    ]
   }
 }
