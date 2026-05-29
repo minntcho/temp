@@ -1,0 +1,282 @@
+{
+  "profile_name": "review_smoke",
+  "reporting_month": "2026-05",
+  "id_start": 9001,
+  "companies": [
+    {
+      "company_id": 9001,
+      "company_name": "LG Energy Solution Synthetic",
+      "tier_level": 0
+    },
+    {
+      "company_id": 9002,
+      "company_name": "Alpha Metal Synthetic",
+      "tier_level": 1
+    },
+    {
+      "company_id": 9003,
+      "company_name": "Thermal Composite Synthetic",
+      "tier_level": 1
+    }
+  ],
+  "sites": [
+    {
+      "site_id": 9001,
+      "company_id": 9001,
+      "site_name": "Ochangg Energy Plant 001",
+      "is_active": 1,
+      "note": "canonical synthetic plant"
+    },
+    {
+      "site_id": 9002,
+      "company_id": 9002,
+      "site_name": "Gumi Module Plant 003",
+      "is_active": 1,
+      "note": "site alias cases may use Gumi"
+    },
+    {
+      "site_id": 9003,
+      "company_id": 9003,
+      "site_name": "Nanjing Cell Plant 007",
+      "is_active": 1,
+      "note": "multilingual material cases"
+    }
+  ],
+  "products": [
+    {
+      "product_id": 9001,
+      "product_name": "Battery Pack Synthetic",
+      "company_id": 9001
+    },
+    {
+      "product_id": 9002,
+      "product_name": "Aluminum Panel Synthetic",
+      "company_id": 9002
+    },
+    {
+      "product_id": 9003,
+      "product_name": "Thermal Composite Sheet Synthetic",
+      "company_id": 9003
+    }
+  ],
+  "cases": [
+    {
+      "scenario_key": "material_zh_alias",
+      "company_id": 9002,
+      "product_id": 9002,
+      "site_id": 9003,
+      "decision": "mapped_candidate",
+      "total_tco2eq": 2.4,
+      "source": {
+        "source_type": "manual_csv",
+        "source_ref": "manual_upload_001.csv",
+        "source_row_id": "MAN-00000001"
+      },
+      "activity": {
+        "raw_input": "铝板",
+        "normalized_material": "",
+        "raw_input_data": 100,
+        "total_power": 850
+      },
+      "review": {
+        "field_path": "activity_data.raw_input",
+        "field_label": "소재명",
+        "raw_value": "铝板",
+        "normalized_value": "铝板",
+        "ai_suggestion": "MAT_ALUMINUM_SHEET",
+        "admin_action": "match_existing_material",
+        "confidence": 1.0,
+        "candidate_json": [
+          {
+            "entity_type": "material",
+            "entity_id": "MAT_ALUMINUM_SHEET",
+            "canonical_name": "Aluminum Sheet",
+            "matched_alias": "铝板",
+            "language_code": "zh",
+            "similarity_score": 1.0,
+            "exact_match": true
+          }
+        ]
+      }
+    },
+    {
+      "scenario_key": "material_british_spelling",
+      "company_id": 9002,
+      "product_id": 9002,
+      "site_id": 9002,
+      "decision": "mapped_candidate",
+      "total_tco2eq": 2.1,
+      "source": {
+        "source_type": "supplier_csv",
+        "source_ref": "supplier_energy_report_batch_001.csv",
+        "source_row_id": "SUP-00000001"
+      },
+      "activity": {
+        "raw_input": "Aluminium Sheet",
+        "normalized_material": "",
+        "raw_input_data": 90,
+        "total_power": 900
+      },
+      "review": {
+        "field_path": "activity_data.raw_input",
+        "field_label": "소재명",
+        "raw_value": "Aluminium Sheet",
+        "normalized_value": "Aluminium Sheet",
+        "ai_suggestion": "MAT_ALUMINUM_SHEET",
+        "admin_action": "match_existing_material",
+        "confidence": 0.94,
+        "candidate_json": [
+          {
+            "entity_type": "material",
+            "entity_id": "MAT_ALUMINUM_SHEET",
+            "canonical_name": "Aluminum Sheet",
+            "matched_alias": "Aluminium Sheet",
+            "language_code": "en",
+            "similarity_score": 0.94,
+            "exact_match": false
+          }
+        ]
+      }
+    },
+    {
+      "scenario_key": "material_evidence_required",
+      "company_id": 9003,
+      "product_id": 9003,
+      "site_id": 9003,
+      "decision": "evidence_required",
+      "total_tco2eq": 4.9,
+      "rfi_reason": "신규 소재 증빙 필요",
+      "source": {
+        "source_type": "email_jsonl",
+        "source_ref": "email_dump_2026_05.jsonl",
+        "source_row_id": "MAIL-00000001"
+      },
+      "activity": {
+        "raw_input": "高导热复合片",
+        "normalized_material": "",
+        "raw_input_data": 50,
+        "total_power": 450
+      },
+      "review": {
+        "field_path": "activity_data.raw_input",
+        "field_label": "소재명",
+        "raw_value": "高导热复合片",
+        "normalized_value": "高导热复合片",
+        "ai_suggestion": "evidence_required",
+        "admin_action": "request_evidence",
+        "confidence": 0.12,
+        "candidate_json": [],
+        "rfi_template_draft": "MSDS 또는 사양서를 증빙 파일로 첨부해 주세요."
+      }
+    },
+    {
+      "scenario_key": "power_numeric_outlier",
+      "company_id": 9002,
+      "product_id": 9002,
+      "site_id": 9002,
+      "decision": "numeric_outlier",
+      "total_tco2eq": 12.0,
+      "source": {
+        "source_type": "ems_meter_jsonl",
+        "source_ref": "meter_readings_2026_05.jsonl",
+        "source_row_id": "EMS-202605-00000001"
+      },
+      "activity": {
+        "raw_input": "Aluminum Sheet",
+        "normalized_material": "",
+        "raw_input_data": 100,
+        "total_power": 12000
+      },
+      "review": {
+        "field_path": "activity_data.total_power",
+        "field_label": "전력 사용량",
+        "raw_value": "12000 kWh",
+        "normalized_value": "12 MWh",
+        "ai_suggestion": "baseline_power_outlier",
+        "admin_action": "review_numeric_outlier",
+        "confidence": 0.87,
+        "candidate_json": [
+          {
+            "metric": "total_power",
+            "message": "baseline 대비 전력 사용량이 높습니다.",
+            "observed": 12000,
+            "baseline": 10000
+          }
+        ]
+      }
+    },
+    {
+      "scenario_key": "power_unit_normalization_kwh",
+      "company_id": 9001,
+      "product_id": 9001,
+      "site_id": 9001,
+      "decision": "valid_by_rule",
+      "total_tco2eq": 6.1,
+      "source": {
+        "source_type": "erp_energy_csv",
+        "source_ref": "erp_energy_2026_05.csv",
+        "source_row_id": "ERP-202605-00000001"
+      },
+      "activity": {
+        "raw_input": "Copper Foil",
+        "normalized_material": "",
+        "raw_input_data": 80,
+        "total_power": 13600
+      },
+      "review": {
+        "field_path": "activity_data.total_power",
+        "field_label": "전력 사용량",
+        "raw_value": "13600 kWh",
+        "normalized_value": "13.6 MWh",
+        "ai_suggestion": "unit_normalization_check",
+        "admin_action": "direct_confirm",
+        "confidence": 1.0,
+        "candidate_json": [
+          {
+            "metric": "total_power",
+            "message": "kWh to MWh deterministic unit conversion fixture",
+            "observed": 13600,
+            "normalized": 13.6
+          }
+        ]
+      }
+    },
+    {
+      "scenario_key": "site_alias_gumi",
+      "company_id": 9002,
+      "product_id": 9002,
+      "site_id": 9002,
+      "decision": "ambiguous_candidates",
+      "total_tco2eq": 3.2,
+      "source": {
+        "source_type": "field_notes_txt",
+        "source_ref": "field_notes_2026_05.txt",
+        "source_row_id": "FIELD-00000001"
+      },
+      "activity": {
+        "raw_input": "Aluminum Sheet",
+        "normalized_material": "",
+        "raw_input_data": 75,
+        "total_power": 13.6
+      },
+      "review": {
+        "field_path": "submission.site_id",
+        "field_label": "공장명",
+        "raw_value": "Gumi",
+        "normalized_value": "Gumi",
+        "ai_suggestion": "SITE-9002",
+        "admin_action": "select_governance_site",
+        "confidence": 0.72,
+        "candidate_json": [
+          {
+            "entity_type": "site",
+            "entity_id": "SITE-9002",
+            "canonical_name": "Gumi Module Plant 003",
+            "matched_alias": "Gumi",
+            "similarity_score": 0.72
+          }
+        ]
+      }
+    }
+  ]
+}
