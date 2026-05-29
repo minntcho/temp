@@ -79,10 +79,10 @@ export default function InjectionWorkflowPanel({
 
       <CardContent className="space-y-6 p-8">
         <div className="grid gap-4 lg:grid-cols-4">
-          <Metric icon={<FileJson2 className="h-4 w-4" />} label="Batch" value={summary.batchLabel} />
-          <Metric icon={<Workflow className="h-4 w-4" />} label="Analysis run" value={summary.analysisRunLabel} />
-          <Metric icon={<ArrowRight className="h-4 w-4" />} label="Initial results" value={String(summary.initialResultCount)} />
-          <Metric icon={<ListChecks className="h-4 w-4" />} label="Queue items" value={String(summary.queueItemCount)} />
+          <Metric icon={<FileJson2 className="h-4 w-4" />} label="Latest batch" value={summary.batchLabel} />
+          <Metric icon={<Workflow className="h-4 w-4" />} label="Latest analysis" value={summary.analysisRunLabel} />
+          <Metric icon={<ArrowRight className="h-4 w-4" />} label="Injected batches" value={String(summary.injectedBatchCount)} />
+          <Metric icon={<ListChecks className="h-4 w-4" />} label="Queue items total" value={String(summary.queueItemCount)} />
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
@@ -94,7 +94,9 @@ export default function InjectionWorkflowPanel({
               <StateLine label="period" value={currentBatch?.period ?? '-'} />
               <StateLine label="scenario" value={currentBatch?.scenario_id ?? '-'} />
               <StateLine label="random_seed" value={currentBatch ? String(currentBatch.random_seed) : '-'} />
-              <StateLine label="submitted_rows" value={String(summary.submittedRowCount)} />
+              <StateLine label="latest_submitted_rows" value={currentBatch ? String(currentBatch.submitted_row_count) : '-'} />
+              <StateLine label="submitted_rows_total" value={String(summary.submittedRowCount)} />
+              <StateLine label="initial_results_total" value={String(summary.initialResultCount)} />
             </div>
           </div>
 

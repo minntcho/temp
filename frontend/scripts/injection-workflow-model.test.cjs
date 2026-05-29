@@ -61,6 +61,7 @@ const firstSummary = buildInjectionWorkflowSummary(firstState);
 assert.equal(firstSummary.batchLabel, 'IB-202606-0042');
 assert.equal(firstSummary.analysisRunLabel, 'AR-0002');
 assert.equal(firstSummary.queueItemCount, 3);
+assert.equal(firstSummary.injectedBatchCount, 1);
 
 const firstQueueRows = buildInjectionReviewQueueRows(firstState);
 assert.equal(firstQueueRows.length, 3);
@@ -83,9 +84,24 @@ const secondSeries = buildInjectionEmissionSeries(secondState);
 assert.equal(secondSeries.at(-2).month, '2026-06');
 assert.equal(secondSeries.at(-1).month, '2026-07');
 assert.equal(secondState.appliedBatches.length, 2);
+assert.equal(buildInjectionReviewQueueRows(secondState).length, 6);
 
-const wrappedState = advanceInjectionWorkflow(secondState);
-assert.equal(wrappedState.currentBatch.batch_id, 'IB-202606-0042');
-assert.equal(wrappedState.appliedBatches.length, 1);
+const thirdState = advanceInjectionWorkflow(secondState);
+assert.equal(thirdState.currentBatch.batch_id, 'IB-202608-0044');
+assert.equal(thirdState.currentBatch.analysis_run_id, 'AR-0004');
+assert.equal(thirdState.currentBatch.random_seed, 44);
+assert.equal(thirdState.appliedBatches.length, 3);
+assert.equal(buildInjectionReviewQueueRows(thirdState).length, 9);
+
+const thirdSummary = buildInjectionWorkflowSummary(thirdState);
+assert.equal(thirdSummary.injectedBatchCount, 3);
+assert.equal(thirdSummary.submittedRowCount, 12);
+assert.equal(thirdSummary.initialResultCount, 12);
+assert.equal(thirdSummary.queueItemCount, 9);
+
+const thirdSeries = buildInjectionEmissionSeries(thirdState);
+assert.equal(thirdSeries.at(-3).month, '2026-06');
+assert.equal(thirdSeries.at(-2).month, '2026-07');
+assert.equal(thirdSeries.at(-1).month, '2026-08');
 
 console.log('injection workflow model tests passed');

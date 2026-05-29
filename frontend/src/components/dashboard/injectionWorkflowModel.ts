@@ -51,6 +51,7 @@ export interface InjectionWorkflowSummary {
   seedLabel: string;
   batchLabel: string;
   analysisRunLabel: string;
+  injectedBatchCount: number;
   submittedRowCount: number;
   initialResultCount: number;
   queueItemCount: number;
@@ -269,40 +270,125 @@ export const INITIAL_INJECTION_WORKFLOW_STATE: InjectionWorkflowState = {
   availableBatches: DEMO_INJECTION_BATCH_RUNS,
 };
 
+function pad4(value: number): string {
+  return String(value).padStart(4, '0');
+}
+
+function addMonths(startYear: number, startMonth: number, offset: number): string {
+  const monthIndex = startMonth - 1 + offset;
+  const year = startYear + Math.floor(monthIndex / 12);
+  const month = (monthIndex % 12) + 1;
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function createGeneratedBatch(index: number): InjectionBatchRun {
+  const period = addMonths(2026, 6, index);
+  const periodMonth = Number(period.slice(5, 7));
+  const seed = 42 + index;
+  const queueStart = 5 + index * 3;
+  const initialTco2e = 812 + index * 34;
+  const deltaTco2e = -(26 + index * 4);
+
+  return {
+    batch_id: `IB-${period.replace('-', '')}-${pad4(seed)}`,
+    analysis_run_id: `AR-${pad4(2 + index)}`,
+    period,
+    period_label: `${periodMonth}월`,
+    scenario_id: 'SCN-monthly-variation',
+    random_seed: seed,
+    submitted_row_count: 4,
+    initial_result_count: 4,
+    queue_item_count: 3,
+    status: 'ANALYZED',
+    queue_rows: [
+      {
+        queue_item_id: `RQ-${pad4(queueStart)}`,
+        effect_type: 'missing_amount_proxy',
+        item_type: 'PROXY_REVIEW',
+        auto_status: 'AUTO_WATCH',
+        target_label: 'Core Module Housing / electricity',
+        reason: `Missing power amount received a company baseline proxy for ${period}.`,
+      },
+      {
+        queue_item_id: `RQ-${pad4(queueStart + 1)}`,
+        effect_type: 'electricity_intensity_spike',
+        item_type: 'ANOMALY_REVIEW',
+        auto_status: 'AUTO_SUSPECTED',
+        target_label: 'Bravo Cell Component / electricity',
+        reason: `Electricity intensity remains above the company baseline in ${period}.`,
+      },
+      {
+        queue_item_id: `RQ-${pad4(queueStart + 2)}`,
+        effect_type: 'unit_error_blocked',
+        item_type: 'FIELD_REVIEW',
+        auto_status: 'AUTO_BLOCKED',
+        target_label: 'Orion Supplier Kit / LNG',
+        reason: `LNG magnitude is blocked until unit evidence is checked for ${period}.`,
+      },
+    ],
+    emission_point: {
+      month: period,
+      month_label: `${periodMonth}월`,
+      initial_tco2e: initialTco2e,
+      applied_tco2e: initialTco2e + deltaTco2e,
+      delta_tco2e: deltaTco2e,
+      changed_queue_items: 3,
+      reasons: [
+        {
+          queue_item_id: `RQ-${pad4(queueStart)}`,
+          label: 'baseline proxy accepted',
+          delta_tco2e: Math.round(deltaTco2e * 0.6),
+          policy: 'ACCEPT_PROXY',
+        },
+        {
+          queue_item_id: `RQ-${pad4(queueStart + 2)}`,
+          label: 'unit error held from applied rollup',
+          delta_tco2e: deltaTco2e - Math.round(deltaTco2e * 0.6),
+          policy: 'REQUEST_EVIDENCE_NO_APPLY',
+        },
+      ],
+    },
+  };
+}
+
+function getInjectionBatch(index: number): InjectionBatchRun {
+  return DEMO_INJECTION_BATCH_RUNS[index] ?? createGeneratedBatch(index);
+}
+
 export function advanceInjectionWorkflow(
   state: InjectionWorkflowState,
 ): InjectionWorkflowState {
-  const nextIndex = (state.activeBatchIndex + 1) % state.availableBatches.length;
-  const nextBatch = state.availableBatches[nextIndex];
-  const appliedBatches = nextIndex <= state.activeBatchIndex
-    ? [nextBatch]
-    : [...state.appliedBatches, nextBatch];
+  const nextIndex = state.activeBatchIndex + 1;
+  const nextBatch = getInjectionBatch(nextIndex);
 
   return {
     ...state,
     activeBatchIndex: nextIndex,
     currentBatch: nextBatch,
-    appliedBatches,
+    appliedBatches: [...state.appliedBatches, nextBatch],
   };
 }
 
 export function buildInjectionWorkflowSummary(
   state: InjectionWorkflowState,
 ): InjectionWorkflowSummary {
+  const appliedBatches = state.appliedBatches;
+
   return {
     seedLabel: state.baseline_seed_id,
     batchLabel: state.currentBatch?.batch_id ?? 'No injected batch',
     analysisRunLabel: state.currentBatch?.analysis_run_id ?? 'Not analyzed',
-    submittedRowCount: state.currentBatch?.submitted_row_count ?? 0,
-    initialResultCount: state.currentBatch?.initial_result_count ?? 0,
-    queueItemCount: state.currentBatch?.queue_item_count ?? 0,
+    injectedBatchCount: appliedBatches.length,
+    submittedRowCount: appliedBatches.reduce((total, batch) => total + batch.submitted_row_count, 0),
+    initialResultCount: appliedBatches.reduce((total, batch) => total + batch.initial_result_count, 0),
+    queueItemCount: appliedBatches.reduce((total, batch) => total + batch.queue_item_count, 0),
   };
 }
 
 export function buildInjectionReviewQueueRows(
   state: InjectionWorkflowState,
 ): InjectionReviewQueueRow[] {
-  return state.currentBatch?.queue_rows ?? [];
+  return state.appliedBatches.flatMap((batch) => batch.queue_rows);
 }
 
 export function buildInjectionEmissionSeries(
