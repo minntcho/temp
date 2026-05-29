@@ -16,6 +16,8 @@
 -> resolution 상태 계산
 ```
 
+이 workbench는 `docs/architecture/analysis-run-pipeline.md`의 실행 결과 위에서 동작한다. `anomaly_candidates.csv`는 자동 탐지기가 만든 후보이고, `review_queue_item`은 사람이 처리해야 하는 작업 단위다. 두 개념을 같은 테이블이나 같은 status로 합치지 않는다.
+
 ## Status Layers
 
 자동 status와 인간 review status는 섞지 않는다.
@@ -67,6 +69,8 @@ AC-0004,AUTO_BLOCKED,NEEDS_EVIDENCE,RFI_PENDING
 ```
 
 자동 탐지기가 `AUTO_SUSPECTED`라고 했는데 사람이 공장 증설 사유를 확인했다면 `auto_status`는 보존하고 `review_status=HUMAN_DISMISSED` 또는 `ACCEPTED_EXCEPTION`을 추가한다.
+
+운영 실행 파이프라인에서는 `auto_status`가 `initial_analysis_result`와 `review_queue_item`에 투영되고, `review_status`와 `resolution_status`는 최신 `review_event`에서 계산한다. 최초 분석 결과를 인간 검토 결과로 덮어쓰지 않는다.
 
 ## Review Events
 
@@ -250,6 +254,8 @@ GET /api/anomalies/candidates/{candidate_id}/review-events
 ```
 
 초기 단계에서 `AnomalyCandidate`와 `AnomalyReviewEvent`를 바로 운영 DB 테이블로 만들지 않는다. `evaluation/` artifact로 workbench UX와 status contract를 검증한 뒤 DB 승격 여부를 결정한다.
+
+field review와 proxy review까지 같은 실행 단위로 묶는 단계에서는 상위 API를 `analysis-runs`로 확장한다. 권장 shape는 `docs/architecture/analysis-run-pipeline.md`의 Backend API Direction을 따른다.
 
 ## Dashboard Placement
 

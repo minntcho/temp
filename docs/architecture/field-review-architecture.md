@@ -51,6 +51,8 @@ flowchart TD
 
 사용자는 이 내부 과정을 알 필요가 없다. 사용자 인터페이스는 `입력 -> 제출`로 끝난다. 검토 pipeline은 제출 이후 서버 내부에서 실행되고, 결과는 관리자 화면에 작업 큐 형태로 나타난다.
 
+제출 이후 실행 단위, 최초 자동 분석 스냅샷, proxy 예외 처리, review event, applied result, comparison view는 `docs/architecture/analysis-run-pipeline.md`의 계약을 따른다. 이 문서는 필드별 판단 기준과 권한 경계를 설명하고, 실행 artifact 구조는 Analysis Run Pipeline 문서가 책임진다.
+
 ## 권한 경계
 
 ### Governance DB
@@ -142,11 +144,15 @@ flowchart TD
 
 초기 구현은 기존 `ValidationLog`를 확장해서 이 형태를 담는 것이 가장 작다. 별도 `ReviewItem` 테이블은 검토 항목이 많아지고 관리 화면이 커질 때 분리한다.
 
+Analysis Run Pipeline이 도입되면 field review 결과는 `initial_analysis_result`로 스냅샷을 남기고, 사람이 처리해야 하는 항목만 `review_queue_item`으로 투영한다. 즉 field review 결과와 review queue item은 같은 것이 아니다.
+
 ## 관리자 Review Queue
 
 관리자 화면의 1차 형태는 엑셀 같은 표 기반 작업 큐다. 각 행은 제출 전체가 아니라 검토가 필요한 필드 또는 검토 항목을 나타낸다.
 
 이 문서의 Review Queue는 필드 단위 검토를 다룬다. 장기 시계열 baseline, 이상 후보, Plotly evidence panel, 인간 review event를 포함하는 이상치 검토 흐름은 `docs/architecture/anomaly-review-workbench.md`에서 별도 축으로 다룬다.
+
+proxy 값이 필요한 필드 검토는 자동 분석 단계에서 `proxy_used=true`로 기록하고, 별도 `PROXY_REVIEW` queue item으로 올린다. proxy 값은 관리자 승인 전까지 최종 반영값이 아니다.
 
 예시:
 

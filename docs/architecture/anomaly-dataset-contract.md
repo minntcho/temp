@@ -13,6 +13,8 @@
 
 `truth/`라는 디렉터리명은 사용하지 않는다. 생성기가 운영상 진실을 만든다는 오해를 피하기 위해 테스트 기준 산출물은 `evaluation/` 아래에 둔다.
 
+자동 분석 실행 결과는 `evaluation/`에 넣지 않는다. 시스템이 실제 분석을 수행해서 만든 `analysis_run`, `initial_analysis_result`, `review_queue_item`, `applied_result`, `comparison` 계약은 `docs/architecture/analysis-run-pipeline.md`에서 다룬다.
+
 ## Dataset Profiles
 
 ### `review_smoke`
@@ -76,6 +78,8 @@ out/synthetic_runs/<run_id>/
     review_seed_cases.csv
     source_to_observation_map.csv
 ```
+
+`analysis/` 디렉터리는 이 문서의 책임 밖이다. `evaluation/anomaly_candidates.csv`는 detector 후보이며, 사람이 처리해야 하는 `review_queue_items.csv`와 동일하지 않다.
 
 ## Core Grain
 
