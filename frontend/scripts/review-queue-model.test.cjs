@@ -31,11 +31,14 @@ const context = {
 vm.runInNewContext(transpiled.outputText, context, { filename: sourcePath });
 
 const {
+  DEMO_ANALYSIS_COMPARISONS,
   DEMO_REVIEW_ITEMS,
+  buildAnalysisComparisonRows,
   buildMockAgentDraft,
   buildReviewQueueSummary,
   buildTransformationRows,
   getReviewItemKey,
+  resolveAnalysisComparisons,
   resolveReviewQueueItems,
 } = moduleRef.exports;
 
@@ -105,5 +108,29 @@ assert.equal(summary.evidenceRequired, 1);
 assert.equal(summary.numericOutliers, 1);
 assert.equal(summary.aiDrafted, 1);
 assert.equal(summary.aiPending, 2);
+
+const comparisonRows = buildAnalysisComparisonRows(DEMO_ANALYSIS_COMPARISONS);
+assert.equal(comparisonRows.length, 3);
+assert.equal(comparisonRows[0].initial_policy, 'PROXY_USED');
+assert.equal(comparisonRows[0].final_value, '12400');
+assert.equal(comparisonRows[0].difference_label, 'No value change');
+assert.equal(comparisonRows[1].difference_label, 'Waiting evidence');
+assert.equal(comparisonRows[2].difference_label, 'Not applied');
+
+const resolvedComparisonApi = resolveAnalysisComparisons({
+  apiItems: [DEMO_ANALYSIS_COMPARISONS[0]],
+  isError: false,
+  showInspectionData: true,
+});
+assert.equal(resolvedComparisonApi.source, 'api');
+assert.equal(resolvedComparisonApi.items.length, 1);
+
+const resolvedComparisonDemo = resolveAnalysisComparisons({
+  apiItems: undefined,
+  isError: true,
+  showInspectionData: false,
+});
+assert.equal(resolvedComparisonDemo.source, 'demo');
+assert.equal(resolvedComparisonDemo.items.length, DEMO_ANALYSIS_COMPARISONS.length);
 
 console.log('review queue model tests passed');

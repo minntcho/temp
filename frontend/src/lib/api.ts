@@ -25,8 +25,9 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      if (typeof window !== 'undefined') {
+    if (error.response?.status === 401 && typeof window !== 'undefined') {
+      const hadToken = localStorage.getItem('access_token');
+      if (hadToken) {
         localStorage.removeItem('access_token');
         window.location.href = '/login';
       }
