@@ -169,3 +169,16 @@ PR5에서는 importer가 이 계약을 읽어서 실제 DB에 적재한다.
 - 같은 synthetic ID가 다시 들어오면 upsert 또는 replace한다.
 - `validation_logs.rfi_template_draft`는 JSON 문자열 그대로 보존한다.
 - `source_trace`는 운영 테이블이 아니라 개발 평가용으로 유지한다.
+
+## Importer
+
+`backend/services/synthetic_seed_importer.py`는 `db_seed/*.csv`를 SQLAlchemy 모델로 적재한다. importer는 `source_trace`를 DB에 쓰지 않는다.
+
+실행 예시:
+
+```powershell
+cd backend
+python tools/import_synthetic_seed.py --run-dir ../out/synthetic_runs/review_smoke_seed_1
+```
+
+importer는 `company_id`, `site_id`, `product_id`, `sub_id`, `act_id`, `log_id`와 주요 FK가 `9000` 미만이면 실패한다. 이 안전장치는 synthetic seed가 기존 수동/운영 데이터를 덮어쓰지 않게 하기 위한 것이다.
