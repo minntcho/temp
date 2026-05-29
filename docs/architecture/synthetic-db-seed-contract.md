@@ -35,6 +35,8 @@ out/synthetic_runs/<run_id>/
 
 이상치 탐지용 장기 baseline, observed series, anomaly candidate, review seed case는 `db_seed/`에 넣지 않는다. 해당 산출물은 `evaluation/` artifact로 분리하며, 계약은 `docs/architecture/anomaly-dataset-contract.md`에서 다룬다.
 
+자동 분석기가 seed나 evaluation artifact를 읽고 만든 실행 결과는 `analysis/` artifact로 분리한다. `analysis/`의 `analysis_runs.csv`, `initial_analysis_results.csv`, `review_queue_items.csv`, `review_events.csv`, `applied_results.csv`, `analysis_comparison.csv` 계약은 `docs/architecture/analysis-run-pipeline.md`에서 다룬다.
+
 ## DB Seed Files
 
 ### `companies.csv`
