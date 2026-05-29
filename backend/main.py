@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database.connection import Base, engine, init_triggers
-from routes import auth, pcf, governance
+from routes import anomalies, auth, governance, pcf
 
 app = FastAPI(
     title="L-Energy PCF Governance SaaS",
@@ -46,6 +46,7 @@ def on_startup():
 app.include_router(auth.router)
 app.include_router(pcf.router)
 app.include_router(governance.router)
+app.include_router(anomalies.router)
 
 @app.get("/")
 def health_check():
