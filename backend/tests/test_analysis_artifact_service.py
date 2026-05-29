@@ -168,6 +168,100 @@ def test_latest_review_event_drives_projected_queue_status():
         assert queue_item["resolution_status"] == "CLOSED"
 
 
+def test_appends_applied_result_and_builds_proxy_comparison_without_mutating_initial_result():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        service = AnalysisArtifactService(run_dir)
+
+        service.append_review_event(
+            analysis_run_id="AR-0001",
+            queue_item_id="RQ-0004",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        applied = service.append_applied_result(
+            analysis_run_id="AR-0001",
+            queue_item_id="RQ-0004",
+            result={
+                "applied_value": "12400",
+                "applied_unit": "kWh",
+                "applied_policy": "ACCEPT_PROXY",
+                "applied_by": "admin@local",
+                "applied_at": "2026-05-29T10:18:00",
+            },
+        )
+
+        assert applied == {
+            "applied_id": "APP-0001",
+            "analysis_run_id": "AR-0001",
+            "queue_item_id": "RQ-0004",
+            "initial_result_id": "IAR-0004",
+            "applied_value": "12400",
+            "applied_unit": "kWh",
+            "applied_policy": "ACCEPT_PROXY",
+            "applied_by": "admin@local",
+            "applied_at": "2026-05-29T10:18:00",
+        }
+
+        comparison = service.get_review_queue_comparison("AR-0001", "RQ-0004")
+
+        assert comparison["queue_item_id"] == "RQ-0004"
+        assert comparison["raw_value"] == ""
+        assert comparison["initial_value"] == "12400"
+        assert comparison["initial_policy"] == "PROXY_USED"
+        assert comparison["final_value"] == "12400"
+        assert comparison["applied_policy"] == "ACCEPT_PROXY"
+        assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
+        assert comparison["resolution_status"] == "RESOLVED"
+        assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+        initial_result = next(
+            row for row in service.list_initial_results("AR-0001") if row["initial_result_id"] == "IAR-0004"
+        )
+        assert initial_result["proxy_used"] == "true"
+        assert initial_result["proxy_value"] == "12400"
+        assert initial_result["auto_status"] == "AUTO_WATCH"
+
+
+def test_comparison_reports_unresolved_when_review_waits_for_evidence_without_apply():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        service = AnalysisArtifactService(run_dir)
+
+        service.append_review_event(
+            analysis_run_id="AR-0001",
+            queue_item_id="RQ-0003",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "REQUEST_EVIDENCE",
+                "review_status": "NEEDS_EVIDENCE",
+                "resolution_status": "RFI_PENDING",
+                "review_reason": "unit_conflict",
+                "comment": "unit conflict needs evidence",
+                "created_at": "2026-05-29T10:20:00",
+            },
+        )
+
+        comparison = service.get_review_queue_comparison("AR-0001", "RQ-0003")
+
+        assert comparison["raw_value"] == "486172.0"
+        assert comparison["initial_value"] == "486172.0"
+        assert comparison["initial_policy"] == "AUTO_BLOCKED"
+        assert comparison["final_value"] == ""
+        assert comparison["applied_policy"] == ""
+        assert comparison["review_status"] == "NEEDS_EVIDENCE"
+        assert comparison["resolution_status"] == "RFI_PENDING"
+        assert comparison["difference_type"] == "UNRESOLVED"
+
+
 def test_analysis_run_routes_return_analysis_artifacts():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_analysis_run(Path(tmpdir))
@@ -257,6 +351,50 @@ def test_review_event_routes_return_404_for_missing_queue_item():
 
         assert response.status_code == 404
         assert "RQ-NOPE" in response.json()["detail"]
+
+
+def test_apply_and_comparison_routes_return_final_result_view():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        app = build_test_app(run_dir)
+        client = TestClient(app)
+
+        client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        apply_response = client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-0004/apply",
+            json={
+                "applied_value": "12400",
+                "applied_unit": "kWh",
+                "applied_policy": "ACCEPT_PROXY",
+                "applied_by": "admin@local",
+                "applied_at": "2026-05-29T10:18:00",
+            },
+        )
+        assert apply_response.status_code == 201
+        assert apply_response.json()["applied_id"] == "APP-0001"
+        assert apply_response.json()["analysis_run_id"] == "AR-0001"
+
+        comparison_response = client.get("/api/analysis-runs/AR-0001/review-queue/RQ-0004/comparison")
+
+        assert comparison_response.status_code == 200
+        comparison = comparison_response.json()
+        assert comparison["initial_policy"] == "PROXY_USED"
+        assert comparison["final_value"] == "12400"
+        assert comparison["applied_policy"] == "ACCEPT_PROXY"
+        assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
+        assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
 def build_test_app(run_dir: Path) -> FastAPI:

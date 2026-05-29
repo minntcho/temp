@@ -20,6 +20,14 @@ class ReviewEventCreate(BaseModel):
     created_at: str
 
 
+class AppliedResultCreate(BaseModel):
+    applied_value: str
+    applied_unit: str
+    applied_policy: str
+    applied_by: str
+    applied_at: str
+
+
 def get_analysis_artifact_service() -> AnalysisArtifactService:
     return AnalysisArtifactService.from_environment()
 
@@ -95,6 +103,44 @@ def append_review_event(
             queue_item_id=queue_item_id,
             event=payload.model_dump(),
         )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{analysis_run_id}/review-queue/{queue_item_id}/apply",
+    status_code=status.HTTP_201_CREATED,
+)
+def append_applied_result(
+    analysis_run_id: str,
+    queue_item_id: str,
+    payload: AppliedResultCreate,
+    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    try:
+        return service.append_applied_result(
+            analysis_run_id=analysis_run_id,
+            queue_item_id=queue_item_id,
+            result=payload.model_dump(),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{analysis_run_id}/review-queue/{queue_item_id}/comparison")
+def get_review_queue_comparison(
+    analysis_run_id: str,
+    queue_item_id: str,
+    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    try:
+        return service.get_review_queue_comparison(analysis_run_id, queue_item_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
