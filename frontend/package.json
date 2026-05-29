@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "test:api-client": "node scripts/api-client.test.cjs",
+    "test:emission-comparison": "node scripts/emission-comparison-model.test.cjs",
     "test:layout-visibility": "node scripts/layout-visibility.test.cjs",
     "test:anomaly-review": "node scripts/anomaly-review-model.test.cjs",
     "test:review-queue": "node scripts/review-queue-model.test.cjs",
