@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import math
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from .schema import DB_SEED_HEADERS, SOURCE_TRACE_HEADERS
+from .schema import DB_SEED_HEADERS, EVALUATION_HEADERS, SOURCE_TRACE_HEADERS
 
 GENERATOR_NAME = "rkbuhtig_synthetic_db_seed"
 PROFILE_DIR = Path(__file__).parent / "profiles"
@@ -40,17 +42,33 @@ def generate_db_seed_run(
     for file_name, headers in SOURCE_TRACE_HEADERS.items():
         record_counts[f"source_trace/{file_name}"] = write_csv(trace_dir / file_name, headers, rows[file_name])
 
+    output_contract = ["db_seed", "source_trace"]
+    if profile.get("evaluation"):
+        output_contract.append("evaluation")
+        evaluation_dir = out_dir / "evaluation"
+        evaluation_dir.mkdir(parents=True, exist_ok=True)
+        evaluation_rows = build_evaluation_rows(profile=profile, seed=seed, run_id=run_id)
+        for file_name, headers in EVALUATION_HEADERS.items():
+            record_counts[f"evaluation/{file_name}"] = write_csv(
+                evaluation_dir / file_name,
+                headers,
+                evaluation_rows[file_name],
+            )
+
     manifest = {
         "generator": GENERATOR_NAME,
         "phase": "db_seed_contract_v1",
         "seed": seed,
         "run_id": run_id,
         "profile": profile["profile_name"],
-        "output_contract": ["db_seed", "source_trace"],
+        "output_contract": output_contract,
         "db_seed_files": list(DB_SEED_HEADERS),
         "source_trace_files": list(SOURCE_TRACE_HEADERS),
         "notes": "Synthetic files match this repo's seed/import contract; they do not write to the database.",
     }
+    if profile.get("evaluation"):
+        manifest["evaluation_files"] = list(EVALUATION_HEADERS)
+
     report = {
         "status": "created",
         "phase": "db_seed_contract_v1",
@@ -159,6 +177,327 @@ def build_seed_rows(*, profile: dict[str, Any], seed: int, run_id: str) -> dict[
         "validation_logs.csv": validation_rows,
         "source_to_seed_map.csv": trace_rows,
     }
+
+
+def build_evaluation_rows(*, profile: dict[str, Any], seed: int, run_id: str) -> dict[str, list[dict[str, Any]]]:
+    evaluation = profile["evaluation"]
+    baseline_months = list(iter_months(evaluation["baseline_start"], evaluation["baseline_end"]))
+    observed_months = list(iter_months(evaluation["baseline_start"], evaluation["current_month"]))
+    activity_types = evaluation["activity_types"]
+    companies_by_id = {company["company_id"]: company for company in profile["companies"]}
+    sites_by_company = {site["company_id"]: site for site in profile["sites"]}
+    products_by_company = {product["company_id"]: product for product in profile["products"]}
+    company_profiles = [
+        build_company_profile_row(company_profile=company_profile, companies_by_id=companies_by_id)
+        for company_profile in evaluation["company_profiles"]
+    ]
+    event_rows = list(evaluation.get("anomaly_events", []))
+
+    baseline_rows: list[dict[str, Any]] = []
+    observed_rows: list[dict[str, Any]] = []
+    confidence_rows: list[dict[str, Any]] = []
+    source_map_rows: list[dict[str, Any]] = []
+
+    for company_profile in company_profiles:
+        company_id = company_profile["company_id"]
+        site_id = sites_by_company[company_id]["site_id"]
+        product_id = products_by_company[company_id]["product_id"]
+        line_id = f"LINE-{company_id}-001"
+
+        for activity_type in activity_types:
+            meter_id = f"MTR-{company_id}-{activity_type.upper()}-001"
+            unit = unit_for_activity(activity_type)
+            baseline_intensity = activity_intensity(company_profile, activity_type)
+
+            for period in baseline_months:
+                baseline = baseline_observation(
+                    company_profile=company_profile,
+                    activity_type=activity_type,
+                    period=period,
+                    seed=seed,
+                    baseline_intensity=baseline_intensity,
+                )
+                baseline_rows.append(
+                    {
+                        "period": period,
+                        "company_id": company_id,
+                        "site_id": site_id,
+                        "line_id": line_id,
+                        "meter_id": meter_id,
+                        "product_id": product_id,
+                        "activity_type": activity_type,
+                        "baseline_amount": baseline["amount"],
+                        "unit": unit,
+                        "baseline_production": baseline["production"],
+                        "baseline_intensity": baseline["intensity"],
+                        "baseline_co2e_kg": baseline["co2e_kg"],
+                    }
+                )
+
+            for period in observed_months:
+                observed = baseline_observation(
+                    company_profile=company_profile,
+                    activity_type=activity_type,
+                    period=period,
+                    seed=seed,
+                    baseline_intensity=baseline_intensity,
+                )
+                matched_event = find_event(
+                    event_rows=event_rows,
+                    company_id=company_id,
+                    activity_type=activity_type,
+                    period=period,
+                )
+                if matched_event:
+                    observed = apply_anomaly_event(observed=observed, event=matched_event, period=period)
+
+                observation_id = f"OBS-{period.replace('-', '')}-{company_id}-{site_id}-{line_id}-{activity_type.upper()}"
+                observed_rows.append(
+                    {
+                        "observation_id": observation_id,
+                        "period": period,
+                        "company_id": company_id,
+                        "site_id": site_id,
+                        "line_id": line_id,
+                        "meter_id": meter_id,
+                        "product_id": product_id,
+                        "activity_type": activity_type,
+                        "observed_amount": observed["amount"],
+                        "unit": unit,
+                        "production_volume": observed["production"],
+                        "observed_intensity": observed["intensity"],
+                        "observed_co2e_kg": observed["co2e_kg"],
+                        "is_anomaly": "true" if matched_event else "false",
+                        "anomaly_event_id": matched_event["anomaly_event_id"] if matched_event else "",
+                    }
+                )
+                source_map_rows.append(
+                    {
+                        "run_id": run_id,
+                        "observation_id": observation_id,
+                        "source_type": "ems_meter_jsonl",
+                        "source_ref": f"{activity_type}_readings_{period.replace('-', '_')}.jsonl",
+                        "source_row_id": observation_id,
+                        "period": period,
+                        "company_id": company_id,
+                        "field_path": "monthly_observed.observed_amount",
+                    }
+                )
+
+            confidence_rows.append(
+                {
+                    "company_id": company_id,
+                    "site_id": site_id,
+                    "line_id": line_id,
+                    "activity_type": activity_type,
+                    "period": evaluation["current_month"],
+                    "baseline_rows": len(baseline_months),
+                    "history_months": len(baseline_months),
+                    "peer_rows": peer_rows_for(company_profiles, company_profile, len(baseline_months)),
+                    "baseline_confidence": baseline_confidence(company_profile),
+                }
+            )
+
+    return {
+        "company_profiles.csv": company_profiles,
+        "monthly_baseline.csv": baseline_rows,
+        "monthly_observed.csv": observed_rows,
+        "anomaly_events.csv": event_rows,
+        "anomaly_candidates.csv": [],
+        "baseline_confidence.csv": confidence_rows,
+        "review_seed_cases.csv": [],
+        "source_to_observation_map.csv": source_map_rows,
+    }
+
+
+def build_company_profile_row(
+    *,
+    company_profile: dict[str, Any],
+    companies_by_id: dict[int, dict[str, Any]],
+) -> dict[str, Any]:
+    company = companies_by_id[company_profile["company_id"]]
+    return {
+        "company_id": company_profile["company_id"],
+        "company_name": company["company_name"],
+        "tier": f"tier{company['tier_level']}",
+        "company_type": company_profile["company_type"],
+        "size_class": company_profile["size_class"],
+        "data_quality_level": company_profile["data_quality_level"],
+        "region": company_profile["region"],
+        "production_volatility": company_profile["production_volatility"],
+        "seasonality_strength": company_profile["seasonality_strength"],
+        "reporting_delay_probability": company_profile["reporting_delay_probability"],
+        "missing_rate": company_profile["missing_rate"],
+        "unit_error_rate": company_profile["unit_error_rate"],
+        "site_alias_rate": company_profile["site_alias_rate"],
+        "_base_production": company_profile["base_production"],
+    }
+
+
+def baseline_observation(
+    *,
+    company_profile: dict[str, Any],
+    activity_type: str,
+    period: str,
+    seed: int,
+    baseline_intensity: float,
+) -> dict[str, float]:
+    index = month_index(period)
+    seasonal = math.sin((2 * math.pi * (index % 12)) / 12)
+    noise = stable_noise(seed, company_profile["company_id"], activity_type, period)
+    production = float(company_profile["_base_production"]) * (
+        1
+        + float(company_profile["seasonality_strength"]) * seasonal
+        + float(company_profile["production_volatility"]) * 0.3 * noise
+    )
+    production = max(production, 1.0)
+    amount = production * baseline_intensity
+    co2e_kg = amount * co2e_factor(activity_type)
+    return rounded_observation(production=production, amount=amount, co2e_kg=co2e_kg)
+
+
+def apply_anomaly_event(*, observed: dict[str, float], event: dict[str, Any], period: str) -> dict[str, float]:
+    anomaly_type = event["anomaly_type"]
+    amount = observed["amount"]
+    production = observed["production"]
+
+    if anomaly_type == "intensity_spike":
+        amount *= 1.625
+        production *= 0.96
+    elif anomaly_type == "gradual_drift":
+        drift_step = months_between(event["start_period"], period) + 1
+        amount *= 1 + (0.18 * drift_step)
+    elif anomaly_type == "unit_error":
+        amount *= 1000
+
+    co2e_kg = amount * observed["co2e_kg"] / observed["amount"] if observed["amount"] else 0
+    return rounded_observation(production=production, amount=amount, co2e_kg=co2e_kg)
+
+
+def rounded_observation(*, production: float, amount: float, co2e_kg: float) -> dict[str, float]:
+    return {
+        "production": round(production, 3),
+        "amount": round(amount, 3),
+        "intensity": round(amount / production, 6),
+        "co2e_kg": round(co2e_kg, 3),
+    }
+
+
+def activity_intensity(company_profile: dict[str, Any], activity_type: str) -> float:
+    base = {
+        "electricity": 2.4,
+        "natural_gas": 0.18,
+        "steam": 0.012,
+        "diesel": 0.035,
+    }[activity_type]
+    size_multiplier = {
+        "enterprise": 1.25,
+        "large": 1.0,
+        "mid": 0.78,
+        "small": 0.48,
+    }[company_profile["size_class"]]
+    type_multiplier = {
+        "buyer": 1.15,
+        "material_supplier": 1.08,
+        "large_supplier": 1.0,
+        "mid_supplier": 0.9,
+        "small_supplier": 0.75,
+        "logistics_supplier": 2.5 if activity_type == "diesel" else 0.35,
+        "office_only_supplier": 0.18 if activity_type != "diesel" else 0.05,
+    }.get(company_profile["company_type"], 1.0)
+    return base * size_multiplier * type_multiplier
+
+
+def unit_for_activity(activity_type: str) -> str:
+    return {
+        "electricity": "kWh",
+        "natural_gas": "Nm3",
+        "steam": "ton",
+        "diesel": "L",
+    }[activity_type]
+
+
+def co2e_factor(activity_type: str) -> float:
+    return {
+        "electricity": 0.45,
+        "natural_gas": 2.1,
+        "steam": 100.0,
+        "diesel": 2.68,
+    }[activity_type]
+
+
+def find_event(
+    *,
+    event_rows: list[dict[str, Any]],
+    company_id: int,
+    activity_type: str,
+    period: str,
+) -> dict[str, Any] | None:
+    for event in event_rows:
+        if (
+            event["company_id"] == company_id
+            and event["activity_type"] == activity_type
+            and event["start_period"] <= period <= event["end_period"]
+        ):
+            return event
+    return None
+
+
+def baseline_confidence(company_profile: dict[str, Any]) -> str:
+    if company_profile["data_quality_level"] == "low" or company_profile["size_class"] == "small":
+        return "low"
+    if company_profile["data_quality_level"] == "high" and company_profile["size_class"] in {"enterprise", "large"}:
+        return "high"
+    return "medium"
+
+
+def peer_rows_for(
+    company_profiles: list[dict[str, Any]],
+    company_profile: dict[str, Any],
+    history_months: int,
+) -> int:
+    peer_count = sum(
+        1
+        for peer in company_profiles
+        if peer["company_type"] == company_profile["company_type"]
+        and peer["company_id"] != company_profile["company_id"]
+    )
+    return peer_count * history_months
+
+
+def iter_months(start: str, end: str) -> Iterable[str]:
+    start_year, start_month = parse_month(start)
+    end_year, end_month = parse_month(end)
+    year = start_year
+    month = start_month
+    while (year, month) <= (end_year, end_month):
+        yield f"{year:04d}-{month:02d}"
+        month += 1
+        if month > 12:
+            year += 1
+            month = 1
+
+
+def month_index(period: str) -> int:
+    return months_between("2024-01", period)
+
+
+def months_between(start: str, end: str) -> int:
+    start_year, start_month = parse_month(start)
+    end_year, end_month = parse_month(end)
+    return ((end_year - start_year) * 12) + (end_month - start_month)
+
+
+def parse_month(period: str) -> tuple[int, int]:
+    year, month = period.split("-")
+    return int(year), int(month)
+
+
+def stable_noise(seed: int, *parts: Any) -> float:
+    raw = "|".join(str(part) for part in (seed, *parts))
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    normalized = int(digest[:8], 16) / 0xFFFFFFFF
+    return (normalized * 2) - 1
 
 
 def build_review_item(*, case: dict[str, Any], run_id: str, sub_id: int) -> dict[str, Any]:

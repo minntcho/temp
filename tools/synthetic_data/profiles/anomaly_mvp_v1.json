@@ -1,0 +1,162 @@
+{
+  "profile_name": "anomaly_mvp_v1",
+  "reporting_month": "2026-05",
+  "id_start": 9201,
+  "companies": [
+    { "company_id": 9100, "company_name": "Synthetic Buyer Corp", "tier_level": 0 },
+    { "company_id": 9101, "company_name": "Alpha Material Large", "tier_level": 1 },
+    { "company_id": 9102, "company_name": "Bravo Cell Large", "tier_level": 1 },
+    { "company_id": 9103, "company_name": "Core Module Large", "tier_level": 1 },
+    { "company_id": 9104, "company_name": "Delta Parts Mid", "tier_level": 2 },
+    { "company_id": 9105, "company_name": "Echo Foil Mid", "tier_level": 2 },
+    { "company_id": 9106, "company_name": "Flex Pack Mid", "tier_level": 2 },
+    { "company_id": 9107, "company_name": "Green Chem Mid", "tier_level": 2 },
+    { "company_id": 9108, "company_name": "Han River Small", "tier_level": 2 },
+    { "company_id": 9109, "company_name": "Ionics Small", "tier_level": 2 },
+    { "company_id": 9110, "company_name": "Jade Logistics Small", "tier_level": 2 },
+    { "company_id": 9111, "company_name": "Kappa Office Small", "tier_level": 2 },
+    { "company_id": 9112, "company_name": "Lumen Parts Small", "tier_level": 2 },
+    { "company_id": 9113, "company_name": "Mirae Coating Small", "tier_level": 2 },
+    { "company_id": 9114, "company_name": "Nova Assembly Small", "tier_level": 2 },
+    { "company_id": 9115, "company_name": "Orion Supplier Small", "tier_level": 2 }
+  ],
+  "sites": [
+    { "site_id": 9100, "company_id": 9100, "site_name": "Buyer Ochang Campus", "is_active": 1, "note": "enterprise buyer baseline" },
+    { "site_id": 9101, "company_id": 9101, "site_name": "Alpha Gumi Plant", "is_active": 1, "note": "large supplier baseline" },
+    { "site_id": 9102, "company_id": 9102, "site_name": "Bravo Nanjing Plant", "is_active": 1, "note": "large supplier anomaly target" },
+    { "site_id": 9103, "company_id": 9103, "site_name": "Core Cheonan Plant", "is_active": 1, "note": "large supplier baseline" },
+    { "site_id": 9104, "company_id": 9104, "site_name": "Delta Hai Phong Plant", "is_active": 1, "note": "mid supplier baseline" },
+    { "site_id": 9105, "company_id": 9105, "site_name": "Echo Ulsan Plant", "is_active": 1, "note": "mid supplier baseline" },
+    { "site_id": 9106, "company_id": 9106, "site_name": "Flex Daegu Plant", "is_active": 1, "note": "mid supplier drift target" },
+    { "site_id": 9107, "company_id": 9107, "site_name": "Green Chem Plant", "is_active": 1, "note": "mid supplier baseline" },
+    { "site_id": 9108, "company_id": 9108, "site_name": "Han River Workshop", "is_active": 1, "note": "small supplier baseline" },
+    { "site_id": 9109, "company_id": 9109, "site_name": "Ionics Workshop", "is_active": 1, "note": "small supplier baseline" },
+    { "site_id": 9110, "company_id": 9110, "site_name": "Jade Logistics Hub", "is_active": 1, "note": "logistics supplier" },
+    { "site_id": 9111, "company_id": 9111, "site_name": "Kappa Office", "is_active": 1, "note": "office only supplier" },
+    { "site_id": 9112, "company_id": 9112, "site_name": "Lumen Parts Workshop", "is_active": 1, "note": "small supplier baseline" },
+    { "site_id": 9113, "company_id": 9113, "site_name": "Mirae Coating Workshop", "is_active": 1, "note": "small supplier baseline" },
+    { "site_id": 9114, "company_id": 9114, "site_name": "Nova Assembly Workshop", "is_active": 1, "note": "small supplier baseline" },
+    { "site_id": 9115, "company_id": 9115, "site_name": "Orion Supplier Workshop", "is_active": 1, "note": "small supplier data quality target" }
+  ],
+  "products": [
+    { "product_id": 9100, "product_name": "Buyer Battery Pack", "company_id": 9100 },
+    { "product_id": 9101, "product_name": "Alpha Aluminum Sheet", "company_id": 9101 },
+    { "product_id": 9102, "product_name": "Bravo Cell Component", "company_id": 9102 },
+    { "product_id": 9103, "product_name": "Core Module Housing", "company_id": 9103 },
+    { "product_id": 9104, "product_name": "Delta Busbar", "company_id": 9104 },
+    { "product_id": 9105, "product_name": "Echo Copper Foil", "company_id": 9105 },
+    { "product_id": 9106, "product_name": "Flex Pack Film", "company_id": 9106 },
+    { "product_id": 9107, "product_name": "Green Electrolyte", "company_id": 9107 },
+    { "product_id": 9108, "product_name": "Han Bracket", "company_id": 9108 },
+    { "product_id": 9109, "product_name": "Ionics Connector", "company_id": 9109 },
+    { "product_id": 9110, "product_name": "Jade Freight Service", "company_id": 9110 },
+    { "product_id": 9111, "product_name": "Kappa Office Service", "company_id": 9111 },
+    { "product_id": 9112, "product_name": "Lumen Small Parts", "company_id": 9112 },
+    { "product_id": 9113, "product_name": "Mirae Coated Film", "company_id": 9113 },
+    { "product_id": 9114, "product_name": "Nova Assembly Kit", "company_id": 9114 },
+    { "product_id": 9115, "product_name": "Orion Supplier Kit", "company_id": 9115 }
+  ],
+  "cases": [
+    {
+      "scenario_key": "anomaly_current_intensity_spike",
+      "company_id": 9102,
+      "product_id": 9102,
+      "site_id": 9102,
+      "decision": "numeric_outlier",
+      "total_tco2eq": 18.4,
+      "source": {
+        "source_type": "ems_meter_jsonl",
+        "source_ref": "meter_readings_2026_05.jsonl",
+        "source_row_id": "EMS-202605-9102-ELEC"
+      },
+      "activity": {
+        "raw_input": "Cell Component",
+        "normalized_material": "",
+        "raw_input_data": 120,
+        "total_power": 185000
+      },
+      "review": {
+        "field_path": "activity_data.total_power",
+        "field_label": "전력 사용량",
+        "raw_value": "185000 kWh",
+        "normalized_value": "185 MWh",
+        "ai_suggestion": "baseline_intensity_spike",
+        "admin_action": "review_numeric_outlier",
+        "confidence": 0.91,
+        "candidate_json": [
+          {
+            "metric": "energy_intensity",
+            "message": "evaluation baseline 대비 전력 intensity가 높습니다.",
+            "observed": 3.9,
+            "baseline": 2.4
+          }
+        ]
+      }
+    },
+    {
+      "scenario_key": "anomaly_current_unit_error",
+      "company_id": 9115,
+      "product_id": 9115,
+      "site_id": 9115,
+      "decision": "numeric_outlier",
+      "total_tco2eq": 0.0,
+      "source": {
+        "source_type": "supplier_csv",
+        "source_ref": "supplier_energy_2026_05.csv",
+        "source_row_id": "SUP-202605-9115-GAS"
+      },
+      "activity": {
+        "raw_input": "Supplier Kit",
+        "normalized_material": "",
+        "raw_input_data": 12,
+        "total_lng": 999999
+      },
+      "review": {
+        "field_path": "activity_data.total_lng",
+        "field_label": "LNG 사용량",
+        "raw_value": "999999",
+        "normalized_value": "999999",
+        "ai_suggestion": "unit_error_blocked",
+        "admin_action": "request_correction",
+        "confidence": 0.4,
+        "candidate_json": [
+          {
+            "metric": "natural_gas_intensity",
+            "message": "단위 오류 가능성 때문에 자동 판정이 차단됩니다.",
+            "observed": 999999,
+            "baseline": 0.18
+          }
+        ]
+      }
+    }
+  ],
+  "evaluation": {
+    "baseline_start": "2024-01",
+    "baseline_end": "2026-04",
+    "current_month": "2026-05",
+    "activity_types": ["electricity", "natural_gas", "steam", "diesel"],
+    "company_profiles": [
+      { "company_id": 9100, "company_type": "buyer", "size_class": "enterprise", "data_quality_level": "high", "region": "KR", "base_production": 85000, "production_volatility": 0.04, "seasonality_strength": 0.08, "reporting_delay_probability": 0.01, "missing_rate": 0.002, "unit_error_rate": 0.001, "site_alias_rate": 0.005 },
+      { "company_id": 9101, "company_type": "material_supplier", "size_class": "large", "data_quality_level": "high", "region": "KR", "base_production": 62000, "production_volatility": 0.06, "seasonality_strength": 0.10, "reporting_delay_probability": 0.02, "missing_rate": 0.005, "unit_error_rate": 0.002, "site_alias_rate": 0.01 },
+      { "company_id": 9102, "company_type": "large_supplier", "size_class": "large", "data_quality_level": "medium", "region": "CN", "base_production": 58000, "production_volatility": 0.08, "seasonality_strength": 0.12, "reporting_delay_probability": 0.03, "missing_rate": 0.01, "unit_error_rate": 0.004, "site_alias_rate": 0.02 },
+      { "company_id": 9103, "company_type": "large_supplier", "size_class": "large", "data_quality_level": "medium", "region": "KR", "base_production": 54000, "production_volatility": 0.07, "seasonality_strength": 0.11, "reporting_delay_probability": 0.03, "missing_rate": 0.01, "unit_error_rate": 0.004, "site_alias_rate": 0.02 },
+      { "company_id": 9104, "company_type": "mid_supplier", "size_class": "mid", "data_quality_level": "medium", "region": "VN", "base_production": 26000, "production_volatility": 0.10, "seasonality_strength": 0.14, "reporting_delay_probability": 0.05, "missing_rate": 0.02, "unit_error_rate": 0.008, "site_alias_rate": 0.04 },
+      { "company_id": 9105, "company_type": "material_supplier", "size_class": "mid", "data_quality_level": "medium", "region": "KR", "base_production": 30000, "production_volatility": 0.09, "seasonality_strength": 0.13, "reporting_delay_probability": 0.04, "missing_rate": 0.018, "unit_error_rate": 0.007, "site_alias_rate": 0.03 },
+      { "company_id": 9106, "company_type": "mid_supplier", "size_class": "mid", "data_quality_level": "medium", "region": "KR", "base_production": 24000, "production_volatility": 0.11, "seasonality_strength": 0.15, "reporting_delay_probability": 0.05, "missing_rate": 0.02, "unit_error_rate": 0.008, "site_alias_rate": 0.04 },
+      { "company_id": 9107, "company_type": "mid_supplier", "size_class": "mid", "data_quality_level": "medium", "region": "KR", "base_production": 22000, "production_volatility": 0.10, "seasonality_strength": 0.12, "reporting_delay_probability": 0.04, "missing_rate": 0.018, "unit_error_rate": 0.007, "site_alias_rate": 0.03 },
+      { "company_id": 9108, "company_type": "small_supplier", "size_class": "small", "data_quality_level": "low", "region": "KR", "base_production": 8000, "production_volatility": 0.18, "seasonality_strength": 0.20, "reporting_delay_probability": 0.08, "missing_rate": 0.04, "unit_error_rate": 0.02, "site_alias_rate": 0.08 },
+      { "company_id": 9109, "company_type": "small_supplier", "size_class": "small", "data_quality_level": "low", "region": "VN", "base_production": 7200, "production_volatility": 0.20, "seasonality_strength": 0.22, "reporting_delay_probability": 0.09, "missing_rate": 0.045, "unit_error_rate": 0.02, "site_alias_rate": 0.09 },
+      { "company_id": 9110, "company_type": "logistics_supplier", "size_class": "small", "data_quality_level": "medium", "region": "KR", "base_production": 5000, "production_volatility": 0.14, "seasonality_strength": 0.18, "reporting_delay_probability": 0.05, "missing_rate": 0.02, "unit_error_rate": 0.01, "site_alias_rate": 0.05 },
+      { "company_id": 9111, "company_type": "office_only_supplier", "size_class": "small", "data_quality_level": "medium", "region": "KR", "base_production": 2500, "production_volatility": 0.12, "seasonality_strength": 0.10, "reporting_delay_probability": 0.04, "missing_rate": 0.02, "unit_error_rate": 0.01, "site_alias_rate": 0.04 },
+      { "company_id": 9112, "company_type": "small_supplier", "size_class": "small", "data_quality_level": "low", "region": "KR", "base_production": 6800, "production_volatility": 0.19, "seasonality_strength": 0.20, "reporting_delay_probability": 0.08, "missing_rate": 0.04, "unit_error_rate": 0.02, "site_alias_rate": 0.08 },
+      { "company_id": 9113, "company_type": "small_supplier", "size_class": "small", "data_quality_level": "low", "region": "CN", "base_production": 6400, "production_volatility": 0.20, "seasonality_strength": 0.21, "reporting_delay_probability": 0.09, "missing_rate": 0.045, "unit_error_rate": 0.02, "site_alias_rate": 0.09 },
+      { "company_id": 9114, "company_type": "small_supplier", "size_class": "small", "data_quality_level": "low", "region": "KR", "base_production": 7600, "production_volatility": 0.18, "seasonality_strength": 0.19, "reporting_delay_probability": 0.08, "missing_rate": 0.04, "unit_error_rate": 0.02, "site_alias_rate": 0.08 },
+      { "company_id": 9115, "company_type": "small_supplier", "size_class": "small", "data_quality_level": "low", "region": "VN", "base_production": 6000, "production_volatility": 0.22, "seasonality_strength": 0.23, "reporting_delay_probability": 0.10, "missing_rate": 0.05, "unit_error_rate": 0.025, "site_alias_rate": 0.10 }
+    ],
+    "anomaly_events": [
+      { "anomaly_event_id": "AE-0001", "company_id": 9102, "target_grain": "line", "target_id": "LINE-9102-001", "activity_type": "electricity", "start_period": "2026-05", "end_period": "2026-05", "anomaly_type": "intensity_spike", "severity": "high", "direction": "up", "root_cause": "meter_calibration_drift" },
+      { "anomaly_event_id": "AE-0002", "company_id": 9106, "target_grain": "line", "target_id": "LINE-9106-001", "activity_type": "steam", "start_period": "2026-03", "end_period": "2026-05", "anomaly_type": "gradual_drift", "severity": "medium", "direction": "up", "root_cause": "steam_trap_leak" },
+      { "anomaly_event_id": "AE-0003", "company_id": 9115, "target_grain": "meter", "target_id": "MTR-9115-NATURAL_GAS-001", "activity_type": "natural_gas", "start_period": "2026-05", "end_period": "2026-05", "anomaly_type": "unit_error", "severity": "high", "direction": "up", "root_cause": "unit_reported_as_m3_instead_of_nm3" }
+    ]
+  }
+}
