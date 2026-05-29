@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from .anomaly_candidates import build_anomaly_candidate_rows
 from .schema import DB_SEED_HEADERS, EVALUATION_HEADERS, SOURCE_TRACE_HEADERS
 
 GENERATOR_NAME = "rkbuhtig_synthetic_db_seed"
@@ -298,14 +299,23 @@ def build_evaluation_rows(*, profile: dict[str, Any], seed: int, run_id: str) ->
                 }
             )
 
+    candidate_rows, review_seed_rows = build_anomaly_candidate_rows(
+        event_rows=event_rows,
+        baseline_rows=baseline_rows,
+        observed_rows=observed_rows,
+        baseline_start=evaluation["baseline_start"],
+        baseline_end=evaluation["baseline_end"],
+        created_at="2026-05-29T10:00:00",
+    )
+
     return {
         "company_profiles.csv": company_profiles,
         "monthly_baseline.csv": baseline_rows,
         "monthly_observed.csv": observed_rows,
         "anomaly_events.csv": event_rows,
-        "anomaly_candidates.csv": [],
+        "anomaly_candidates.csv": candidate_rows,
         "baseline_confidence.csv": confidence_rows,
-        "review_seed_cases.csv": [],
+        "review_seed_cases.csv": review_seed_rows,
         "source_to_observation_map.csv": source_map_rows,
     }
 
