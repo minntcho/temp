@@ -385,6 +385,47 @@ def build_analysis_rows(
             }
         )
 
+    next_index = len(initial_results) + 1
+    for proxy_case in profile.get("analysis", {}).get("proxy_cases", []):
+        initial_result_id = f"IAR-{next_index:04d}"
+        target_type = proxy_case["target_type"]
+        target_id = proxy_case["target_id"]
+        initial_results.append(
+            {
+                "initial_result_id": initial_result_id,
+                "analysis_run_id": analysis_run_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "raw_value": proxy_case.get("raw_value", ""),
+                "normalized_value": proxy_case["normalized_value"],
+                "metric": proxy_case["metric"],
+                "auto_status": proxy_case["auto_status"],
+                "score": proxy_case["score"],
+                "severity": proxy_case["severity"],
+                "reason_code": proxy_case["reason_code"],
+                "proxy_used": "true",
+                "proxy_value": proxy_case["proxy_value"],
+                "proxy_reason": proxy_case["proxy_reason"],
+                "created_at": "2026-05-29T10:00:03",
+            }
+        )
+        queue_items.append(
+            {
+                "queue_item_id": f"RQ-{next_index:04d}",
+                "analysis_run_id": analysis_run_id,
+                "initial_result_id": initial_result_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "item_type": proxy_case["item_type"],
+                "auto_status": proxy_case["auto_status"],
+                "review_status": "UNREVIEWED",
+                "resolution_status": "OPEN",
+                "assigned_to": "",
+                "created_at": analysis_created_at,
+            }
+        )
+        next_index += 1
+
     return {
         "analysis_runs.csv": [
             {
