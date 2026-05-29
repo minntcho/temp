@@ -212,3 +212,42 @@ ANALYSIS_HEADERS: dict[str, list[str]] = {
 }
 
 ANALYSIS_FILES = tuple(ANALYSIS_HEADERS.keys())
+
+INJECTION_HEADERS: dict[str, list[str]] = {
+    "submitted_rows.csv": [
+        "batch_id",
+        "source_row_id",
+        "company_id",
+        "site_id",
+        "product_id",
+        "period",
+        "material_name",
+        "total_power",
+        "total_lng",
+        "unit_hint",
+        "source_type",
+        "effect_type",
+    ],
+    "expected_effects.csv": [
+        "batch_id",
+        "target_id",
+        "effect_type",
+        "expected_auto_status",
+        "expected_queue_item_type",
+        "expected_delta_direction",
+        "note",
+    ],
+    "source_trace.csv": [
+        "batch_id",
+        "scenario_id",
+        "source_type",
+        "source_ref",
+        "source_row_id",
+        "source_table",
+        "source_pk",
+        "field_path",
+        "expected_effect",
+    ],
+}
+
+INJECTION_FILES = tuple(INJECTION_HEADERS.keys())
