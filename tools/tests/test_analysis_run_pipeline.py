@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from tools.synthetic_data.generator import generate_db_seed_run
+from tools.synthetic_data.injection_analysis import analyze_injection_batch
+from tools.synthetic_data.injection_batches import generate_injection_batch
 from tools.synthetic_data.schema import ANALYSIS_FILES
 
 
@@ -85,6 +87,83 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 1)
             self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 4)
             self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 4)
+
+    def test_projects_injection_batch_into_new_analysis_run_and_review_queue(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / "anomaly_mvp_v1_seed_1"
+            generate_db_seed_run(out_dir=out_dir, seed=1, profile_name="anomaly_mvp_v1")
+            batch = generate_injection_batch(
+                run_dir=out_dir,
+                scenario_name="monthly_variation",
+                period="2026-06",
+                seed=42,
+            )
+
+            result = analyze_injection_batch(run_dir=out_dir, batch_id=batch.batch_id)
+
+            self.assertEqual(result.analysis_run_id, "AR-0002")
+
+            analysis_runs = read_csv(out_dir / "analysis" / "analysis_runs.csv")
+            self.assertEqual(len(analysis_runs), 2)
+            self.assertEqual(
+                analysis_runs[-1],
+                {
+                    "analysis_run_id": "AR-0002",
+                    "artifact_run_id": "anomaly_mvp_v1_seed_1",
+                    "profile_name": "anomaly_mvp_v1",
+                    "input_source": "injection_batch",
+                    "started_at": "2026-05-29T12:00:00",
+                    "finished_at": "2026-05-29T12:00:00",
+                    "status": "COMPLETED",
+                },
+            )
+
+            metadata = json.loads((out_dir / "analysis" / "analysis_run_metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["runs"][-1]["analysis_run_id"], "AR-0002")
+            self.assertEqual(metadata["runs"][-1]["batch_id"], "IB-202606-0042")
+            self.assertEqual(metadata["runs"][-1]["detector_version"], "injection_detector_stub_v1")
+            self.assertEqual(metadata["runs"][-1]["proxy_policy_version"], "company_baseline_proxy_v1")
+
+            initial_results = [
+                row
+                for row in read_csv(out_dir / "analysis" / "initial_analysis_results.csv")
+                if row["analysis_run_id"] == "AR-0002"
+            ]
+            self.assertEqual(len(initial_results), 4)
+            self.assertEqual(
+                {row["reason_code"] for row in initial_results},
+                {"normal_submission", "missing_amount", "intensity_spike", "unit_error"},
+            )
+            self.assertEqual({row["target_type"] for row in initial_results}, {"submitted_activity_row"})
+
+            clear_result = next(row for row in initial_results if row["reason_code"] == "normal_submission")
+            self.assertEqual(clear_result["auto_status"], "AUTO_CLEAR")
+            self.assertEqual(clear_result["proxy_used"], "false")
+
+            proxy_result = next(row for row in initial_results if row["reason_code"] == "missing_amount")
+            self.assertEqual(proxy_result["auto_status"], "AUTO_WATCH")
+            self.assertEqual(proxy_result["raw_value"], "")
+            self.assertEqual(proxy_result["normalized_value"], proxy_result["proxy_value"])
+            self.assertEqual(proxy_result["proxy_used"], "true")
+            self.assertEqual(proxy_result["proxy_reason"], "company_baseline_proxy")
+
+            queue_items = [
+                row
+                for row in read_csv(out_dir / "analysis" / "review_queue_items.csv")
+                if row["analysis_run_id"] == "AR-0002"
+            ]
+            self.assertEqual(len(queue_items), 3)
+            self.assertEqual(
+                {row["item_type"] for row in queue_items},
+                {"PROXY_REVIEW", "ANOMALY_REVIEW", "FIELD_REVIEW"},
+            )
+            self.assertNotIn(clear_result["initial_result_id"], {row["initial_result_id"] for row in queue_items})
+            self.assertEqual({row["review_status"] for row in queue_items}, {"UNREVIEWED"})
+            self.assertEqual({row["resolution_status"] for row in queue_items}, {"OPEN"})
+
+            self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 2)
+            self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 8)
+            self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 7)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:

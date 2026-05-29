@@ -154,6 +154,39 @@ class InjectionBatchPipelineTest(unittest.TestCase):
             self.assertIn("[OK] injection batch generated:", completed.stdout)
             self.assertTrue((run_dir / "injections" / "IB-202606-0042" / "injection_batch.json").exists())
 
+    def test_cli_analyze_injection_command_projects_batch_to_analysis_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            run_dir = Path(tmpdir) / "anomaly_mvp_v1_seed_1"
+            generate_db_seed_run(out_dir=run_dir, seed=1, profile_name="anomaly_mvp_v1")
+            generate_injection_batch(
+                run_dir=run_dir,
+                scenario_name="monthly_variation",
+                period="2026-06",
+                seed=42,
+            )
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "tools.synthetic_data",
+                    "analyze-injection",
+                    "--run-dir",
+                    str(run_dir),
+                    "--batch-id",
+                    "IB-202606-0042",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("[OK] injection analysis generated:", completed.stdout)
+            analysis_runs = read_csv(run_dir / "analysis" / "analysis_runs.csv")
+            self.assertEqual(analysis_runs[-1]["analysis_run_id"], "AR-0002")
+            self.assertEqual(analysis_runs[-1]["input_source"], "injection_batch")
+
 
 def read_csv(path: Path) -> list[dict[str, str]]:
     with path.open(encoding="utf-8", newline="") as f:

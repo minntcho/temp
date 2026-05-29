@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from .generator import generate_db_seed_run
+from .injection_analysis import analyze_injection_batch
 from .injection_batches import generate_injection_batch
 
 
@@ -28,6 +29,14 @@ def build_parser() -> argparse.ArgumentParser:
     inject.add_argument("--period", required=True, help="Period to inject, formatted as YYYY-MM")
     inject.add_argument("--seed", type=int, default=None, help="Optional random seed; omitted seed is saved in the batch")
     inject.set_defaults(handler=handle_inject)
+
+    analyze_injection = subparsers.add_parser(
+        "analyze-injection",
+        help="Project an injection batch into analysis run artifacts",
+    )
+    analyze_injection.add_argument("--run-dir", type=Path, required=True)
+    analyze_injection.add_argument("--batch-id", required=True)
+    analyze_injection.set_defaults(handler=handle_analyze_injection)
 
     return parser
 
@@ -54,6 +63,13 @@ def handle_inject(args: argparse.Namespace) -> int:
     )
     print(f"[OK] injection batch generated: {result.batch_dir.resolve()}")
     print(f"[OK] batch_id: {result.batch_id}")
+    return 0
+
+
+def handle_analyze_injection(args: argparse.Namespace) -> int:
+    result = analyze_injection_batch(run_dir=args.run_dir, batch_id=args.batch_id)
+    print(f"[OK] injection analysis generated: {args.run_dir.resolve() / 'analysis'}")
+    print(f"[OK] analysis_run_id: {result.analysis_run_id}")
     return 0
 
 

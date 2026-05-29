@@ -299,6 +299,16 @@ python -m tools.synthetic_data inject `
 - 사람이 볼 항목만 `review_queue_items.csv`로 투영된다.
 - proxy는 `initial_analysis_result.proxy_used=true`에 남고, `applied_results.csv`에는 review/apply 전까지 생기지 않는다.
 
+구현 명령:
+
+```powershell
+python -m tools.synthetic_data analyze-injection `
+  --run-dir out/synthetic_runs/anomaly_mvp_v1_seed_1 `
+  --batch-id IB-202606-0042
+```
+
+이 명령은 기존 `analysis/analysis_runs.csv`, `analysis/initial_analysis_results.csv`, `analysis/review_queue_items.csv`에 새 `analysis_run_id`를 append한다. `analysis_run_metadata.json`에는 `batch_id`, `detector_version`, `proxy_policy_version`, `scenario_id`, `random_seed`를 보존한다.
+
 ### PR D: dashboard 주입/비교 surface
 
 목표:
