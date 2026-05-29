@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.synthetic_data.generator import generate_db_seed_run
+from tools.synthetic_data.schema import EVALUATION_FILES
+
+
+class SyntheticAnomalyDatasetTest(unittest.TestCase):
+    def test_generates_anomaly_mvp_evaluation_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir) / "anomaly_mvp_v1_seed_1"
+
+            result = generate_db_seed_run(out_dir=out_dir, seed=1, profile_name="anomaly_mvp_v1")
+
+            self.assertEqual(result.run_id, "anomaly_mvp_v1_seed_1")
+            for file_name in EVALUATION_FILES:
+                self.assertTrue((out_dir / "evaluation" / file_name).exists(), file_name)
+
+            manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["profile"], "anomaly_mvp_v1")
+            self.assertEqual(manifest["output_contract"], ["db_seed", "source_trace", "evaluation"])
+
+            company_profiles = read_csv(out_dir / "evaluation" / "company_profiles.csv")
+            self.assertEqual(len(company_profiles), 16)
+            self.assertEqual(
+                {row["size_class"] for row in company_profiles},
+                {"enterprise", "large", "mid", "small"},
+            )
+
+            baseline_rows = read_csv(out_dir / "evaluation" / "monthly_baseline.csv")
+            self.assertGreater(len(baseline_rows), 1000)
+            self.assertIn("2024-01", {row["period"] for row in baseline_rows})
+            self.assertIn("2026-04", {row["period"] for row in baseline_rows})
+            self.assertNotIn("2026-05", {row["period"] for row in baseline_rows})
+
+            observed_rows = read_csv(out_dir / "evaluation" / "monthly_observed.csv")
+            current_rows = [row for row in observed_rows if row["period"] == "2026-05"]
+            self.assertGreater(len(current_rows), 0)
+            self.assertIn("true", {row["is_anomaly"] for row in current_rows})
+
+            event_rows = read_csv(out_dir / "evaluation" / "anomaly_events.csv")
+            self.assertEqual(
+                {row["anomaly_type"] for row in event_rows},
+                {"intensity_spike", "gradual_drift", "unit_error"},
+            )
+
+            confidence_rows = read_csv(out_dir / "evaluation" / "baseline_confidence.csv")
+            self.assertEqual(
+                {row["baseline_confidence"] for row in confidence_rows},
+                {"high", "medium", "low"},
+            )
+
+            self.assertEqual(
+                result.record_counts["evaluation/anomaly_candidates.csv"],
+                0,
+            )
+
+    def test_anomaly_evaluation_generation_is_deterministic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            first = Path(tmpdir) / "first"
+            second = Path(tmpdir) / "second"
+
+            generate_db_seed_run(out_dir=first, seed=11, profile_name="anomaly_mvp_v1")
+            generate_db_seed_run(out_dir=second, seed=11, profile_name="anomaly_mvp_v1")
+
+            self.assertEqual(
+                (first / "evaluation" / "monthly_observed.csv").read_text(encoding="utf-8"),
+                (second / "evaluation" / "monthly_observed.csv").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                (first / "evaluation" / "baseline_confidence.csv").read_text(encoding="utf-8"),
+                (second / "evaluation" / "baseline_confidence.csv").read_text(encoding="utf-8"),
+            )
+
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+if __name__ == "__main__":
+    unittest.main()
