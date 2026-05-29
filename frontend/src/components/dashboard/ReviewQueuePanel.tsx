@@ -26,13 +26,13 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import {
   AgentDraft,
-  DEMO_REVIEW_ITEMS,
   ReviewQueueItem,
   actionLabel,
   buildMockAgentDraft,
   candidateSummary,
   formatConfidence,
   getReviewItemKey,
+  resolveReviewQueueItems,
 } from './reviewQueueModel';
 
 interface ReviewQueuePanelProps {
@@ -75,6 +75,11 @@ const DECISION_META: Record<
     icon: AlertTriangle,
     className: 'border-red-100 bg-red-50 text-red-700',
   },
+  valid_by_rule: {
+    label: '규칙 통과',
+    icon: CheckCircle2,
+    className: 'border-slate-100 bg-slate-50 text-slate-600',
+  },
 };
 
 export default function ReviewQueuePanel({
@@ -93,14 +98,11 @@ export default function ReviewQueuePanel({
     retry: false,
   });
 
-  const items = showInspectionData
-    ? [...(data || []), ...DEMO_REVIEW_ITEMS]
-    : data?.length
-      ? data
-      : isError
-        ? DEMO_REVIEW_ITEMS
-        : [];
-
+  const { items, source } = resolveReviewQueueItems({
+    apiItems: data,
+    isError,
+    showInspectionData,
+  });
   const draftCount = Object.keys(agentDraftsByItemKey).length;
 
   const createAgentDraft = (item: ReviewQueueItem) => {
@@ -163,11 +165,11 @@ export default function ReviewQueuePanel({
         </div>
       </CardHeader>
 
-      {(showInspectionData || isError) && (
+      {(source === 'demo' || isError) && (
         <div className="border-b border-amber-100 bg-amber-50 px-8 py-3 text-xs font-bold text-amber-800">
           {isError
-            ? '백엔드 API 접근이 막혀 샘플 데이터를 표시합니다. PR1 API 또는 관리자 계정 상태를 확인하세요.'
-            : '검사용 샘플 데이터를 함께 표시합니다.'}
+            ? '백엔드 API 접근이 막혀 샘플 데이터를 표시합니다. API 또는 관리자 계정 상태를 확인하세요.'
+            : '실제 API 데이터가 비어 있어 검수용 샘플 데이터를 표시합니다.'}
         </div>
       )}
 

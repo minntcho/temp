@@ -15,6 +15,7 @@ import { useAuth } from '@/components/auth/AuthProvider';
 import PcfForm from '@/components/dashboard/PcfForm';
 import GovernanceDashboard from '@/components/dashboard/GovernanceDashboard';
 import ReviewQueuePanel from '@/components/dashboard/ReviewQueuePanel';
+import ReviewQueueSummaryPanel from '@/components/dashboard/ReviewQueueSummaryPanel';
 import TransformationDashboard from '@/components/dashboard/TransformationDashboard';
 import { DashboardCard } from '@/components/dashboard/DashboardCard';
 import { EmissionChart } from '@/components/dashboard/EmissionChart';
@@ -86,37 +87,16 @@ export default function DashboardPage() {
         </header>
 
         <div className="space-y-10">
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <EmissionChart />
-            </div>
-            <div className="grid grid-cols-1 gap-6">
-              <DashboardCard
-                title="공급망 누적 탄소발자국(PCF)"
-                value={rollup?.total_rollup_tco2eq || 0}
-                unit="tCO2eq"
-                icon={<BarChart3 className="h-5 w-5" />}
-                trend={{ value: 2.4, isUp: false }}
-                description="최근 30일 누적 합계"
-                isLoading={isRollupLoading}
-                className="h-full border-none bg-white"
-              />
-              <DashboardCard
-                title="데이터 무결성 점수"
-                value={98.5}
-                unit="%"
-                icon={<ShieldCheck className="h-5 w-5" />}
-                description="Rule-DB 준수율"
-                className="h-full border-none bg-white"
-              />
-            </div>
-          </div>
+          <ReviewQueueSummaryPanel
+            showInspectionData={inspectionMode}
+            agentDraftsByItemKey={agentDraftsByItemKey}
+          />
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
             <div className="mb-8 flex items-center justify-between gap-6">
               <TabsList className="rounded-[20px] border border-slate-200/50 bg-slate-200/40 p-1.5 backdrop-blur-sm">
                 <TabsTrigger value="governance" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
-                  거버넌스 저장
+                  거버넌스 원장
                 </TabsTrigger>
                 <TabsTrigger value="reviewQueue" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   <Table2 className="mr-2 h-3.5 w-3.5" />
@@ -164,6 +144,42 @@ export default function DashboardPage() {
               <PcfForm initialMonth={revisionMonth} />
             </TabsContent>
           </Tabs>
+
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-sm font-black uppercase tracking-[0.16em] text-slate-400">
+                참고 탄소 지표
+              </h2>
+              <p className="mt-1 text-sm font-medium text-slate-400">
+                검토 작업 뒤에서 확인하는 보조 지표입니다.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+              <div className="lg:col-span-2">
+                <EmissionChart />
+              </div>
+              <div className="grid grid-cols-1 gap-6">
+                <DashboardCard
+                  title="공급망 누적 탄소발자국(PCF)"
+                  value={rollup?.total_rollup_tco2eq || 0}
+                  unit="tCO2eq"
+                  icon={<BarChart3 className="h-5 w-5" />}
+                  trend={{ value: 2.4, isUp: false }}
+                  description="최근 30일 누적 합계"
+                  isLoading={isRollupLoading}
+                  className="h-full border-none bg-white"
+                />
+                <DashboardCard
+                  title="데이터 무결성 점수"
+                  value={98.5}
+                  unit="%"
+                  icon={<ShieldCheck className="h-5 w-5" />}
+                  description="Rule-DB 준수율"
+                  className="h-full border-none bg-white"
+                />
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </div>
