@@ -26,14 +26,19 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import {
   AnomalyCandidate,
+  AnomalyCandidateEvidence,
+  EvidenceTrendRow,
   activityLabel,
   autoStatusLabel,
+  buildEvidenceTrendRows,
   buildAnomalyQueueSummary,
+  formatEvidenceNumber,
   formatAnomalyScore,
   formatCandidatePeriod,
   formatDelta,
   reasonCodeLabel,
   resolveAnomalyCandidates,
+  resolveAnomalyEvidence,
 } from './anomalyReviewModel';
 
 interface AnomalyReviewQueuePanelProps {
@@ -82,6 +87,29 @@ export default function AnomalyReviewQueuePanel({
   const selectedCandidate = useMemo(
     () => items.find((item) => item.candidate_id === selectedCandidateId) || items[0],
     [items, selectedCandidateId],
+  );
+  const evidenceQuery = useQuery({
+    queryKey: ['anomalyCandidateEvidence', selectedCandidate?.candidate_id],
+    enabled: source === 'api' && Boolean(selectedCandidate?.candidate_id),
+    queryFn: async () => {
+      const response = await apiClient.get(
+        `/api/anomalies/candidates/${encodeURIComponent(selectedCandidate!.candidate_id)}/evidence`,
+      );
+      return response.data as AnomalyCandidateEvidence;
+    },
+    retry: false,
+  });
+  const evidenceResolution = useMemo(
+    () =>
+      selectedCandidate
+        ? resolveAnomalyEvidence({
+            apiEvidence: evidenceQuery.data,
+            candidate: selectedCandidate,
+            isError: evidenceQuery.isError || source !== 'api',
+            showInspectionData,
+          })
+        : undefined,
+    [evidenceQuery.data, evidenceQuery.isError, selectedCandidate, showInspectionData, source],
   );
 
   const openReviewAction = (candidate: AnomalyCandidate, actionLabel: string) => {
@@ -229,6 +257,14 @@ export default function AnomalyReviewQueuePanel({
                 <MiniValue label="period" value={formatCandidatePeriod(selectedCandidate)} />
               </div>
 
+              {evidenceResolution && (
+                <EvidenceTrendPanel
+                  evidence={evidenceResolution.evidence}
+                  source={evidenceResolution.source}
+                  isLoading={source === 'api' && evidenceQuery.isLoading}
+                />
+              )}
+
               <div className="mt-6 space-y-2 rounded-xl bg-white p-4">
                 <div className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">판정 근거</div>
                 <p className="text-sm font-bold leading-relaxed text-slate-700">
@@ -315,6 +351,134 @@ function MiniValue({ label, value }: { label: string; value: string }) {
       <div className="mt-1 truncate text-sm font-black text-slate-900" title={value}>
         {value}
       </div>
+    </div>
+  );
+}
+
+function EvidenceTrendPanel({
+  evidence,
+  source,
+  isLoading,
+}: {
+  evidence: AnomalyCandidateEvidence;
+  source: 'api' | 'demo';
+  isLoading: boolean;
+}) {
+  const trendRows = useMemo(() => buildEvidenceTrendRows(evidence), [evidence]);
+  const latestRow = trendRows[trendRows.length - 1];
+
+  return (
+    <div className="mt-6 rounded-xl bg-white p-4">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">근거 추이</div>
+          <div className="mt-1 text-sm font-black text-slate-900">observed vs baseline</div>
+        </div>
+        <div className="rounded-full border border-slate-100 bg-slate-50 px-3 py-1 text-[9px] font-black uppercase tracking-widest text-slate-500">
+          {isLoading ? 'LOADING' : source === 'api' ? 'API EVIDENCE' : 'DEMO EVIDENCE'}
+        </div>
+      </div>
+
+      <EvidenceTrendChart rows={trendRows} />
+
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <MiniValue label="latest observed" value={formatEvidenceNumber(latestRow?.observedIntensity)} />
+        <MiniValue label="latest baseline" value={formatEvidenceNumber(latestRow?.baselineIntensity)} />
+        <MiniValue label="raw sources" value={String(evidence.source_rows.length)} />
+      </div>
+      {evidence.event?.root_cause && (
+        <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[11px] font-bold leading-relaxed text-slate-500">
+          root cause hint: {evidence.event.root_cause}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function EvidenceTrendChart({ rows }: { rows: EvidenceTrendRow[] }) {
+  const width = 560;
+  const height = 220;
+  const left = 42;
+  const right = 18;
+  const top = 18;
+  const bottom = 34;
+  const chartWidth = width - left - right;
+  const chartHeight = height - top - bottom;
+  const values = rows.flatMap((row) =>
+    [row.baselineIntensity, row.observedIntensity].filter((value): value is number => value !== undefined),
+  );
+
+  if (rows.length === 0 || values.length === 0) {
+    return (
+      <div className="flex h-[220px] items-center justify-center rounded-xl border border-slate-100 bg-slate-50 text-xs font-bold text-slate-400">
+        표시할 evidence series가 없습니다.
+      </div>
+    );
+  }
+
+  const minValue = Math.min(...values);
+  const maxValue = Math.max(...values);
+  const range = maxValue - minValue || Math.max(Math.abs(maxValue), 1);
+  const paddedMin = minValue - range * 0.08;
+  const paddedMax = maxValue + range * 0.08;
+  const paddedRange = paddedMax - paddedMin || 1;
+  const xFor = (index: number) => left + (rows.length === 1 ? chartWidth / 2 : (chartWidth * index) / (rows.length - 1));
+  const yFor = (value: number) => top + chartHeight - ((value - paddedMin) / paddedRange) * chartHeight;
+  const pointsFor = (key: 'baselineIntensity' | 'observedIntensity') =>
+    rows
+      .map((row, index) => {
+        const value = row[key];
+        return value === undefined ? undefined : `${xFor(index)},${yFor(value)}`;
+      })
+      .filter(Boolean)
+      .join(' ');
+
+  return (
+    <div className="h-[220px] w-full overflow-hidden rounded-xl border border-slate-100 bg-slate-50">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-full w-full" role="img" aria-label="Anomaly evidence trend chart">
+        {[0, 1, 2, 3].map((tick) => {
+          const y = top + (chartHeight * tick) / 3;
+          return <line key={tick} x1={left} x2={width - right} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="4 5" />;
+        })}
+        <text x={left} y={top + 3} fill="#94a3b8" fontSize="11" fontWeight="700">
+          {formatEvidenceNumber(paddedMax)}
+        </text>
+        <text x={left} y={top + chartHeight} fill="#94a3b8" fontSize="11" fontWeight="700">
+          {formatEvidenceNumber(paddedMin)}
+        </text>
+        <polyline points={pointsFor('baselineIntensity')} fill="none" stroke="#64748b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline points={pointsFor('observedIntensity')} fill="none" stroke="#ea580c" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        {rows.map((row, index) => {
+          if (row.observedIntensity === undefined) {
+            return null;
+          }
+          return (
+            <circle
+              key={`${row.period}-${index}`}
+              cx={xFor(index)}
+              cy={yFor(row.observedIntensity)}
+              r={row.isCandidatePeriod || row.isAnomaly ? 5 : 3}
+              fill={row.isCandidatePeriod || row.isAnomaly ? '#dc2626' : '#ea580c'}
+              stroke="#fff"
+              strokeWidth="2"
+            />
+          );
+        })}
+        <text x={left} y={height - 12} fill="#64748b" fontSize="11" fontWeight="800">
+          {rows[0]?.period}
+        </text>
+        <text x={width - right} y={height - 12} textAnchor="end" fill="#64748b" fontSize="11" fontWeight="800">
+          {rows[rows.length - 1]?.period}
+        </text>
+        <circle cx={width - 152} cy={20} r="4" fill="#64748b" />
+        <text x={width - 142} y={24} fill="#64748b" fontSize="10" fontWeight="900">
+          baseline
+        </text>
+        <circle cx={width - 82} cy={20} r="4" fill="#ea580c" />
+        <text x={width - 72} y={24} fill="#ea580c" fontSize="10" fontWeight="900">
+          observed
+        </text>
+      </svg>
     </div>
   );
 }
