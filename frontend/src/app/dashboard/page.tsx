@@ -19,12 +19,18 @@ import ReviewQueuePanel from '@/components/dashboard/ReviewQueuePanel';
 import ReviewQueueSummaryPanel from '@/components/dashboard/ReviewQueueSummaryPanel';
 import TransformationDashboard from '@/components/dashboard/TransformationDashboard';
 import AnomalyReviewQueuePanel from '@/components/dashboard/AnomalyReviewQueuePanel';
+import InjectionWorkflowPanel from '@/components/dashboard/InjectionWorkflowPanel';
 import { DashboardCard } from '@/components/dashboard/DashboardCard';
 import { EmissionChart } from '@/components/dashboard/EmissionChart';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import apiClient from '@/lib/api';
 import { AgentDraft, ReviewQueueItem, getReviewItemKey } from '@/components/dashboard/reviewQueueModel';
+import {
+  INITIAL_INJECTION_WORKFLOW_STATE,
+  advanceInjectionWorkflow,
+  buildInjectionEmissionSeries,
+} from '@/components/dashboard/injectionWorkflowModel';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
@@ -32,6 +38,8 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState(inspectionMode ? 'reviewQueue' : 'governance');
   const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
   const [agentDraftsByItemKey, setAgentDraftsByItemKey] = useState<Record<string, AgentDraft>>({});
+  const [injectionWorkflow, setInjectionWorkflow] = useState(INITIAL_INJECTION_WORKFLOW_STATE);
+  const emissionSeries = buildInjectionEmissionSeries(injectionWorkflow);
   const displayUser = user ?? (inspectionMode
     ? { email: 'inspection@local', tier_level: 0, company_id: 0 }
     : null);
@@ -92,6 +100,12 @@ export default function DashboardPage() {
           <ReviewQueueSummaryPanel
             showInspectionData={inspectionMode}
             agentDraftsByItemKey={agentDraftsByItemKey}
+          />
+
+          <InjectionWorkflowPanel
+            state={injectionWorkflow}
+            onInjectBatch={() => setInjectionWorkflow((current) => advanceInjectionWorkflow(current))}
+            onOpenReviewQueue={() => setActiveTab('reviewQueue')}
           />
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -166,7 +180,7 @@ export default function DashboardPage() {
             </div>
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
               <div className="lg:col-span-2">
-                <EmissionChart />
+                <EmissionChart series={emissionSeries} />
               </div>
               <div className="grid grid-cols-1 gap-6">
                 <DashboardCard

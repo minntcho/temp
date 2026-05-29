@@ -1,0 +1,91 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+
+const sourcePath = path.join(
+  __dirname,
+  '..',
+  'src',
+  'components',
+  'dashboard',
+  'injectionWorkflowModel.ts',
+);
+
+const source = fs.readFileSync(sourcePath, 'utf8');
+const transpiled = ts.transpileModule(source, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2020,
+  },
+});
+
+const moduleRef = { exports: {} };
+const context = {
+  exports: moduleRef.exports,
+  module: moduleRef,
+  require,
+  console,
+};
+vm.runInNewContext(transpiled.outputText, context, { filename: sourcePath });
+
+const {
+  INITIAL_INJECTION_WORKFLOW_STATE,
+  advanceInjectionWorkflow,
+  buildInjectionEmissionSeries,
+  buildInjectionReviewQueueRows,
+  buildInjectionWorkflowSummary,
+} = moduleRef.exports;
+
+assert.equal(INITIAL_INJECTION_WORKFLOW_STATE.activeBatchIndex, -1);
+assert.equal(INITIAL_INJECTION_WORKFLOW_STATE.currentBatch, null);
+assert.equal(JSON.stringify(INITIAL_INJECTION_WORKFLOW_STATE.appliedBatches), '[]');
+
+const initialSummary = buildInjectionWorkflowSummary(INITIAL_INJECTION_WORKFLOW_STATE);
+assert.equal(initialSummary.batchLabel, 'No injected batch');
+assert.equal(initialSummary.queueItemCount, 0);
+
+const initialSeries = buildInjectionEmissionSeries(INITIAL_INJECTION_WORKFLOW_STATE);
+assert.equal(initialSeries.at(-1).month, '2026-05');
+
+const firstState = advanceInjectionWorkflow(INITIAL_INJECTION_WORKFLOW_STATE);
+assert.equal(firstState.currentBatch.batch_id, 'IB-202606-0042');
+assert.equal(firstState.currentBatch.analysis_run_id, 'AR-0002');
+assert.equal(firstState.currentBatch.random_seed, 42);
+assert.equal(firstState.currentBatch.submitted_row_count, 4);
+assert.equal(firstState.currentBatch.initial_result_count, 4);
+assert.equal(firstState.currentBatch.queue_item_count, 3);
+
+const firstSummary = buildInjectionWorkflowSummary(firstState);
+assert.equal(firstSummary.batchLabel, 'IB-202606-0042');
+assert.equal(firstSummary.analysisRunLabel, 'AR-0002');
+assert.equal(firstSummary.queueItemCount, 3);
+
+const firstQueueRows = buildInjectionReviewQueueRows(firstState);
+assert.equal(firstQueueRows.length, 3);
+assert.equal(
+  JSON.stringify(firstQueueRows.map((row) => row.item_type).sort()),
+  JSON.stringify(['ANOMALY_REVIEW', 'FIELD_REVIEW', 'PROXY_REVIEW']),
+);
+assert(!firstQueueRows.some((row) => row.effect_type === 'normal_monthly_submission'));
+
+const firstSeries = buildInjectionEmissionSeries(firstState);
+assert.equal(firstSeries.at(-1).month, '2026-06');
+assert.equal(firstSeries.at(-1).changed_queue_items, 3);
+assert.equal(firstSeries.at(-1).reasons[0].queue_item_id, 'RQ-0005');
+
+const secondState = advanceInjectionWorkflow(firstState);
+assert.equal(secondState.currentBatch.batch_id, 'IB-202607-0043');
+assert.equal(secondState.currentBatch.analysis_run_id, 'AR-0003');
+assert.equal(secondState.currentBatch.random_seed, 43);
+const secondSeries = buildInjectionEmissionSeries(secondState);
+assert.equal(secondSeries.at(-2).month, '2026-06');
+assert.equal(secondSeries.at(-1).month, '2026-07');
+assert.equal(secondState.appliedBatches.length, 2);
+
+const wrappedState = advanceInjectionWorkflow(secondState);
+assert.equal(wrappedState.currentBatch.batch_id, 'IB-202606-0042');
+assert.equal(wrappedState.appliedBatches.length, 1);
+
+console.log('injection workflow model tests passed');

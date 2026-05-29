@@ -18,14 +18,15 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   DEMO_EMISSION_COMPARISON_SERIES,
+  EmissionComparisonPoint,
   buildEmissionComparisonSummary,
   buildEmissionDeltaReasons,
   formatSignedTco2e,
 } from './emissionComparisonModel';
 
-const chartData = DEMO_EMISSION_COMPARISON_SERIES;
-const summary = buildEmissionComparisonSummary(chartData);
-const topReasons = buildEmissionDeltaReasons(chartData);
+interface EmissionChartProps {
+  series?: EmissionComparisonPoint[];
+}
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
@@ -57,8 +58,11 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   return null;
 };
 
-export function EmissionChart() {
+export function EmissionChart({ series = DEMO_EMISSION_COMPARISON_SERIES }: EmissionChartProps) {
   const [isMounted, setIsMounted] = useState(false);
+  const chartData = series;
+  const summary = buildEmissionComparisonSummary(chartData);
+  const topReasons = buildEmissionDeltaReasons(chartData);
 
   useEffect(() => {
     setIsMounted(true);
