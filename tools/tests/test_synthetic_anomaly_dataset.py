@@ -57,7 +57,23 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
 
             self.assertEqual(
                 result.record_counts["evaluation/anomaly_candidates.csv"],
-                0,
+                3,
+            )
+
+            candidate_rows = read_csv(out_dir / "evaluation" / "anomaly_candidates.csv")
+            self.assertEqual({row["auto_status"] for row in candidate_rows}, {"AUTO_SUSPECTED", "AUTO_BLOCKED"})
+            self.assertEqual(
+                {row["reason_code"] for row in candidate_rows},
+                {"intensity_spike", "gradual_drift", "unit_error"},
+            )
+            self.assertTrue(all(row["baseline_value"] for row in candidate_rows))
+            self.assertTrue(all(row["observed_value"] for row in candidate_rows))
+
+            review_seed_rows = read_csv(out_dir / "evaluation" / "review_seed_cases.csv")
+            self.assertEqual(len(review_seed_rows), 3)
+            self.assertEqual(
+                {row["expected_review_status"] for row in review_seed_rows},
+                {"HUMAN_CONFIRMED", "NEEDS_EVIDENCE"},
             )
 
     def test_anomaly_evaluation_generation_is_deterministic(self) -> None:
