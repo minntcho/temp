@@ -33,6 +33,8 @@ out/synthetic_runs/<run_id>/
 
 `truth`라는 이름은 쓰지 않는다. 이 생성기는 운영 정답을 만드는 도구가 아니라, 검토 흐름에 들어갈 문제 입력과 기대 상태를 만드는 개발용 도구다.
 
+이상치 탐지용 장기 baseline, observed series, anomaly candidate, review seed case는 `db_seed/`에 넣지 않는다. 해당 산출물은 `evaluation/` artifact로 분리하며, 계약은 `docs/architecture/anomaly-dataset-contract.md`에서 다룬다.
+
 ## DB Seed Files
 
 ### `companies.csv`
@@ -138,6 +140,8 @@ run_id,scenario_key,source_type,source_ref,source_row_id,seed_table,seed_pk,fiel
 - 전력 사용량 이상치: `12000 kWh` -> `numeric_outlier`
 - 단위 변환 확인: `13600 kWh` -> `13.6 MWh`
 - 공장명 alias: `Gumi` -> `ambiguous_candidates`
+
+`review_smoke`의 `numeric_outlier`는 화면과 API wiring을 확인하기 위한 단일 후보다. 회사별 이상치 탐지 품질을 평가하려면 `anomaly_mvp_v1`처럼 최소 24개월 baseline과 `evaluation/anomaly_candidates.csv`가 있는 profile을 사용한다.
 
 ## CLI
 
