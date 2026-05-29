@@ -30,6 +30,8 @@ import {
   INITIAL_INJECTION_WORKFLOW_STATE,
   advanceInjectionWorkflow,
   buildInjectionEmissionSeries,
+  keepLatestInjectionBatches,
+  resetInjectionWorkflow,
 } from '@/components/dashboard/injectionWorkflowModel';
 
 export default function DashboardPage() {
@@ -39,6 +41,7 @@ export default function DashboardPage() {
   const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
   const [agentDraftsByItemKey, setAgentDraftsByItemKey] = useState<Record<string, AgentDraft>>({});
   const [injectionWorkflow, setInjectionWorkflow] = useState(INITIAL_INJECTION_WORKFLOW_STATE);
+  const [injectionRetentionCount, setInjectionRetentionCount] = useState(0);
   const emissionSeries = buildInjectionEmissionSeries(injectionWorkflow);
   const displayUser = user ?? (inspectionMode
     ? { email: 'inspection@local', tier_level: 0, company_id: 0 }
@@ -55,6 +58,27 @@ export default function DashboardPage() {
       [getReviewItemKey(item)]: draft,
     }));
     setActiveTab('transformation');
+  };
+
+  const handleInjectBatch = () => {
+    setInjectionWorkflow((current) => {
+      const next = advanceInjectionWorkflow(current);
+      setInjectionRetentionCount(next.appliedBatches.length);
+      return next;
+    });
+  };
+
+  const handleResetInjectionWorkflow = () => {
+    setInjectionWorkflow((current) => resetInjectionWorkflow(current));
+    setInjectionRetentionCount(0);
+  };
+
+  const handleApplyInjectionRetention = () => {
+    setInjectionWorkflow((current) => {
+      const next = keepLatestInjectionBatches(current, injectionRetentionCount);
+      setInjectionRetentionCount(next.appliedBatches.length);
+      return next;
+    });
   };
 
   const { data: rollup, isLoading: isRollupLoading } = useQuery({
@@ -104,7 +128,11 @@ export default function DashboardPage() {
 
           <InjectionWorkflowPanel
             state={injectionWorkflow}
-            onInjectBatch={() => setInjectionWorkflow((current) => advanceInjectionWorkflow(current))}
+            retentionCount={injectionRetentionCount}
+            onInjectBatch={handleInjectBatch}
+            onRetentionCountChange={setInjectionRetentionCount}
+            onApplyRetention={handleApplyInjectionRetention}
+            onResetWorkflow={handleResetInjectionWorkflow}
             onOpenReviewQueue={() => setActiveTab('reviewQueue')}
           />
 

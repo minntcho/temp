@@ -453,6 +453,10 @@ function getInjectionBatch(index: number): InjectionBatchRun {
   return DEMO_INJECTION_BATCH_RUNS[index] ?? createGeneratedBatch(index);
 }
 
+function getBatchIndex(batch: InjectionBatchRun): number {
+  return batch.random_seed - 42;
+}
+
 export function advanceInjectionWorkflow(
   state: InjectionWorkflowState,
 ): InjectionWorkflowState {
@@ -464,6 +468,39 @@ export function advanceInjectionWorkflow(
     activeBatchIndex: nextIndex,
     currentBatch: nextBatch,
     appliedBatches: [...state.appliedBatches, nextBatch],
+  };
+}
+
+export function resetInjectionWorkflow(
+  state: InjectionWorkflowState = INITIAL_INJECTION_WORKFLOW_STATE,
+): InjectionWorkflowState {
+  return {
+    baseline_seed_id: state.baseline_seed_id,
+    activeBatchIndex: -1,
+    currentBatch: null,
+    appliedBatches: [],
+    availableBatches: state.availableBatches,
+  };
+}
+
+export function keepLatestInjectionBatches(
+  state: InjectionWorkflowState,
+  keepCount: number,
+): InjectionWorkflowState {
+  const normalizedKeepCount = Math.max(0, Math.floor(keepCount));
+
+  if (normalizedKeepCount === 0) {
+    return resetInjectionWorkflow(state);
+  }
+
+  const appliedBatches = state.appliedBatches.slice(-normalizedKeepCount);
+  const currentBatch = appliedBatches.at(-1) ?? null;
+
+  return {
+    ...state,
+    activeBatchIndex: currentBatch ? getBatchIndex(currentBatch) : -1,
+    currentBatch,
+    appliedBatches,
   };
 }
 

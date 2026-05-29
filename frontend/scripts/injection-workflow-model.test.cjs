@@ -36,6 +36,8 @@ const {
   buildInjectionEmissionSeries,
   buildInjectionReviewQueueRows,
   buildInjectionWorkflowSummary,
+  keepLatestInjectionBatches,
+  resetInjectionWorkflow,
 } = moduleRef.exports;
 
 assert.equal(INITIAL_INJECTION_WORKFLOW_STATE.activeBatchIndex, -1);
@@ -128,5 +130,31 @@ assert(new Set(generatedInitialSteps).size > 1);
 const generatedDeltas = generatedBatches.map((batch) => batch.emission_point.delta_tco2e);
 assert(generatedDeltas.some((value) => value > 0));
 assert(generatedDeltas.some((value) => value < 0));
+
+const resetState = resetInjectionWorkflow(variedState);
+assert.equal(resetState.activeBatchIndex, -1);
+assert.equal(resetState.currentBatch, null);
+assert.equal(resetState.appliedBatches.length, 0);
+assert.equal(buildInjectionReviewQueueRows(resetState).length, 0);
+assert.equal(buildInjectionEmissionSeries(resetState).at(-1).month, '2026-05');
+
+const trimmedToThree = keepLatestInjectionBatches(variedState, 3);
+assert.equal(trimmedToThree.appliedBatches.length, 3);
+assert.equal(trimmedToThree.appliedBatches[0].batch_id, 'IB-202611-0047');
+assert.equal(trimmedToThree.currentBatch.batch_id, 'IB-202701-0049');
+assert.equal(trimmedToThree.activeBatchIndex, 7);
+assert.equal(buildInjectionReviewQueueRows(trimmedToThree).length, 9);
+assert.equal(buildInjectionWorkflowSummary(trimmedToThree).submittedRowCount, 12);
+assert.equal(buildInjectionEmissionSeries(trimmedToThree).at(-3).month, '2026-11');
+assert.equal(buildInjectionEmissionSeries(trimmedToThree).at(-1).month, '2027-01');
+
+const nextAfterTrimmed = advanceInjectionWorkflow(trimmedToThree);
+assert.equal(nextAfterTrimmed.currentBatch.batch_id, 'IB-202702-0050');
+assert.equal(nextAfterTrimmed.appliedBatches.length, 4);
+
+const trimmedToZero = keepLatestInjectionBatches(variedState, 0);
+assert.equal(trimmedToZero.activeBatchIndex, -1);
+assert.equal(trimmedToZero.currentBatch, null);
+assert.equal(trimmedToZero.appliedBatches.length, 0);
 
 console.log('injection workflow model tests passed');
