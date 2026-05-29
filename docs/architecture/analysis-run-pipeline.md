@@ -111,9 +111,9 @@ REV-0002,RQ-0003,admin@local,ACCEPT_PROXY,ACCEPTED_EXCEPTION,RESOLVED,proxy_reas
 실제 반영 결과다. initial result를 수정하지 않고 별도 결과로 남긴다.
 
 ```csv
-applied_id,queue_item_id,initial_result_id,applied_value,applied_unit,applied_policy,applied_by,applied_at
-APP-0001,RQ-0003,IAR-0003,12400,kWh,ACCEPT_PROXY,admin@local,2026-05-29T10:18:00
-APP-0002,RQ-0001,IAR-0001,185000,kWh,CONFIRMED_ANOMALY_NO_VALUE_CHANGE,admin@local,2026-05-29T10:19:00
+applied_id,analysis_run_id,queue_item_id,initial_result_id,applied_value,applied_unit,applied_policy,applied_by,applied_at
+APP-0001,AR-0001,RQ-0003,IAR-0003,12400,kWh,ACCEPT_PROXY,admin@local,2026-05-29T10:18:00
+APP-0002,AR-0001,RQ-0001,IAR-0001,185000,kWh,CONFIRMED_ANOMALY_NO_VALUE_CHANGE,admin@local,2026-05-29T10:19:00
 ```
 
 권장 `applied_policy`:

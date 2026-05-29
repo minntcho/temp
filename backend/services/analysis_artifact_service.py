@@ -18,6 +18,18 @@ REVIEW_EVENT_HEADERS = [
     "created_at",
 ]
 
+APPLIED_RESULT_HEADERS = [
+    "applied_id",
+    "analysis_run_id",
+    "queue_item_id",
+    "initial_result_id",
+    "applied_value",
+    "applied_unit",
+    "applied_policy",
+    "applied_by",
+    "applied_at",
+]
+
 
 class AnalysisArtifactService:
     def __init__(self, run_dir: Path) -> None:
@@ -111,6 +123,64 @@ class AnalysisArtifactService:
         self._append_analysis_csv("review_events.csv", REVIEW_EVENT_HEADERS, review_event)
         return review_event
 
+    def append_applied_result(
+        self,
+        analysis_run_id: str,
+        queue_item_id: str,
+        result: dict[str, str],
+    ) -> dict[str, str]:
+        queue_item = self.get_review_queue_item(analysis_run_id, queue_item_id)
+        existing_results = self._read_optional_analysis_csv("applied_results.csv")
+        applied_result = {
+            "applied_id": f"APP-{len(existing_results) + 1:04d}",
+            "analysis_run_id": analysis_run_id,
+            "queue_item_id": queue_item_id,
+            "initial_result_id": queue_item["initial_result_id"],
+            "applied_value": result["applied_value"],
+            "applied_unit": result["applied_unit"],
+            "applied_policy": result["applied_policy"],
+            "applied_by": result["applied_by"],
+            "applied_at": result["applied_at"],
+        }
+        self._append_analysis_csv("applied_results.csv", APPLIED_RESULT_HEADERS, applied_result)
+        return applied_result
+
+    def get_review_queue_comparison(self, analysis_run_id: str, queue_item_id: str) -> dict[str, str]:
+        queue_item = self.get_review_queue_item(analysis_run_id, queue_item_id)
+        initial_result = self._get_initial_result(analysis_run_id, queue_item["initial_result_id"])
+        applied_result = self._latest_applied_result(analysis_run_id, queue_item_id)
+
+        initial_value = self._initial_comparison_value(initial_result)
+        initial_policy = "PROXY_USED" if initial_result.get("proxy_used") == "true" else initial_result["auto_status"]
+        final_value = applied_result["applied_value"] if applied_result else ""
+        applied_policy = applied_result["applied_policy"] if applied_result else ""
+
+        difference_type = self._difference_type(
+            initial_value=initial_value,
+            final_value=final_value,
+            applied_policy=applied_policy,
+            review_status=queue_item["review_status"],
+            resolution_status=queue_item["resolution_status"],
+        )
+
+        return {
+            "queue_item_id": queue_item_id,
+            "analysis_run_id": analysis_run_id,
+            "initial_result_id": initial_result["initial_result_id"],
+            "target_type": queue_item["target_type"],
+            "target_id": queue_item["target_id"],
+            "item_type": queue_item["item_type"],
+            "raw_value": initial_result["raw_value"],
+            "initial_value": initial_value,
+            "initial_policy": initial_policy,
+            "final_value": final_value,
+            "applied_policy": applied_policy,
+            "review_status": queue_item["review_status"],
+            "resolution_status": queue_item["resolution_status"],
+            "difference_type": difference_type,
+            "difference_summary": self._difference_summary(difference_type, applied_policy),
+        }
+
     def _read_analysis_csv(self, file_name: str) -> list[dict[str, str]]:
         path = self.analysis_dir / file_name
         if not path.exists():
@@ -144,3 +214,49 @@ class AnalysisArtifactService:
             if event["analysis_run_id"] == analysis_run_id:
                 latest_events[event["queue_item_id"]] = event
         return latest_events
+
+    def _get_initial_result(self, analysis_run_id: str, initial_result_id: str) -> dict[str, str]:
+        for initial_result in self.list_initial_results(analysis_run_id):
+            if initial_result["initial_result_id"] == initial_result_id:
+                return initial_result
+        raise KeyError(f"initial analysis result not found: {initial_result_id}")
+
+    def _latest_applied_result(self, analysis_run_id: str, queue_item_id: str) -> dict[str, str] | None:
+        latest_result = None
+        for result in self._read_optional_analysis_csv("applied_results.csv"):
+            if result["analysis_run_id"] == analysis_run_id and result["queue_item_id"] == queue_item_id:
+                latest_result = result
+        return latest_result
+
+    @staticmethod
+    def _initial_comparison_value(initial_result: dict[str, str]) -> str:
+        if initial_result.get("proxy_used") == "true" and initial_result.get("proxy_value"):
+            return initial_result["proxy_value"]
+        return initial_result["normalized_value"]
+
+    @staticmethod
+    def _difference_type(
+        *,
+        initial_value: str,
+        final_value: str,
+        applied_policy: str,
+        review_status: str,
+        resolution_status: str,
+    ) -> str:
+        if applied_policy:
+            if final_value == initial_value:
+                return "NO_VALUE_CHANGE"
+            return "CORRECTED_VALUE"
+        if review_status == "NEEDS_EVIDENCE" or resolution_status == "RFI_PENDING":
+            return "UNRESOLVED"
+        return "NOT_APPLIED"
+
+    @staticmethod
+    def _difference_summary(difference_type: str, applied_policy: str) -> str:
+        if difference_type == "NO_VALUE_CHANGE":
+            return f"final value matches initial analysis via {applied_policy}"
+        if difference_type == "CORRECTED_VALUE":
+            return f"final value differs from initial analysis via {applied_policy}"
+        if difference_type == "UNRESOLVED":
+            return "review is waiting for evidence and no applied result exists"
+        return "no applied result exists"
