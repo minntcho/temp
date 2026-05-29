@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .anomaly_candidates import build_anomaly_candidate_rows
-from .schema import DB_SEED_HEADERS, EVALUATION_HEADERS, SOURCE_TRACE_HEADERS
+from .schema import ANALYSIS_HEADERS, DB_SEED_HEADERS, EVALUATION_HEADERS, SOURCE_TRACE_HEADERS
 
 GENERATOR_NAME = "rkbuhtig_synthetic_db_seed"
 PROFILE_DIR = Path(__file__).parent / "profiles"
@@ -55,6 +55,16 @@ def generate_db_seed_run(
                 headers,
                 evaluation_rows[file_name],
             )
+        output_contract.append("analysis")
+        analysis_dir = out_dir / "analysis"
+        analysis_dir.mkdir(parents=True, exist_ok=True)
+        analysis_rows = build_analysis_rows(profile=profile, run_id=run_id, evaluation_rows=evaluation_rows)
+        for file_name, headers in ANALYSIS_HEADERS.items():
+            record_counts[f"analysis/{file_name}"] = write_csv(
+                analysis_dir / file_name,
+                headers,
+                analysis_rows[file_name],
+            )
 
     manifest = {
         "generator": GENERATOR_NAME,
@@ -69,6 +79,7 @@ def generate_db_seed_run(
     }
     if profile.get("evaluation"):
         manifest["evaluation_files"] = list(EVALUATION_HEADERS)
+        manifest["analysis_files"] = list(ANALYSIS_HEADERS)
 
     report = {
         "status": "created",
@@ -318,6 +329,102 @@ def build_evaluation_rows(*, profile: dict[str, Any], seed: int, run_id: str) ->
         "review_seed_cases.csv": review_seed_rows,
         "source_to_observation_map.csv": source_map_rows,
     }
+
+
+def build_analysis_rows(
+    *,
+    profile: dict[str, Any],
+    run_id: str,
+    evaluation_rows: dict[str, list[dict[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    analysis_run_id = "AR-0001"
+    analysis_created_at = "2026-05-29T10:00:04"
+    candidates = evaluation_rows["anomaly_candidates.csv"]
+    observed_rows = evaluation_rows["monthly_observed.csv"]
+
+    initial_results: list[dict[str, Any]] = []
+    queue_items: list[dict[str, Any]] = []
+
+    for index, candidate in enumerate(candidates, start=1):
+        initial_result_id = f"IAR-{index:04d}"
+        target_id = observation_id_for_candidate(candidate=candidate, observed_rows=observed_rows)
+        target_type = "monthly_observation"
+
+        initial_results.append(
+            {
+                "initial_result_id": initial_result_id,
+                "analysis_run_id": analysis_run_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "raw_value": candidate["observed_value"],
+                "normalized_value": candidate["observed_value"],
+                "metric": candidate["metric"],
+                "auto_status": candidate["auto_status"],
+                "score": candidate["score"],
+                "severity": candidate["severity"],
+                "reason_code": candidate["reason_code"],
+                "proxy_used": "false",
+                "proxy_value": "",
+                "proxy_reason": "",
+                "created_at": "2026-05-29T10:00:03",
+            }
+        )
+        queue_items.append(
+            {
+                "queue_item_id": f"RQ-{index:04d}",
+                "analysis_run_id": analysis_run_id,
+                "initial_result_id": initial_result_id,
+                "target_type": target_type,
+                "target_id": target_id,
+                "item_type": queue_item_type(candidate),
+                "auto_status": candidate["auto_status"],
+                "review_status": "UNREVIEWED",
+                "resolution_status": "OPEN",
+                "assigned_to": "",
+                "created_at": analysis_created_at,
+            }
+        )
+
+    return {
+        "analysis_runs.csv": [
+            {
+                "analysis_run_id": analysis_run_id,
+                "artifact_run_id": run_id,
+                "profile_name": profile["profile_name"],
+                "input_source": "evaluation",
+                "started_at": "2026-05-29T10:00:00",
+                "finished_at": "2026-05-29T10:00:03",
+                "status": "COMPLETED",
+            }
+        ],
+        "initial_analysis_results.csv": initial_results,
+        "review_queue_items.csv": queue_items,
+    }
+
+
+def observation_id_for_candidate(
+    *,
+    candidate: dict[str, Any],
+    observed_rows: list[dict[str, Any]],
+) -> str:
+    for row in observed_rows:
+        if (
+            str(row["company_id"]) == str(candidate["company_id"])
+            and str(row["site_id"]) == str(candidate["site_id"])
+            and str(row["line_id"]) == str(candidate["line_id"])
+            and str(row["meter_id"]) == str(candidate["meter_id"])
+            and str(row["product_id"]) == str(candidate["product_id"])
+            and row["activity_type"] == candidate["activity_type"]
+            and row["period"] == candidate["period_end"]
+        ):
+            return str(row["observation_id"])
+    return f"OBS-UNKNOWN-{candidate['candidate_id']}"
+
+
+def queue_item_type(candidate: dict[str, Any]) -> str:
+    if candidate["reason_code"] in {"missing", "missing_amount", "unit_error", "period_error"}:
+        return "FIELD_REVIEW"
+    return "ANOMALY_REVIEW"
 
 
 def build_company_profile_row(

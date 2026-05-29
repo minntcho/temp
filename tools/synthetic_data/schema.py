@@ -168,3 +168,47 @@ EVALUATION_HEADERS: dict[str, list[str]] = {
 }
 
 EVALUATION_FILES = tuple(EVALUATION_HEADERS.keys())
+
+ANALYSIS_HEADERS: dict[str, list[str]] = {
+    "analysis_runs.csv": [
+        "analysis_run_id",
+        "artifact_run_id",
+        "profile_name",
+        "input_source",
+        "started_at",
+        "finished_at",
+        "status",
+    ],
+    "initial_analysis_results.csv": [
+        "initial_result_id",
+        "analysis_run_id",
+        "target_type",
+        "target_id",
+        "raw_value",
+        "normalized_value",
+        "metric",
+        "auto_status",
+        "score",
+        "severity",
+        "reason_code",
+        "proxy_used",
+        "proxy_value",
+        "proxy_reason",
+        "created_at",
+    ],
+    "review_queue_items.csv": [
+        "queue_item_id",
+        "analysis_run_id",
+        "initial_result_id",
+        "target_type",
+        "target_id",
+        "item_type",
+        "auto_status",
+        "review_status",
+        "resolution_status",
+        "assigned_to",
+        "created_at",
+    ],
+}
+
+ANALYSIS_FILES = tuple(ANALYSIS_HEADERS.keys())
