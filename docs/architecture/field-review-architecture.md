@@ -146,6 +146,8 @@ flowchart TD
 
 관리자 화면의 1차 형태는 엑셀 같은 표 기반 작업 큐다. 각 행은 제출 전체가 아니라 검토가 필요한 필드 또는 검토 항목을 나타낸다.
 
+이 문서의 Review Queue는 필드 단위 검토를 다룬다. 장기 시계열 baseline, 이상 후보, Plotly evidence panel, 인간 review event를 포함하는 이상치 검토 흐름은 `docs/architecture/anomaly-review-workbench.md`에서 별도 축으로 다룬다.
+
 예시:
 
 | 제출ID | 회사 | 월 | 필드 | 원본값 | SL 상태 | 후보 | 점수 | AI 상태 | 관리자 액션 |
@@ -243,6 +245,8 @@ AI agent 버튼은 데이터 적용 버튼이 아니다. AI report는 관리자�
 ### Anomaly Detector
 
 수치 계열 필드가 정상 범위에서 벗어났는지 판단한다.
+
+초기 `ReviewQueueService`의 numeric outlier는 mock threshold에 가까운 단일 후보 생성이다. 실제 이상치 탐지는 회사별 baseline, production intensity, peer comparison, baseline confidence가 있어야 하므로 `docs/architecture/anomaly-dataset-contract.md`의 `evaluation/` 산출물을 기준으로 확장한다.
 
 대상:
 
