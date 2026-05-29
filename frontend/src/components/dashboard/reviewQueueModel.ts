@@ -59,8 +59,38 @@ export interface TransformationRow {
   admin_action: string;
 }
 
+export interface AnalysisComparison {
+  queue_item_id: string;
+  analysis_run_id: string;
+  initial_result_id: string;
+  target_type: string;
+  target_id: string;
+  item_type: string;
+  raw_value: string;
+  initial_value: string;
+  initial_policy: string;
+  final_value: string;
+  applied_policy: string;
+  review_status: string;
+  resolution_status: string;
+  difference_type: string;
+  difference_summary: string;
+}
+
+export interface AnalysisComparisonRow extends AnalysisComparison {
+  target_label: string;
+  review_label: string;
+  difference_label: string;
+  final_value_label: string;
+}
+
 export interface ReviewQueueResolution {
   items: ReviewQueueItem[];
+  source: 'api' | 'demo' | 'empty';
+}
+
+export interface AnalysisComparisonResolution {
+  items: AnalysisComparison[];
   source: 'api' | 'demo' | 'empty';
 }
 
@@ -140,6 +170,60 @@ export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
   },
 ];
 
+export const DEMO_ANALYSIS_COMPARISONS: AnalysisComparison[] = [
+  {
+    queue_item_id: 'RQ-0004',
+    analysis_run_id: 'AR-0001',
+    initial_result_id: 'IAR-0004',
+    target_type: 'field_value',
+    target_id: 'ACT-9203.total_power',
+    item_type: 'PROXY_REVIEW',
+    raw_value: '',
+    initial_value: '12400',
+    initial_policy: 'PROXY_USED',
+    final_value: '12400',
+    applied_policy: 'ACCEPT_PROXY',
+    review_status: 'ACCEPTED_EXCEPTION',
+    resolution_status: 'RESOLVED',
+    difference_type: 'NO_VALUE_CHANGE',
+    difference_summary: 'human accepted proxy',
+  },
+  {
+    queue_item_id: 'RQ-0003',
+    analysis_run_id: 'AR-0001',
+    initial_result_id: 'IAR-0003',
+    target_type: 'monthly_observation',
+    target_id: 'OBS-202605-9115-9115-LINE-9115-001-NATURAL_GAS',
+    item_type: 'FIELD_REVIEW',
+    raw_value: '486172.0',
+    initial_value: '486172.0',
+    initial_policy: 'AUTO_BLOCKED',
+    final_value: '',
+    applied_policy: '',
+    review_status: 'NEEDS_EVIDENCE',
+    resolution_status: 'RFI_PENDING',
+    difference_type: 'UNRESOLVED',
+    difference_summary: 'unit error blocked and not applied',
+  },
+  {
+    queue_item_id: 'RQ-0001',
+    analysis_run_id: 'AR-0001',
+    initial_result_id: 'IAR-0001',
+    target_type: 'monthly_observation',
+    target_id: 'OBS-202605-9102-9102-LINE-9102-001-ELECTRICITY',
+    item_type: 'ANOMALY_REVIEW',
+    raw_value: '4.0625',
+    initial_value: '4.0625',
+    initial_policy: 'AUTO_SUSPECTED',
+    final_value: '',
+    applied_policy: '',
+    review_status: 'UNREVIEWED',
+    resolution_status: 'OPEN',
+    difference_type: 'NOT_APPLIED',
+    difference_summary: 'no applied result exists',
+  },
+];
+
 export function resolveReviewQueueItems({
   apiItems,
   isError,
@@ -155,6 +239,26 @@ export function resolveReviewQueueItems({
 
   if (isError || showInspectionData) {
     return { items: DEMO_REVIEW_ITEMS, source: 'demo' };
+  }
+
+  return { items: [], source: 'empty' };
+}
+
+export function resolveAnalysisComparisons({
+  apiItems,
+  isError,
+  showInspectionData,
+}: {
+  apiItems?: AnalysisComparison[];
+  isError: boolean;
+  showInspectionData: boolean;
+}): AnalysisComparisonResolution {
+  if (apiItems && apiItems.length > 0) {
+    return { items: apiItems, source: 'api' };
+  }
+
+  if (isError || showInspectionData) {
+    return { items: DEMO_ANALYSIS_COMPARISONS, source: 'demo' };
   }
 
   return { items: [], source: 'empty' };
@@ -290,4 +394,25 @@ export function buildTransformationRows(
       admin_action: draft?.suggested_action || item.admin_action || 'manual_review',
     };
   });
+}
+
+export function buildAnalysisComparisonRows(
+  comparisons: AnalysisComparison[],
+): AnalysisComparisonRow[] {
+  return comparisons.map((comparison) => ({
+    ...comparison,
+    target_label: comparison.target_id || comparison.queue_item_id,
+    review_label: `${comparison.review_status} / ${comparison.resolution_status}`,
+    difference_label: differenceLabel(comparison.difference_type, comparison.resolution_status),
+    final_value_label: comparison.final_value || 'not applied',
+  }));
+}
+
+export function differenceLabel(differenceType: string, resolutionStatus?: string) {
+  if (differenceType === 'NO_VALUE_CHANGE') return 'No value change';
+  if (differenceType === 'CORRECTED_VALUE') return 'Corrected value';
+  if (differenceType === 'POLICY_ONLY_CHANGE') return 'Policy change';
+  if (differenceType === 'UNRESOLVED' || resolutionStatus === 'RFI_PENDING') return 'Waiting evidence';
+  if (differenceType === 'NOT_APPLIED') return 'Not applied';
+  return differenceType;
 }

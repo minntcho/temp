@@ -7,6 +7,7 @@ import apiClient from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import AnalysisComparisonPanel from './AnalysisComparisonPanel';
 import {
   Table,
   TableBody,
@@ -85,7 +86,8 @@ export default function TransformationDashboard({
   }
 
   return (
-    <Card className="overflow-hidden rounded-2xl border-none bg-white shadow-subtle">
+    <div className="space-y-6">
+      <Card className="overflow-hidden rounded-2xl border-none bg-white shadow-subtle">
       <CardHeader className="flex flex-row items-center justify-between gap-6 border-b border-slate-50 p-8">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -192,6 +194,8 @@ export default function TransformationDashboard({
           </TableBody>
         </Table>
       </CardContent>
-    </Card>
+      </Card>
+      <AnalysisComparisonPanel showInspectionData={showInspectionData} />
+    </div>
   );
 }
