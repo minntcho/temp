@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   GitCompareArrows,
+  LineChart,
   LogOut,
   ShieldCheck,
   Table2,
@@ -17,6 +18,7 @@ import GovernanceDashboard from '@/components/dashboard/GovernanceDashboard';
 import ReviewQueuePanel from '@/components/dashboard/ReviewQueuePanel';
 import ReviewQueueSummaryPanel from '@/components/dashboard/ReviewQueueSummaryPanel';
 import TransformationDashboard from '@/components/dashboard/TransformationDashboard';
+import AnomalyReviewQueuePanel from '@/components/dashboard/AnomalyReviewQueuePanel';
 import { DashboardCard } from '@/components/dashboard/DashboardCard';
 import { EmissionChart } from '@/components/dashboard/EmissionChart';
 import { Button } from '@/components/ui/button';
@@ -106,6 +108,10 @@ export default function DashboardPage() {
                   <GitCompareArrows className="mr-2 h-3.5 w-3.5" />
                   변환 대시보드
                 </TabsTrigger>
+                <TabsTrigger value="anomalyReview" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
+                  <LineChart className="mr-2 h-3.5 w-3.5" />
+                  이상치 검토
+                </TabsTrigger>
                 <TabsTrigger value="submission" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   데이터 제출
                 </TabsTrigger>
@@ -138,6 +144,10 @@ export default function DashboardPage() {
                 agentDraftsByItemKey={agentDraftsByItemKey}
                 onBackToQueue={() => setActiveTab('reviewQueue')}
               />
+            </TabsContent>
+
+            <TabsContent value="anomalyReview" className="mt-0 outline-none ring-0 focus-visible:outline-none">
+              <AnomalyReviewQueuePanel showInspectionData={inspectionMode} />
             </TabsContent>
 
             <TabsContent value="submission" className="mt-0 outline-none ring-0 focus-visible:outline-none">
