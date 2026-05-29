@@ -22,6 +22,7 @@ import {
 
 interface AnalysisComparisonPanelProps {
   showInspectionData?: boolean;
+  extraItems?: AnalysisComparison[];
 }
 
 interface AnalysisRun {
@@ -42,6 +43,7 @@ function differenceBadgeClass(differenceType: string) {
 
 export default function AnalysisComparisonPanel({
   showInspectionData = false,
+  extraItems = [],
 }: AnalysisComparisonPanelProps) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['analysisComparison'],
@@ -69,11 +71,12 @@ export default function AnalysisComparisonPanel({
     isError,
     showInspectionData,
   });
-  const rows = useMemo(() => buildAnalysisComparisonRows(items), [items]);
+  const displayItems = useMemo(() => [...items, ...extraItems], [extraItems, items]);
+  const rows = useMemo(() => buildAnalysisComparisonRows(displayItems), [displayItems]);
   const appliedCount = rows.filter((row) => row.applied_policy).length;
   const blockedCount = rows.filter((row) => row.difference_type === 'UNRESOLVED').length;
 
-  if (isLoading) {
+  if (isLoading && extraItems.length === 0) {
     return (
       <Card className="overflow-hidden rounded-2xl border-none bg-white shadow-subtle">
         <div className="space-y-4 p-12 text-center">
@@ -102,7 +105,13 @@ export default function AnalysisComparisonPanel({
         </div>
         <div className="flex items-center gap-3">
           <Badge variant="outline" className="rounded-full border-slate-100 bg-slate-50 px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
-            {source === 'api' ? 'API DATA' : source === 'demo' ? 'DEMO DATA' : 'EMPTY'}
+            {extraItems.length > 0
+              ? `${source === 'api' ? 'API' : source === 'demo' ? 'DEMO' : 'EMPTY'} + INJECTION`
+              : source === 'api'
+                ? 'API DATA'
+                : source === 'demo'
+                  ? 'DEMO DATA'
+                  : 'EMPTY'}
           </Badge>
           <Badge variant="outline" className="rounded-full border-emerald-100 bg-emerald-50 px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700">
             {appliedCount} applied

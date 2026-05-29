@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -40,9 +40,17 @@ import {
   resolveAnomalyCandidates,
   resolveAnomalyEvidence,
 } from './anomalyReviewModel';
+import type {
+  InjectedReviewAction,
+  InjectionReviewEvent,
+} from './injectionWorkflowModel';
 
 interface AnomalyReviewQueuePanelProps {
   showInspectionData?: boolean;
+  extraCandidates?: AnomalyCandidate[];
+  focusCandidateId?: string;
+  reviewEventsByQueueItemId?: Record<string, InjectionReviewEvent>;
+  onInjectedReviewAction?: (queueItemId: string, action: InjectedReviewAction) => void;
 }
 
 const STATUS_META: Record<string, { className: string; icon: React.ElementType }> = {
@@ -66,6 +74,10 @@ const STATUS_META: Record<string, { className: string; icon: React.ElementType }
 
 export default function AnomalyReviewQueuePanel({
   showInspectionData = false,
+  extraCandidates = [],
+  focusCandidateId,
+  reviewEventsByQueueItemId = {},
+  onInjectedReviewAction,
 }: AnomalyReviewQueuePanelProps) {
   const { toast } = useToast();
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | undefined>();
@@ -83,14 +95,33 @@ export default function AnomalyReviewQueuePanel({
     isError,
     showInspectionData,
   });
-  const summary = buildAnomalyQueueSummary(items);
+  const displayItems = useMemo(() => {
+    const byId = new Map<string, AnomalyCandidate>();
+    items.forEach((item) => byId.set(item.candidate_id, item));
+    extraCandidates.forEach((item) => byId.set(item.candidate_id, item));
+    return Array.from(byId.values());
+  }, [extraCandidates, items]);
+  const summary = buildAnomalyQueueSummary(displayItems);
+
+  useEffect(() => {
+    if (focusCandidateId) {
+      setSelectedCandidateId(focusCandidateId);
+    }
+  }, [focusCandidateId]);
+
   const selectedCandidate = useMemo(
-    () => items.find((item) => item.candidate_id === selectedCandidateId) || items[0],
-    [items, selectedCandidateId],
+    () => displayItems.find((item) => item.candidate_id === selectedCandidateId) || displayItems[0],
+    [displayItems, selectedCandidateId],
   );
+  const selectedCandidateIsInjected = useMemo(
+    () => Boolean(selectedCandidate && extraCandidates.some((item) => item.candidate_id === selectedCandidate.candidate_id)),
+    [extraCandidates, selectedCandidate],
+  );
+  const selectedQueueItemId = selectedCandidate ? queueItemIdForInjectedCandidate(selectedCandidate) : undefined;
+  const selectedReviewEvent = selectedQueueItemId ? reviewEventsByQueueItemId[selectedQueueItemId] : undefined;
   const evidenceQuery = useQuery({
     queryKey: ['anomalyCandidateEvidence', selectedCandidate?.candidate_id],
-    enabled: source === 'api' && Boolean(selectedCandidate?.candidate_id),
+    enabled: source === 'api' && Boolean(selectedCandidate?.candidate_id) && !selectedCandidateIsInjected,
     queryFn: async () => {
       const response = await apiClient.get(
         `/api/anomalies/candidates/${encodeURIComponent(selectedCandidate!.candidate_id)}/evidence`,
@@ -112,14 +143,28 @@ export default function AnomalyReviewQueuePanel({
     [evidenceQuery.data, evidenceQuery.isError, selectedCandidate, showInspectionData, source],
   );
 
-  const openReviewAction = (candidate: AnomalyCandidate, actionLabel: string) => {
+  const openReviewAction = (
+    candidate: AnomalyCandidate,
+    actionLabel: string,
+    injectedAction?: InjectedReviewAction,
+  ) => {
+    const queueItemId = queueItemIdForInjectedCandidate(candidate);
+    if (queueItemId && injectedAction && onInjectedReviewAction) {
+      onInjectedReviewAction(queueItemId, injectedAction);
+      toast({
+        title: actionLabel,
+        description: `${queueItemId} ${injectedAction} decision was recorded as a local review event.`,
+      });
+      return;
+    }
+
     toast({
       title: actionLabel,
       description: `${candidate.candidate_id} 후보를 작업 대상으로 선택했습니다.`,
     });
   };
 
-  if (isLoading) {
+  if (isLoading && extraCandidates.length === 0) {
     return (
       <Card className="overflow-hidden rounded-2xl border-none bg-white shadow-subtle">
         <div className="space-y-4 p-16 text-center">
@@ -147,7 +192,13 @@ export default function AnomalyReviewQueuePanel({
           </p>
         </div>
         <div className="rounded-full border border-slate-100 bg-slate-50 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          {source === 'api' ? 'API DATA' : source === 'demo' ? 'DEMO DATA' : 'EMPTY'}
+          {extraCandidates.length > 0
+            ? `${source === 'api' ? 'API' : source === 'demo' ? 'DEMO' : 'EMPTY'} + INJECTION`
+            : source === 'api'
+              ? 'API DATA'
+              : source === 'demo'
+                ? 'DEMO DATA'
+                : 'EMPTY'}
         </div>
       </CardHeader>
 
@@ -182,14 +233,14 @@ export default function AnomalyReviewQueuePanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {items.length === 0 ? (
+                {displayItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="px-8 py-16 text-center text-sm font-bold text-slate-400">
                       열린 anomaly candidate가 없습니다.
                     </TableCell>
                   </TableRow>
                 ) : (
-                  items.map((item) => {
+                  displayItems.map((item) => {
                     const meta = STATUS_META[item.auto_status] || STATUS_META.AUTO_WATCH;
                     const StatusIcon = meta.icon;
                     const isSelected = selectedCandidate?.candidate_id === item.candidate_id;
@@ -275,11 +326,17 @@ export default function AnomalyReviewQueuePanel({
                 </p>
               </div>
 
+              {selectedReviewEvent && (
+                <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-[11px] font-black uppercase tracking-widest text-emerald-700">
+                  {selectedReviewEvent.review_status} / {selectedReviewEvent.resolution_status}
+                </div>
+              )}
+
               <div className="mt-5 grid grid-cols-2 gap-2">
                 <Button
                   type="button"
                   className="h-10 rounded-xl bg-slate-900 text-[11px] font-black uppercase tracking-widest text-white hover:bg-slate-800"
-                  onClick={() => openReviewAction(selectedCandidate, '이상치 확인')}
+                  onClick={() => openReviewAction(selectedCandidate, '이상치 확인', 'CONFIRM')}
                 >
                   Confirm
                 </Button>
@@ -287,7 +344,7 @@ export default function AnomalyReviewQueuePanel({
                   type="button"
                   variant="outline"
                   className="h-10 rounded-xl bg-white text-[11px] font-black uppercase tracking-widest"
-                  onClick={() => openReviewAction(selectedCandidate, '오탐 처리')}
+                  onClick={() => openReviewAction(selectedCandidate, '오탐 처리', 'DISMISS')}
                 >
                   Dismiss
                 </Button>
@@ -295,7 +352,7 @@ export default function AnomalyReviewQueuePanel({
                   type="button"
                   variant="outline"
                   className="h-10 rounded-xl bg-white text-[11px] font-black uppercase tracking-widest"
-                  onClick={() => openReviewAction(selectedCandidate, '증빙 요청')}
+                  onClick={() => openReviewAction(selectedCandidate, '증빙 요청', 'REQUEST_EVIDENCE')}
                 >
                   Evidence
                 </Button>
@@ -303,7 +360,7 @@ export default function AnomalyReviewQueuePanel({
                   type="button"
                   variant="outline"
                   className="h-10 rounded-xl bg-white text-[11px] font-black uppercase tracking-widest"
-                  onClick={() => openReviewAction(selectedCandidate, '예외 인정')}
+                  onClick={() => openReviewAction(selectedCandidate, '예외 인정', 'ACCEPT_EXCEPTION')}
                 >
                   Exception
                 </Button>
@@ -314,6 +371,11 @@ export default function AnomalyReviewQueuePanel({
       </CardContent>
     </Card>
   );
+}
+
+function queueItemIdForInjectedCandidate(candidate: AnomalyCandidate) {
+  if (!candidate.candidate_id.startsWith('AC-RQ-')) return undefined;
+  return candidate.candidate_id.replace(/^AC-/, '');
 }
 
 function SummaryMetric({

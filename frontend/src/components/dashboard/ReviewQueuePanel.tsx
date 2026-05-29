@@ -34,11 +34,19 @@ import {
   getReviewItemKey,
   resolveReviewQueueItems,
 } from './reviewQueueModel';
+import type {
+  InjectedReviewAction,
+  InjectionReviewEvent,
+} from './injectionWorkflowModel';
 
 interface ReviewQueuePanelProps {
   showInspectionData?: boolean;
   agentDraftsByItemKey?: Record<string, AgentDraft>;
+  extraItems?: ReviewQueueItem[];
+  focusItemKey?: string;
+  reviewEventsByItemKey?: Record<string, InjectionReviewEvent>;
   onAgentDraftCreated?: (item: ReviewQueueItem, draft: AgentDraft) => void;
+  onInjectedReviewAction?: (queueItemId: string, action: InjectedReviewAction) => void;
   onOpenTransformation?: () => void;
 }
 
@@ -85,7 +93,11 @@ const DECISION_META: Record<
 export default function ReviewQueuePanel({
   showInspectionData = false,
   agentDraftsByItemKey = {},
+  extraItems = [],
+  focusItemKey,
+  reviewEventsByItemKey = {},
   onAgentDraftCreated,
+  onInjectedReviewAction,
   onOpenTransformation,
 }: ReviewQueuePanelProps) {
   const { toast } = useToast();
@@ -103,6 +115,7 @@ export default function ReviewQueuePanel({
     isError,
     showInspectionData,
   });
+  const displayItems = [...items, ...extraItems];
   const draftCount = Object.keys(agentDraftsByItemKey).length;
 
   const createAgentDraft = (item: ReviewQueueItem) => {
@@ -116,13 +129,24 @@ export default function ReviewQueuePanel({
   };
 
   const openManualReview = (item: ReviewQueueItem) => {
+    if (item.source_queue_item_id && onInjectedReviewAction) {
+      const action = defaultInjectedAction(item);
+      onInjectedReviewAction(item.source_queue_item_id, action);
+
+      toast({
+        title: 'Injected review applied',
+        description: `${item.source_queue_item_id} ${action} decision was recorded as a local review event.`,
+      });
+      return;
+    }
+
     toast({
       title: '관리자 직접 검토',
       description: `${actionLabel(item.admin_action)} 액션은 아직 mock 상태입니다. 최종 확정 권한은 관리자에게 남겨둡니다.`,
     });
   };
 
-  if (isLoading) {
+  if (isLoading && extraItems.length === 0) {
     return (
       <Card className="overflow-hidden rounded-2xl border-none bg-white shadow-subtle">
         <div className="space-y-4 p-16 text-center">
@@ -151,7 +175,8 @@ export default function ReviewQueuePanel({
         </div>
         <div className="flex items-center gap-3">
           <Badge variant="outline" className="rounded-full border-blue-100 bg-blue-50 px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-blue-600">
-            {items.length} open items
+            {displayItems.length} open items
+            {extraItems.length > 0 ? ` / +${extraItems.length} injected` : ''}
           </Badge>
           <Button
             type="button"
@@ -186,16 +211,18 @@ export default function ReviewQueuePanel({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.length === 0 ? (
+            {displayItems.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="px-8 py-16 text-center text-sm font-bold text-slate-400">
                   아직 열린 review item이 없습니다.
                 </TableCell>
               </TableRow>
             ) : (
-              items.map((item) => {
+              displayItems.map((item) => {
                 const itemKey = getReviewItemKey(item);
                 const draft = agentDraftsByItemKey[itemKey];
+                const isFocused = focusItemKey === itemKey;
+                const reviewEvent = reviewEventsByItemKey[itemKey];
                 const meta = DECISION_META[item.decision] || {
                   label: item.decision,
                   icon: Search,
@@ -204,7 +231,10 @@ export default function ReviewQueuePanel({
                 const DecisionIcon = meta.icon;
 
                 return (
-                  <TableRow key={itemKey} className="border-b border-slate-50 last:border-none hover:bg-slate-50/50">
+                  <TableRow
+                    key={itemKey}
+                    className={`border-b border-slate-50 last:border-none ${isFocused ? 'bg-blue-50/70' : 'hover:bg-slate-50/50'}`}
+                  >
                     <TableCell className="px-8 py-6 text-sm font-black text-slate-900">
                       <span className="mr-1 text-slate-300">#</span>
                       {(item.sub_id || 0).toString().padStart(5, '0')}
@@ -229,6 +259,11 @@ export default function ReviewQueuePanel({
                         {draft && (
                           <Badge variant="outline" className="rounded-lg border-indigo-100 bg-indigo-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-indigo-700">
                             AI 작성됨
+                          </Badge>
+                        )}
+                        {reviewEvent && (
+                          <Badge variant="outline" className="rounded-lg border-emerald-100 bg-emerald-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-700">
+                            {reviewEvent.review_status}
                           </Badge>
                         )}
                       </div>
@@ -275,4 +310,11 @@ export default function ReviewQueuePanel({
       </CardContent>
     </Card>
   );
+}
+
+function defaultInjectedAction(item: ReviewQueueItem): InjectedReviewAction {
+  if (item.source_item_type === 'PROXY_REVIEW') return 'ACCEPT_PROXY';
+  if (item.admin_action === 'request_evidence') return 'REQUEST_EVIDENCE';
+  if (item.source_item_type === 'ANOMALY_REVIEW') return 'CONFIRM';
+  return 'CONFIRM';
 }

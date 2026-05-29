@@ -1,3 +1,6 @@
+import type { AnomalyCandidate } from './anomalyReviewModel';
+import type { AnalysisComparison, ReviewCandidate, ReviewQueueItem } from './reviewQueueModel';
+
 export interface EmissionDeltaReason {
   queue_item_id: string;
   label: string;
@@ -55,6 +58,39 @@ export interface InjectionWorkflowSummary {
   submittedRowCount: number;
   initialResultCount: number;
   queueItemCount: number;
+}
+
+export type InjectedReviewAction =
+  | 'ACCEPT_PROXY'
+  | 'CONFIRM'
+  | 'DISMISS'
+  | 'REQUEST_EVIDENCE'
+  | 'ACCEPT_EXCEPTION';
+
+export interface InjectionReviewEvent {
+  review_event_id: string;
+  sequence: number;
+  queue_item_id: string;
+  analysis_run_id: string;
+  batch_id: string;
+  action: InjectedReviewAction;
+  review_status: string;
+  resolution_status: string;
+  applied_policy: string;
+  created_at: string;
+}
+
+export type InjectionReviewEventMap = Record<string, InjectionReviewEvent>;
+
+export interface InjectionAppliedResult {
+  applied_id: string;
+  queue_item_id: string;
+  analysis_run_id: string;
+  batch_id: string;
+  applied_value: string;
+  applied_unit: 'tCO2e';
+  applied_policy: string;
+  applied_at: string;
 }
 
 export const DEMO_INJECTION_BATCH_RUNS: InjectionBatchRun[] = [
@@ -457,6 +493,312 @@ function getBatchIndex(batch: InjectionBatchRun): number {
   return batch.random_seed - 42;
 }
 
+function confidenceForStatus(status: InjectionReviewQueueRow['auto_status']): number {
+  if (status === 'AUTO_SUSPECTED') return 0.91;
+  if (status === 'AUTO_WATCH') return 0.68;
+  return 0.34;
+}
+
+function reviewDecisionForRow(row: InjectionReviewQueueRow): string {
+  if (row.item_type === 'ANOMALY_REVIEW') return 'numeric_outlier';
+  if (row.auto_status === 'AUTO_BLOCKED') return 'evidence_required';
+  if (row.item_type === 'PROXY_REVIEW') return 'evidence_required';
+  return 'ambiguous_candidates';
+}
+
+function adminActionForRow(row: InjectionReviewQueueRow): string {
+  if (row.item_type === 'ANOMALY_REVIEW') return 'review_numeric_outlier';
+  if (row.auto_status === 'AUTO_BLOCKED') return 'request_evidence';
+  if (row.item_type === 'PROXY_REVIEW') return 'direct_confirm';
+  return 'direct_confirm';
+}
+
+function subIdFromQueueItemId(queueItemId: string): number {
+  const digits = queueItemId.replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function activityTypeFromTarget(targetLabel: string): string {
+  const normalized = targetLabel.toLowerCase();
+  if (normalized.includes('lng') || normalized.includes('gas')) return 'natural_gas';
+  if (normalized.includes('steam')) return 'steam';
+  if (normalized.includes('diesel')) return 'diesel';
+  return 'electricity';
+}
+
+function previousPeriod(period: string): string {
+  const year = Number(period.slice(0, 4));
+  const month = Number(period.slice(5, 7));
+  return addMonths(year, month, -1);
+}
+
+function severityForRow(row: InjectionReviewQueueRow): string {
+  if (row.auto_status === 'AUTO_BLOCKED' || row.auto_status === 'AUTO_SUSPECTED') return 'HIGH';
+  return 'MEDIUM';
+}
+
+function buildReviewCandidate(row: InjectionReviewQueueRow, batch: InjectionBatchRun): ReviewCandidate {
+  const candidate: ReviewCandidate = {
+    metric: row.effect_type,
+    message: `${row.reason} batch=${batch.batch_id} analysis=${batch.analysis_run_id}`,
+    observed: batch.emission_point.initial_tco2e,
+    baseline: batch.emission_point.applied_tco2e,
+    normalized: batch.emission_point.delta_tco2e,
+  };
+
+  return candidate;
+}
+
+function reviewOutcomeForAction(action: InjectedReviewAction) {
+  if (action === 'ACCEPT_PROXY') {
+    return {
+      review_status: 'ACCEPTED_EXCEPTION',
+      resolution_status: 'RESOLVED',
+      applied_policy: 'ACCEPT_PROXY',
+    };
+  }
+
+  if (action === 'CONFIRM') {
+    return {
+      review_status: 'HUMAN_CONFIRMED',
+      resolution_status: 'RESOLVED',
+      applied_policy: 'CONFIRMED_ANOMALY_NO_VALUE_CHANGE',
+    };
+  }
+
+  if (action === 'DISMISS') {
+    return {
+      review_status: 'HUMAN_DISMISSED',
+      resolution_status: 'RESOLVED',
+      applied_policy: 'DISMISSED_NO_CHANGE',
+    };
+  }
+
+  if (action === 'ACCEPT_EXCEPTION') {
+    return {
+      review_status: 'ACCEPTED_EXCEPTION',
+      resolution_status: 'RESOLVED',
+      applied_policy: 'ACCEPT_EXCEPTION',
+    };
+  }
+
+  return {
+    review_status: 'NEEDS_EVIDENCE',
+    resolution_status: 'RFI_PENDING',
+    applied_policy: 'REQUEST_EVIDENCE_NO_APPLY',
+  };
+}
+
+function findInjectedQueueRow(state: InjectionWorkflowState, queueItemId: string) {
+  for (const batch of state.appliedBatches) {
+    const row = batch.queue_rows.find((item) => item.queue_item_id === queueItemId);
+    if (row) {
+      return { batch, row };
+    }
+  }
+
+  return undefined;
+}
+
+function toInjectedReviewQueueItem(
+  batch: InjectionBatchRun,
+  row: InjectionReviewQueueRow,
+): ReviewQueueItem {
+  return {
+    source_queue_item_id: row.queue_item_id,
+    source_analysis_run_id: batch.analysis_run_id,
+    source_batch_id: batch.batch_id,
+    source_item_type: row.item_type,
+    sub_id: subIdFromQueueItemId(row.queue_item_id),
+    field_path: `analysis.${batch.analysis_run_id}.${row.queue_item_id}.${row.effect_type}`,
+    field_label: row.item_type,
+    raw_value: row.target_label,
+    normalized_value: row.reason,
+    engine: 'analysis_run_projection',
+    decision: reviewDecisionForRow(row),
+    candidate_json: [buildReviewCandidate(row, batch)],
+    confidence: confidenceForStatus(row.auto_status),
+    ai_status: 'not_run',
+    admin_action: adminActionForRow(row),
+    queue_status: 'OPEN',
+    created_at: `${batch.period}-28T00:00:00`,
+  };
+}
+
+function appliedDeltaForEvent(batch: InjectionBatchRun, event: InjectionReviewEvent): number | undefined {
+  if (event.resolution_status !== 'RESOLVED') return undefined;
+
+  const existingReason = batch.emission_point.reasons.find(
+    (reason) => reason.queue_item_id === event.queue_item_id,
+  );
+
+  if (
+    event.applied_policy === 'DISMISSED_NO_CHANGE' ||
+    event.applied_policy === 'CONFIRMED_ANOMALY_NO_VALUE_CHANGE'
+  ) {
+    return existingReason?.delta_tco2e ?? 0;
+  }
+
+  if (event.applied_policy === 'ACCEPT_PROXY' || event.applied_policy === 'ACCEPT_EXCEPTION') {
+    return existingReason?.delta_tco2e ?? 0;
+  }
+
+  return existingReason?.delta_tco2e ?? 0;
+}
+
+function appliedReasonForEvent(
+  batch: InjectionBatchRun,
+  event: InjectionReviewEvent,
+): EmissionDeltaReason | undefined {
+  const delta = appliedDeltaForEvent(batch, event);
+  if (delta === undefined) return undefined;
+
+  const existingReason = batch.emission_point.reasons.find(
+    (reason) => reason.queue_item_id === event.queue_item_id,
+  );
+
+  return {
+    queue_item_id: event.queue_item_id,
+    label: existingReason?.label ?? event.review_status.toLowerCase(),
+    delta_tco2e: delta,
+    policy: event.applied_policy,
+  };
+}
+
+function toInjectedAppliedResult(
+  batch: InjectionBatchRun,
+  event: InjectionReviewEvent,
+): InjectionAppliedResult | undefined {
+  const reason = appliedReasonForEvent(batch, event);
+  if (!reason) return undefined;
+
+  return {
+    applied_id: `APP-${event.queue_item_id}`,
+    queue_item_id: event.queue_item_id,
+    analysis_run_id: event.analysis_run_id,
+    batch_id: event.batch_id,
+    applied_value: String(batch.emission_point.initial_tco2e + reason.delta_tco2e),
+    applied_unit: 'tCO2e',
+    applied_policy: event.applied_policy,
+    applied_at: event.created_at,
+  };
+}
+
+function differenceTypeForComparison(
+  event: InjectionReviewEvent | undefined,
+  appliedResult: InjectionAppliedResult | undefined,
+  initialValue: string,
+) {
+  if (!event) return 'NOT_APPLIED';
+  if (event.resolution_status === 'RFI_PENDING') return 'UNRESOLVED';
+  if (!appliedResult) return 'NOT_APPLIED';
+  if (appliedResult.applied_value !== initialValue) return 'CORRECTED_VALUE';
+  return 'NO_VALUE_CHANGE';
+}
+
+function differenceSummaryForComparison(
+  event: InjectionReviewEvent | undefined,
+  appliedResult: InjectionAppliedResult | undefined,
+  row: InjectionReviewQueueRow,
+) {
+  if (!event) return `${row.item_type} is waiting for human review.`;
+  if (event.resolution_status === 'RFI_PENDING') return `${row.effect_type} is waiting for evidence before apply.`;
+  if (!appliedResult) return `${row.effect_type} has no applied result.`;
+  return `review applied ${event.applied_policy} to ${row.effect_type}.`;
+}
+
+function initialResultIdForQueueItem(queueItemId: string) {
+  return `IAR-${queueItemId.replace(/^RQ-/, '')}`;
+}
+
+function targetTypeForRow(row: InjectionReviewQueueRow) {
+  return row.item_type === 'ANOMALY_REVIEW' ? 'monthly_observation' : 'field_value';
+}
+
+function toInjectedAnalysisComparison(
+  batch: InjectionBatchRun,
+  row: InjectionReviewQueueRow,
+  event: InjectionReviewEvent | undefined,
+): AnalysisComparison {
+  const appliedResult = event ? toInjectedAppliedResult(batch, event) : undefined;
+  const initialValue = String(batch.emission_point.initial_tco2e);
+
+  return {
+    queue_item_id: row.queue_item_id,
+    analysis_run_id: batch.analysis_run_id,
+    initial_result_id: initialResultIdForQueueItem(row.queue_item_id),
+    target_type: targetTypeForRow(row),
+    target_id: `${batch.batch_id}.${row.effect_type}`,
+    item_type: row.item_type,
+    raw_value: row.target_label,
+    initial_value: initialValue,
+    initial_policy: row.auto_status,
+    final_value: appliedResult?.applied_value ?? '',
+    applied_policy: event?.applied_policy ?? '',
+    review_status: event?.review_status ?? 'UNREVIEWED',
+    resolution_status: event?.resolution_status ?? 'OPEN',
+    difference_type: differenceTypeForComparison(event, appliedResult, initialValue),
+    difference_summary: differenceSummaryForComparison(event, appliedResult, row),
+  };
+}
+
+function applyReviewEventsToEmissionPoint(
+  batch: InjectionBatchRun,
+  reviewEventsByQueueItemId: InjectionReviewEventMap,
+): EmissionComparisonPoint {
+  const reasons = batch.queue_rows
+    .map((row) => reviewEventsByQueueItemId[row.queue_item_id])
+    .filter((event): event is InjectionReviewEvent => Boolean(event))
+    .map((event) => appliedReasonForEvent(batch, event))
+    .filter((reason): reason is EmissionDeltaReason => Boolean(reason));
+  const deltaTco2e = reasons.reduce((total, reason) => total + reason.delta_tco2e, 0);
+
+  return {
+    ...batch.emission_point,
+    applied_tco2e: batch.emission_point.initial_tco2e + deltaTco2e,
+    delta_tco2e: deltaTco2e,
+    changed_queue_items: reasons.length,
+    reasons,
+  };
+}
+
+function toInjectedAnomalyCandidate(
+  batch: InjectionBatchRun,
+  row: InjectionReviewQueueRow,
+): AnomalyCandidate {
+  const numericId = String(subIdFromQueueItemId(row.queue_item_id)).padStart(4, '0');
+  const activityType = activityTypeFromTarget(row.target_label);
+  const baselineValue = batch.emission_point.applied_tco2e;
+  const observedValue = batch.emission_point.initial_tco2e;
+  const deltaPct =
+    baselineValue === 0
+      ? 0
+      : Number((((observedValue - baselineValue) / Math.abs(baselineValue)) * 100).toFixed(1));
+
+  return {
+    candidate_id: `AC-${row.queue_item_id}`,
+    company_id: `C-INJ-${batch.random_seed}`,
+    site_id: `SITE-${batch.period.replace('-', '')}`,
+    line_id: `LINE-${numericId}`,
+    meter_id: `MTR-${numericId}-${activityType.toUpperCase()}`,
+    product_id: `PRD-${batch.random_seed}`,
+    activity_type: activityType,
+    period_start: batch.period,
+    period_end: batch.period,
+    metric: row.effect_type,
+    auto_status: row.auto_status,
+    score: confidenceForStatus(row.auto_status),
+    severity: severityForRow(row),
+    reason_code: row.effect_type,
+    baseline_value: baselineValue,
+    observed_value: observedValue,
+    delta_pct: deltaPct,
+    baseline_window_start: '2024-01',
+    baseline_window_end: previousPeriod(batch.period),
+    created_at: `${batch.period}-28T00:00:00`,
+  };
+}
+
 export function advanceInjectionWorkflow(
   state: InjectionWorkflowState,
 ): InjectionWorkflowState {
@@ -526,13 +868,114 @@ export function buildInjectionReviewQueueRows(
   return state.appliedBatches.flatMap((batch) => batch.queue_rows);
 }
 
+export function buildInjectedReviewQueueItems(
+  state: InjectionWorkflowState,
+): ReviewQueueItem[] {
+  return state.appliedBatches.flatMap((batch) =>
+    batch.queue_rows.map((row) => toInjectedReviewQueueItem(batch, row)),
+  );
+}
+
+export function buildInjectedReviewEvent(
+  state: InjectionWorkflowState,
+  queueItemId: string,
+  action: InjectedReviewAction,
+  sequence = 1,
+): InjectionReviewEvent {
+  const match = findInjectedQueueRow(state, queueItemId);
+  if (!match) {
+    throw new Error(`Unknown injected queue item: ${queueItemId}`);
+  }
+
+  const outcome = reviewOutcomeForAction(action);
+
+  return {
+    review_event_id: `REV-${String(sequence).padStart(4, '0')}-${queueItemId}-${action}`,
+    sequence,
+    queue_item_id: queueItemId,
+    analysis_run_id: match.batch.analysis_run_id,
+    batch_id: match.batch.batch_id,
+    action,
+    ...outcome,
+    created_at: `${match.batch.period}-28T00:00:00`,
+  };
+}
+
+export function appendInjectedReviewEvent(
+  state: InjectionWorkflowState,
+  events: InjectionReviewEvent[],
+  queueItemId: string,
+  action: InjectedReviewAction,
+): InjectionReviewEvent[] {
+  return [
+    ...events,
+    buildInjectedReviewEvent(state, queueItemId, action, events.length + 1),
+  ];
+}
+
+export function buildLatestInjectedReviewEventMap(
+  events: InjectionReviewEvent[],
+): InjectionReviewEventMap {
+  return events.reduce<InjectionReviewEventMap>((latestByQueueItemId, event) => {
+    latestByQueueItemId[event.queue_item_id] = event;
+    return latestByQueueItemId;
+  }, {});
+}
+
+export function filterInjectedReviewEvents(
+  state: InjectionWorkflowState,
+  events: InjectionReviewEvent[],
+): InjectionReviewEvent[] {
+  const currentQueueItemIds = new Set(buildInjectionReviewQueueRows(state).map((row) => row.queue_item_id));
+  return events.filter((event) => currentQueueItemIds.has(event.queue_item_id));
+}
+
+export function buildInjectedAppliedResults(
+  state: InjectionWorkflowState,
+  reviewEventsByQueueItemId: InjectionReviewEventMap,
+): InjectionAppliedResult[] {
+  return state.appliedBatches.flatMap((batch) =>
+    batch.queue_rows
+      .map((row) => reviewEventsByQueueItemId[row.queue_item_id])
+      .filter((event): event is InjectionReviewEvent => Boolean(event))
+      .map((event) => toInjectedAppliedResult(batch, event))
+      .filter((result): result is InjectionAppliedResult => Boolean(result)),
+  );
+}
+
+export function buildInjectedAnalysisComparisons(
+  state: InjectionWorkflowState,
+  reviewEventsByQueueItemId: InjectionReviewEventMap,
+): AnalysisComparison[] {
+  return state.appliedBatches.flatMap((batch) =>
+    batch.queue_rows.map((row) =>
+      toInjectedAnalysisComparison(batch, row, reviewEventsByQueueItemId[row.queue_item_id]),
+    ),
+  );
+}
+
+export function buildInjectedAnomalyCandidates(
+  state: InjectionWorkflowState,
+): AnomalyCandidate[] {
+  return state.appliedBatches.flatMap((batch) =>
+    batch.queue_rows
+      .filter((row) => row.item_type === 'ANOMALY_REVIEW')
+      .map((row) => toInjectedAnomalyCandidate(batch, row)),
+  );
+}
+
 export function buildInjectionEmissionSeries(
   state: InjectionWorkflowState,
+  reviewEventsByQueueItemId?: InjectionReviewEventMap,
 ): EmissionComparisonPoint[] {
   if (state.appliedBatches.length === 0) return BASE_EMISSION_SERIES;
 
   return [
     ...BASE_EMISSION_SERIES,
-    ...state.appliedBatches.map((batch) => batch.emission_point),
+    ...state.appliedBatches.map((batch) =>
+      reviewEventsByQueueItemId === undefined
+        ? batch.emission_point
+        : applyReviewEventsToEmissionPoint(batch, reviewEventsByQueueItemId),
+    ),
   ];
 }

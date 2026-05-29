@@ -91,6 +91,13 @@ const resolvedApi = resolveReviewQueueItems({
 assert.equal(resolvedApi.source, 'api');
 assert.equal(resolvedApi.items.length, 1);
 assert.equal(resolvedApi.items[0].raw_value, 'synthetic-api-row');
+assert.equal(
+  getReviewItemKey({
+    ...apiOnlyItems[0],
+    source_queue_item_id: 'RQ-9999',
+  }),
+  'RQ-9999',
+);
 
 const resolvedDemo = resolveReviewQueueItems({
   apiItems: undefined,

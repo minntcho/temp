@@ -15,11 +15,13 @@ import {
 interface ReviewQueueSummaryPanelProps {
   showInspectionData?: boolean;
   agentDraftsByItemKey?: Record<string, AgentDraft>;
+  extraItems?: ReviewQueueItem[];
 }
 
 export default function ReviewQueueSummaryPanel({
   showInspectionData = false,
   agentDraftsByItemKey = {},
+  extraItems = [],
 }: ReviewQueueSummaryPanelProps) {
   const { data, isError } = useQuery({
     queryKey: ['reviewQueue'],
@@ -35,7 +37,8 @@ export default function ReviewQueueSummaryPanel({
     isError,
     showInspectionData,
   });
-  const summary = buildReviewQueueSummary(items, agentDraftsByItemKey);
+  const displayItems = [...items, ...extraItems];
+  const summary = buildReviewQueueSummary(displayItems, agentDraftsByItemKey);
   const maxCount = Math.max(summary.totalOpen, 1);
   const distribution = [
     { label: '후보 매칭', value: summary.mappedCandidates, className: 'bg-emerald-500' },
@@ -59,7 +62,13 @@ export default function ReviewQueueSummaryPanel({
           </p>
         </div>
         <div className="rounded-full border border-slate-100 bg-slate-50 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          {source === 'api' ? 'API DATA' : source === 'demo' ? 'DEMO DATA' : 'EMPTY'}
+          {extraItems.length > 0
+            ? `${source === 'api' ? 'API' : source === 'demo' ? 'DEMO' : 'EMPTY'} + INJECTION`
+            : source === 'api'
+              ? 'API DATA'
+              : source === 'demo'
+                ? 'DEMO DATA'
+                : 'EMPTY'}
         </div>
       </CardHeader>
       <CardContent className="space-y-8 p-8">

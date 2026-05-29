@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -29,9 +29,17 @@ import { AgentDraft, ReviewQueueItem, getReviewItemKey } from '@/components/dash
 import {
   INITIAL_INJECTION_WORKFLOW_STATE,
   advanceInjectionWorkflow,
+  buildInjectedAnomalyCandidates,
+  buildInjectedAnalysisComparisons,
+  buildInjectedReviewQueueItems,
   buildInjectionEmissionSeries,
+  buildLatestInjectedReviewEventMap,
+  appendInjectedReviewEvent,
+  filterInjectedReviewEvents,
   keepLatestInjectionBatches,
   resetInjectionWorkflow,
+  type InjectedReviewAction,
+  type InjectionReviewEvent,
 } from '@/components/dashboard/injectionWorkflowModel';
 
 export default function DashboardPage() {
@@ -42,7 +50,29 @@ export default function DashboardPage() {
   const [agentDraftsByItemKey, setAgentDraftsByItemKey] = useState<Record<string, AgentDraft>>({});
   const [injectionWorkflow, setInjectionWorkflow] = useState(INITIAL_INJECTION_WORKFLOW_STATE);
   const [injectionRetentionCount, setInjectionRetentionCount] = useState(0);
-  const emissionSeries = buildInjectionEmissionSeries(injectionWorkflow);
+  const [focusedReviewItemKey, setFocusedReviewItemKey] = useState<string | undefined>();
+  const [focusedAnomalyCandidateId, setFocusedAnomalyCandidateId] = useState<string | undefined>();
+  const [injectedReviewEvents, setInjectedReviewEvents] = useState<InjectionReviewEvent[]>([]);
+  const injectedReviewEventsByQueueItemId = useMemo(
+    () => buildLatestInjectedReviewEventMap(injectedReviewEvents),
+    [injectedReviewEvents],
+  );
+  const injectedReviewItems = useMemo(
+    () => buildInjectedReviewQueueItems(injectionWorkflow),
+    [injectionWorkflow],
+  );
+  const injectedAnomalyCandidates = useMemo(
+    () => buildInjectedAnomalyCandidates(injectionWorkflow),
+    [injectionWorkflow],
+  );
+  const injectedAnalysisComparisons = useMemo(
+    () => buildInjectedAnalysisComparisons(injectionWorkflow, injectedReviewEventsByQueueItemId),
+    [injectedReviewEventsByQueueItemId, injectionWorkflow],
+  );
+  const emissionSeries = useMemo(
+    () => buildInjectionEmissionSeries(injectionWorkflow, injectedReviewEventsByQueueItemId),
+    [injectedReviewEventsByQueueItemId, injectionWorkflow],
+  );
   const displayUser = user ?? (inspectionMode
     ? { email: 'inspection@local', tier_level: 0, company_id: 0 }
     : null);
@@ -71,14 +101,36 @@ export default function DashboardPage() {
   const handleResetInjectionWorkflow = () => {
     setInjectionWorkflow((current) => resetInjectionWorkflow(current));
     setInjectionRetentionCount(0);
+    setInjectedReviewEvents([]);
+    setFocusedReviewItemKey(undefined);
+    setFocusedAnomalyCandidateId(undefined);
   };
 
   const handleApplyInjectionRetention = () => {
     setInjectionWorkflow((current) => {
       const next = keepLatestInjectionBatches(current, injectionRetentionCount);
       setInjectionRetentionCount(next.appliedBatches.length);
+      setInjectedReviewEvents((events) => filterInjectedReviewEvents(next, events));
       return next;
     });
+    setFocusedReviewItemKey(undefined);
+    setFocusedAnomalyCandidateId(undefined);
+  };
+
+  const handleOpenInjectedReviewQueue = () => {
+    setFocusedReviewItemKey(injectedReviewItems.at(-1)?.source_queue_item_id);
+    setActiveTab('reviewQueue');
+  };
+
+  const handleOpenInjectedAnomalyReview = () => {
+    setFocusedAnomalyCandidateId(injectedAnomalyCandidates.at(-1)?.candidate_id);
+    setActiveTab('anomalyReview');
+  };
+
+  const handleInjectedReviewAction = (queueItemId: string, action: InjectedReviewAction) => {
+    setInjectedReviewEvents((current) =>
+      appendInjectedReviewEvent(injectionWorkflow, current, queueItemId, action),
+    );
   };
 
   const { data: rollup, isLoading: isRollupLoading } = useQuery({
@@ -124,6 +176,7 @@ export default function DashboardPage() {
           <ReviewQueueSummaryPanel
             showInspectionData={inspectionMode}
             agentDraftsByItemKey={agentDraftsByItemKey}
+            extraItems={injectedReviewItems}
           />
 
           <InjectionWorkflowPanel
@@ -133,7 +186,8 @@ export default function DashboardPage() {
             onRetentionCountChange={setInjectionRetentionCount}
             onApplyRetention={handleApplyInjectionRetention}
             onResetWorkflow={handleResetInjectionWorkflow}
-            onOpenReviewQueue={() => setActiveTab('reviewQueue')}
+            onOpenReviewQueue={handleOpenInjectedReviewQueue}
+            onOpenAnomalyReview={handleOpenInjectedAnomalyReview}
           />
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -175,7 +229,11 @@ export default function DashboardPage() {
               <ReviewQueuePanel
                 showInspectionData={inspectionMode}
                 agentDraftsByItemKey={agentDraftsByItemKey}
+                extraItems={injectedReviewItems}
+                focusItemKey={focusedReviewItemKey}
+                reviewEventsByItemKey={injectedReviewEventsByQueueItemId}
                 onAgentDraftCreated={handleAgentDraftCreated}
+                onInjectedReviewAction={handleInjectedReviewAction}
                 onOpenTransformation={() => setActiveTab('transformation')}
               />
             </TabsContent>
@@ -184,12 +242,21 @@ export default function DashboardPage() {
               <TransformationDashboard
                 showInspectionData={inspectionMode}
                 agentDraftsByItemKey={agentDraftsByItemKey}
+                extraItems={injectedReviewItems}
+                extraComparisons={injectedAnalysisComparisons}
+                reviewEvents={injectedReviewEvents}
                 onBackToQueue={() => setActiveTab('reviewQueue')}
               />
             </TabsContent>
 
             <TabsContent value="anomalyReview" className="mt-0 outline-none ring-0 focus-visible:outline-none">
-              <AnomalyReviewQueuePanel showInspectionData={inspectionMode} />
+              <AnomalyReviewQueuePanel
+                showInspectionData={inspectionMode}
+                extraCandidates={injectedAnomalyCandidates}
+                focusCandidateId={focusedAnomalyCandidateId}
+                reviewEventsByQueueItemId={injectedReviewEventsByQueueItemId}
+                onInjectedReviewAction={handleInjectedReviewAction}
+              />
             </TabsContent>
 
             <TabsContent value="submission" className="mt-0 outline-none ring-0 focus-visible:outline-none">

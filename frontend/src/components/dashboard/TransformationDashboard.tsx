@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import AnalysisComparisonPanel from './AnalysisComparisonPanel';
+import ReviewEventHistoryPanel from './ReviewEventHistoryPanel';
 import {
   Table,
   TableBody,
@@ -17,16 +18,21 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  AnalysisComparison,
   AgentDraft,
   ReviewQueueItem,
   actionLabel,
   buildTransformationRows,
   resolveReviewQueueItems,
 } from './reviewQueueModel';
+import type { InjectionReviewEvent } from './injectionWorkflowModel';
 
 interface TransformationDashboardProps {
   showInspectionData?: boolean;
   agentDraftsByItemKey: Record<string, AgentDraft>;
+  extraItems?: ReviewQueueItem[];
+  extraComparisons?: AnalysisComparison[];
+  reviewEvents?: InjectionReviewEvent[];
   onBackToQueue?: () => void;
 }
 
@@ -49,6 +55,9 @@ function decisionBadge(label: string) {
 export default function TransformationDashboard({
   showInspectionData = false,
   agentDraftsByItemKey,
+  extraItems = [],
+  extraComparisons = [],
+  reviewEvents = [],
   onBackToQueue,
 }: TransformationDashboardProps) {
   const { data, isLoading, isError } = useQuery({
@@ -65,9 +74,10 @@ export default function TransformationDashboard({
     isError,
     showInspectionData,
   });
+  const displayItems = useMemo(() => [...items, ...extraItems], [items, extraItems]);
   const rows = useMemo(
-    () => buildTransformationRows(items, agentDraftsByItemKey),
-    [items, agentDraftsByItemKey],
+    () => buildTransformationRows(displayItems, agentDraftsByItemKey),
+    [displayItems, agentDraftsByItemKey],
   );
 
   const draftCount = Object.keys(agentDraftsByItemKey).length;
@@ -195,7 +205,11 @@ export default function TransformationDashboard({
         </Table>
       </CardContent>
       </Card>
-      <AnalysisComparisonPanel showInspectionData={showInspectionData} />
+      <AnalysisComparisonPanel
+        showInspectionData={showInspectionData}
+        extraItems={extraComparisons}
+      />
+      <ReviewEventHistoryPanel events={reviewEvents} />
     </div>
   );
 }

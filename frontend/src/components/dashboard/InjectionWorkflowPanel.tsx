@@ -6,6 +6,7 @@ import {
   DatabaseZap,
   FileJson2,
   ListChecks,
+  LineChart,
   Play,
   RotateCcw,
   SlidersHorizontal,
@@ -36,6 +37,7 @@ interface InjectionWorkflowPanelProps {
   onApplyRetention: () => void;
   onResetWorkflow: () => void;
   onOpenReviewQueue?: () => void;
+  onOpenAnomalyReview?: () => void;
 }
 
 function statusClass(status: string) {
@@ -53,9 +55,11 @@ export default function InjectionWorkflowPanel({
   onApplyRetention,
   onResetWorkflow,
   onOpenReviewQueue,
+  onOpenAnomalyReview,
 }: InjectionWorkflowPanelProps) {
   const summary = buildInjectionWorkflowSummary(state);
   const queueRows = buildInjectionReviewQueueRows(state);
+  const anomalyRows = queueRows.filter((row) => row.item_type === 'ANOMALY_REVIEW');
   const currentBatch = state.currentBatch;
   const maxRetentionCount = summary.injectedBatchCount;
   const clampedRetentionCount = Math.max(0, Math.min(retentionCount, maxRetentionCount));
@@ -215,7 +219,7 @@ export default function InjectionWorkflowPanel({
         </div>
 
         {queueRows.length > 0 && (
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button
               type="button"
               variant="outline"
@@ -224,6 +228,16 @@ export default function InjectionWorkflowPanel({
             >
               <ListChecks className="h-3.5 w-3.5" />
               Open review queue
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 rounded-xl px-4 text-[11px] font-black uppercase tracking-widest"
+              onClick={onOpenAnomalyReview}
+              disabled={anomalyRows.length === 0}
+            >
+              <LineChart className="h-3.5 w-3.5" />
+              Open anomaly review
             </Button>
           </div>
         )}

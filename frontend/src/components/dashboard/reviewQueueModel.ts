@@ -15,6 +15,10 @@ export interface ReviewCandidate {
 
 export interface ReviewQueueItem {
   review_item_id?: number;
+  source_queue_item_id?: string;
+  source_analysis_run_id?: string;
+  source_batch_id?: string;
+  source_item_type?: string;
   sub_id?: number;
   field_path: string;
   field_label?: string;
@@ -282,6 +286,10 @@ export function buildReviewQueueSummary(
 }
 
 export function getReviewItemKey(item: ReviewQueueItem) {
+  if (item.source_queue_item_id) {
+    return item.source_queue_item_id;
+  }
+
   if (item.review_item_id !== undefined && item.review_item_id !== null) {
     return String(item.review_item_id);
   }
