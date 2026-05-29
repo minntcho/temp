@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from tools.synthetic_data.generator import generate_db_seed_run
-from tools.synthetic_data.schema import EVALUATION_FILES
+from tools.synthetic_data.schema import ANALYSIS_FILES, EVALUATION_FILES
 
 
 class SyntheticAnomalyDatasetTest(unittest.TestCase):
@@ -20,10 +20,13 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
             self.assertEqual(result.run_id, "anomaly_mvp_v1_seed_1")
             for file_name in EVALUATION_FILES:
                 self.assertTrue((out_dir / "evaluation" / file_name).exists(), file_name)
+            for file_name in ANALYSIS_FILES:
+                self.assertTrue((out_dir / "analysis" / file_name).exists(), file_name)
 
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["profile"], "anomaly_mvp_v1")
-            self.assertEqual(manifest["output_contract"], ["db_seed", "source_trace", "evaluation"])
+            self.assertEqual(manifest["output_contract"], ["db_seed", "source_trace", "evaluation", "analysis"])
+            self.assertEqual(manifest["analysis_files"], list(ANALYSIS_FILES))
 
             company_profiles = read_csv(out_dir / "evaluation" / "company_profiles.csv")
             self.assertEqual(len(company_profiles), 16)
