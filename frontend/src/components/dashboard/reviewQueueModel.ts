@@ -1,11 +1,16 @@
 export interface ReviewCandidate {
+  entity_type?: string;
   entity_id?: string;
   canonical_name?: string;
   matched_alias?: string;
+  language_code?: string;
+  exact_match?: boolean;
   similarity_score?: number;
   message?: string;
+  metric?: string;
   observed?: number;
   baseline?: number;
+  normalized?: number;
 }
 
 export interface ReviewQueueItem {
@@ -54,6 +59,21 @@ export interface TransformationRow {
   admin_action: string;
 }
 
+export interface ReviewQueueResolution {
+  items: ReviewQueueItem[];
+  source: 'api' | 'demo' | 'empty';
+}
+
+export interface ReviewQueueSummary {
+  totalOpen: number;
+  mappedCandidates: number;
+  ambiguousCandidates: number;
+  evidenceRequired: number;
+  numericOutliers: number;
+  aiDrafted: number;
+  aiPending: number;
+}
+
 export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
   {
     review_item_id: 90001,
@@ -66,9 +86,12 @@ export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
     decision: 'mapped_candidate',
     candidate_json: [
       {
+        entity_type: 'material',
         entity_id: 'MAT_ALUMINUM_SHEET',
         canonical_name: 'Aluminum Sheet',
         matched_alias: '铝板',
+        language_code: 'zh',
+        exact_match: true,
         similarity_score: 1,
       },
     ],
@@ -88,6 +111,7 @@ export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
     decision: 'numeric_outlier',
     candidate_json: [
       {
+        metric: 'total_power',
         message: 'mock baseline 대비 전력 사용량이 높습니다.',
         observed: 12000,
         baseline: 10000,
@@ -115,6 +139,43 @@ export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
     rfi_template_draft: 'MSDS 또는 사양서를 증빙 파일로 첨부해 주세요.',
   },
 ];
+
+export function resolveReviewQueueItems({
+  apiItems,
+  isError,
+  showInspectionData,
+}: {
+  apiItems?: ReviewQueueItem[];
+  isError: boolean;
+  showInspectionData: boolean;
+}): ReviewQueueResolution {
+  if (apiItems && apiItems.length > 0) {
+    return { items: apiItems, source: 'api' };
+  }
+
+  if (isError || showInspectionData) {
+    return { items: DEMO_REVIEW_ITEMS, source: 'demo' };
+  }
+
+  return { items: [], source: 'empty' };
+}
+
+export function buildReviewQueueSummary(
+  items: ReviewQueueItem[],
+  draftsByItemKey: Record<string, AgentDraft> = {},
+): ReviewQueueSummary {
+  const aiDrafted = items.filter((item) => draftsByItemKey[getReviewItemKey(item)]).length;
+
+  return {
+    totalOpen: items.length,
+    mappedCandidates: items.filter((item) => item.decision === 'mapped_candidate').length,
+    ambiguousCandidates: items.filter((item) => item.decision === 'ambiguous_candidates').length,
+    evidenceRequired: items.filter((item) => item.decision === 'evidence_required').length,
+    numericOutliers: items.filter((item) => item.decision === 'numeric_outlier').length,
+    aiDrafted,
+    aiPending: Math.max(items.length - aiDrafted, 0),
+  };
+}
 
 export function getReviewItemKey(item: ReviewQueueItem) {
   if (item.review_item_id !== undefined && item.review_item_id !== null) {
@@ -146,6 +207,8 @@ export function actionLabel(action?: string) {
     review_numeric_outlier: '수치 확인',
     request_evidence: '증빙 요청',
     review_new_catalog_candidate: '신규 검토',
+    select_governance_site: '공장 선택',
+    direct_confirm: '직접 확정',
   };
 
   return labels[action || ''] || '직접 확인';

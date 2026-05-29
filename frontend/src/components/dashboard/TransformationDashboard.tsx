@@ -17,10 +17,10 @@ import {
 } from '@/components/ui/table';
 import {
   AgentDraft,
-  DEMO_REVIEW_ITEMS,
   ReviewQueueItem,
   actionLabel,
   buildTransformationRows,
+  resolveReviewQueueItems,
 } from './reviewQueueModel';
 
 interface TransformationDashboardProps {
@@ -59,14 +59,11 @@ export default function TransformationDashboard({
     retry: false,
   });
 
-  const items = showInspectionData
-    ? [...(data || []), ...DEMO_REVIEW_ITEMS]
-    : data?.length
-      ? data
-      : isError
-        ? DEMO_REVIEW_ITEMS
-        : [];
-
+  const { items, source } = resolveReviewQueueItems({
+    apiItems: data,
+    isError,
+    showInspectionData,
+  });
   const rows = useMemo(
     () => buildTransformationRows(items, agentDraftsByItemKey),
     [items, agentDraftsByItemKey],
@@ -117,11 +114,11 @@ export default function TransformationDashboard({
         </div>
       </CardHeader>
 
-      {(showInspectionData || isError) && (
+      {(source === 'demo' || isError) && (
         <div className="border-b border-amber-100 bg-amber-50 px-8 py-3 text-xs font-bold text-amber-800">
           {isError
             ? '백엔드 API 접근이 막혀 샘플 데이터를 표시합니다.'
-            : '검사용 샘플 데이터를 함께 표시합니다.'}
+            : '실제 API 데이터가 비어 있어 검수용 샘플 데이터를 표시합니다.'}
         </div>
       )}
 

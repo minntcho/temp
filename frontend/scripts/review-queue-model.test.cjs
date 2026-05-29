@@ -33,8 +33,10 @@ vm.runInNewContext(transpiled.outputText, context, { filename: sourcePath });
 const {
   DEMO_REVIEW_ITEMS,
   buildMockAgentDraft,
+  buildReviewQueueSummary,
   buildTransformationRows,
   getReviewItemKey,
+  resolveReviewQueueItems,
 } = moduleRef.exports;
 
 assert.equal(DEMO_REVIEW_ITEMS.length, 3);
@@ -59,5 +61,49 @@ const rows = buildTransformationRows(DEMO_REVIEW_ITEMS, {
 assert.equal(rows[0].final_value, 'MAT_ALUMINUM_SHEET');
 assert.equal(rows[0].decision_label, 'AI draft');
 assert.equal(rows[1].decision_label, 'Waiting');
+
+const apiOnlyItems = [
+  {
+    review_item_id: 777,
+    sub_id: 9001,
+    field_path: 'activity_data.raw_input',
+    field_label: '소재명',
+    raw_value: 'synthetic-api-row',
+    normalized_value: 'synthetic-api-row',
+    engine: 'synthetic_import',
+    decision: 'evidence_required',
+    candidate_json: [],
+    confidence: 0.2,
+    ai_status: 'not_run',
+    admin_action: 'request_evidence',
+    queue_status: 'OPEN',
+  },
+];
+
+const resolvedApi = resolveReviewQueueItems({
+  apiItems: apiOnlyItems,
+  isError: false,
+  showInspectionData: true,
+});
+assert.equal(resolvedApi.source, 'api');
+assert.equal(resolvedApi.items.length, 1);
+assert.equal(resolvedApi.items[0].raw_value, 'synthetic-api-row');
+
+const resolvedDemo = resolveReviewQueueItems({
+  apiItems: undefined,
+  isError: true,
+  showInspectionData: false,
+});
+assert.equal(resolvedDemo.source, 'demo');
+assert.equal(resolvedDemo.items.length, DEMO_REVIEW_ITEMS.length);
+
+const summary = buildReviewQueueSummary(DEMO_REVIEW_ITEMS, {
+  [getReviewItemKey(materialItem)]: materialDraft,
+});
+assert.equal(summary.totalOpen, 3);
+assert.equal(summary.evidenceRequired, 1);
+assert.equal(summary.numericOutliers, 1);
+assert.equal(summary.aiDrafted, 1);
+assert.equal(summary.aiPending, 2);
 
 console.log('review queue model tests passed');
