@@ -37,6 +37,19 @@ out/synthetic_runs/<run_id>/
 
 자동 분석기가 seed나 evaluation artifact를 읽고 만든 실행 결과는 `analysis/` artifact로 분리한다. `analysis/`의 `analysis_runs.csv`, `initial_analysis_results.csv`, `review_queue_items.csv`, `review_events.csv`, `applied_results.csv`, `analysis_comparison.csv` 계약은 `docs/architecture/analysis-run-pipeline.md`에서 다룬다.
 
+## Injection Batch Link
+
+`db_seed/`는 기준 seed를 앱 DB에 넣기 위한 입력 계약이다. 반복 주입으로 매번 다른 신규 제출 데이터를 만들고, 그 batch가 분석 실행과 검토 후 비교로 이어지는 흐름은 `docs/architecture/injection-batch-pipeline.md`에서 다룬다.
+
+핵심 경계는 다음과 같다.
+
+- `db_seed/`: 기준 세계와 smoke 입력
+- `injections/`: 특정 시점에 추가로 들어온 신규 제출 batch
+- `analysis/`: seed 또는 injection batch를 읽고 시스템이 만든 자동 분석 결과
+- `comparisons/`: 최초 자동 산출값과 review/apply 이후 반영값의 비교 projection
+
+즉 generator가 한 번 만든 seed는 baseline이고, "데이터 주입" 버튼이나 CLI가 만드는 변화는 별도 `injection_batch`로 남긴다. 기존 seed row를 덮어써서 변화를 표현하지 않는다.
+
 ## DB Seed Files
 
 ### `companies.csv`

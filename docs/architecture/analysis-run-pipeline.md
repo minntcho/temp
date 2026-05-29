@@ -8,6 +8,7 @@
 
 - `synthetic-db-seed-contract.md`: 앱 DB에 주입할 입력 seed 계약
 - `anomaly-dataset-contract.md`: baseline, observed series, expected anomaly 같은 synthetic 평가 기준 계약
+- `injection-batch-pipeline.md`: 반복 데이터 주입, batch별 randomness, 최초 산출과 반영값 비교 계약
 - `field-review-architecture.md`: 필드 단위 검토와 governance ID 확정 원칙
 - `anomaly-review-workbench.md`: 이상치 후보를 관리자가 검토하는 화면과 상태 원칙
 
@@ -32,6 +33,20 @@
 - 인간 검토는 append-only event로 남긴다.
 - applied result는 review 이후 실제 반영된 결과이며 initial result를 수정하지 않는다.
 - comparison view는 raw input, initial analysis, review decision, applied result를 나란히 보여준다.
+
+## Injection Batch Link
+
+분석 실행의 입력은 고정 seed만이 아니다. 반복 주입 흐름에서는 `injection_batch`가 신규 제출 입력이 되고, `analysis_run`은 해당 batch를 읽어 최초 자동 분석 스냅샷을 만든다.
+
+이 연결 계약은 `docs/architecture/injection-batch-pipeline.md`에서 다룬다. 여기서 중요한 점은 다음과 같다.
+
+- `injection_batch`는 입력 변화의 단위다.
+- `analysis_run`은 그 입력을 분석한 실행 단위다.
+- `initial_analysis_result`는 최초 자동 산출값이다.
+- `review_event`와 `applied_result`는 최초 산출값을 덮어쓰지 않고 별도로 쌓인다.
+- 공급망 탄소 배출 그래프의 자동 산출값과 검토 후 반영값 비교는 `comparison snapshot` 또는 API projection에서 만든다.
+
+후속 구현에서 `analysis_runs.csv`는 `input_source=injection_batch`를 허용해야 한다. 기존 CSV header를 바로 확장하지 않는 경우 `analysis_run_metadata.json`에 `batch_id`, `detector_version`, `proxy_policy_version`을 남긴다.
 
 ## Entity Boundary
 
