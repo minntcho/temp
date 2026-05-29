@@ -1,0 +1,171 @@
+# Synthetic DB Seed Contract
+
+## 목적
+
+이 문서는 synthetic data generator가 이 레포에 제공해야 하는 최소 인터페이스를 정의한다.
+
+이번 방향은 `minntcho/temp`의 범용 `master/raw_sources/truth` 산출물을 그대로 유지하는 것이 아니라, 현재 레포의 DB 모델과 Review Queue 흐름을 검증하기 쉬운 `db_seed` 산출물로 재구성하는 것이다.
+
+핵심 경계는 다음과 같다.
+
+- generator는 파일을 만든다.
+- generator는 DB에 직접 쓰지 않는다.
+- generator는 정규화, scikit-learn 판정, AI 판정의 권한을 갖지 않는다.
+- importer가 `db_seed/*.csv`를 DB 모델에 적재한다.
+- Review Queue와 Transformation Dashboard는 적재된 `ValidationLog`의 JSON payload를 읽는다.
+
+## Output Layout
+
+```text
+out/synthetic_runs/<run_id>/
+  manifest.json
+  generation_report.json
+  db_seed/
+    companies.csv
+    sites.csv
+    products.csv
+    submissions.csv
+    activity_data.csv
+    validation_logs.csv
+  source_trace/
+    source_to_seed_map.csv
+```
+
+`truth`라는 이름은 쓰지 않는다. 이 생성기는 운영 정답을 만드는 도구가 아니라, 검토 흐름에 들어갈 문제 입력과 기대 상태를 만드는 개발용 도구다.
+
+## DB Seed Files
+
+### `companies.csv`
+
+`database.models.Company`에 대응한다.
+
+```csv
+company_id,company_name,tier_level
+```
+
+### `sites.csv`
+
+`database.models.Site`에 대응한다.
+
+```csv
+site_id,company_id,site_name,is_active,note
+```
+
+### `products.csv`
+
+`database.models.Product`에 대응한다.
+
+```csv
+product_id,product_name,company_id
+```
+
+### `submissions.csv`
+
+`database.models.Submission`에 대응한다. importer는 비어 있는 nullable/date/json 필드를 DB 기본값 또는 `NULL`로 처리할 수 있다.
+
+```csv
+sub_id,company_id,product_id,site_id,workflow_status,dqr_level,dqr_reason,rfi_reason,submission_type,allocation_method,total_tco2eq,reporting_month,is_proxy
+```
+
+### `activity_data.csv`
+
+`database.models.ActivityData`에 대응한다.
+
+```csv
+act_id,sub_id,raw_input,normalized_material,raw_input_data,total_power,total_lng,allocated_ratio
+```
+
+`normalized_material`은 의도적으로 비워둘 수 있다. 이 값은 generator가 확정하는 값이 아니라, 이후 review pipeline과 관리자 판단이 다루는 값이다.
+
+### `validation_logs.csv`
+
+`database.models.ValidationLog`에 대응한다.
+
+```csv
+log_id,sub_id,raw_input,ai_suggestion,rfi_template_draft,status
+```
+
+`status`는 queue 상태이며 초기값은 `OPEN`이다. 실제 field-level decision은 `rfi_template_draft` JSON 안에 들어간다. 이 구조는 현재 `ReviewQueueService.from_validation_log()`가 읽는 방식과 맞춘 것이다.
+
+예시:
+
+```json
+{
+  "field_path": "activity_data.raw_input",
+  "field_label": "소재명",
+  "raw_value": "铝板",
+  "normalized_value": "铝板",
+  "engine": "synthetic_import",
+  "decision": "mapped_candidate",
+  "candidate_json": [
+    {
+      "entity_type": "material",
+      "entity_id": "MAT_ALUMINUM_SHEET",
+      "canonical_name": "Aluminum Sheet",
+      "matched_alias": "铝板",
+      "language_code": "zh",
+      "similarity_score": 1.0
+    }
+  ],
+  "confidence": 1.0,
+  "ai_status": "not_run",
+  "admin_action": "match_existing_material",
+  "status": "open"
+}
+```
+
+## Source Trace
+
+### `source_to_seed_map.csv`
+
+`source_trace`는 importer와 평가 도구가 seed row의 출처를 추적하기 위한 개발용 파일이다.
+
+```csv
+run_id,scenario_key,source_type,source_ref,source_row_id,seed_table,seed_pk,field_path,expected_decision
+```
+
+`expected_decision`은 개발 평가 기준이다. 운영에서 자동 확정 권한을 갖지 않는다.
+
+## Bundled Smoke Scenarios
+
+`tools/synthetic_data/profiles/review_smoke.json`은 최소 검토 큐를 만들기 위한 smoke profile이다.
+
+포함 케이스:
+
+- 중국어 소재 alias: `铝板` -> `mapped_candidate`
+- 영국식 철자 변형: `Aluminium Sheet` -> `mapped_candidate`
+- 미등록 소재: `高导热复合片` -> `evidence_required`
+- 전력 사용량 이상치: `12000 kWh` -> `numeric_outlier`
+- 단위 변환 확인: `13600 kWh` -> `13.6 MWh`
+- 공장명 alias: `Gumi` -> `ambiguous_candidates`
+
+## CLI
+
+```powershell
+python -m tools.synthetic_data generate `
+  --profile tools/synthetic_data/profiles/review_smoke.json `
+  --profile-name review_smoke `
+  --out-dir out/synthetic_runs/review_smoke_seed_1 `
+  --seed 1
+```
+
+또는 bundled profile 이름만 사용할 수 있다.
+
+```powershell
+python -m tools.synthetic_data generate `
+  --profile-name review_smoke `
+  --out-dir out/synthetic_runs/review_smoke_seed_1 `
+  --seed 1
+```
+
+## 다음 단계
+
+PR5에서는 importer가 이 계약을 읽어서 실제 DB에 적재한다.
+
+권장 importer 정책:
+
+- synthetic ID는 `9000` 이상만 사용한다.
+- 기존 수동 seed와 충돌하지 않는다.
+- 같은 synthetic ID가 다시 들어오면 upsert 또는 replace한다.
+- `validation_logs.rfi_template_draft`는 JSON 문자열 그대로 보존한다.
+- `source_trace`는 운영 테이블이 아니라 개발 평가용으로 유지한다.
