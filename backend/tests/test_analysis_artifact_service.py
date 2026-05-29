@@ -79,6 +79,95 @@ def test_missing_analysis_run_raises_key_error():
             raise AssertionError("expected missing analysis run to raise KeyError")
 
 
+def test_appends_review_events_without_mutating_auto_analysis_results():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        service = AnalysisArtifactService(run_dir)
+
+        assert service.list_review_events("AR-0001", "RQ-0001") == []
+
+        event = service.append_review_event(
+            analysis_run_id="AR-0001",
+            queue_item_id="RQ-0001",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "CONFIRM",
+                "review_status": "HUMAN_CONFIRMED",
+                "resolution_status": "OPEN",
+                "review_reason": "unexplained_intensity_spike",
+                "comment": "not explained by production change",
+                "created_at": "2026-05-29T10:15:00",
+            },
+        )
+
+        assert event == {
+            "review_event_id": "REV-0001",
+            "analysis_run_id": "AR-0001",
+            "queue_item_id": "RQ-0001",
+            "reviewer_id": "admin@local",
+            "action": "CONFIRM",
+            "review_status": "HUMAN_CONFIRMED",
+            "resolution_status": "OPEN",
+            "review_reason": "unexplained_intensity_spike",
+            "comment": "not explained by production change",
+            "created_at": "2026-05-29T10:15:00",
+        }
+        assert service.list_review_events("AR-0001", "RQ-0001") == [event]
+
+        queue_item = next(row for row in service.list_review_queue_items("AR-0001") if row["queue_item_id"] == "RQ-0001")
+        assert queue_item["auto_status"] == "AUTO_SUSPECTED"
+        assert queue_item["review_status"] == "HUMAN_CONFIRMED"
+        assert queue_item["resolution_status"] == "OPEN"
+
+        initial_result = next(
+            row
+            for row in service.list_initial_results("AR-0001")
+            if row["initial_result_id"] == queue_item["initial_result_id"]
+        )
+        assert initial_result["auto_status"] == "AUTO_SUSPECTED"
+        assert initial_result["reason_code"] == "intensity_spike"
+
+
+def test_latest_review_event_drives_projected_queue_status():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        service = AnalysisArtifactService(run_dir)
+
+        service.append_review_event(
+            analysis_run_id="AR-0001",
+            queue_item_id="RQ-0003",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "REQUEST_EVIDENCE",
+                "review_status": "NEEDS_EVIDENCE",
+                "resolution_status": "RFI_PENDING",
+                "review_reason": "unit_conflict",
+                "comment": "unit conflict needs evidence",
+                "created_at": "2026-05-29T10:20:00",
+            },
+        )
+        service.append_review_event(
+            analysis_run_id="AR-0001",
+            queue_item_id="RQ-0003",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "DISMISS",
+                "review_status": "HUMAN_DISMISSED",
+                "resolution_status": "CLOSED",
+                "review_reason": "known_unit_backfill",
+                "comment": "resolved by source resubmission",
+                "created_at": "2026-05-29T10:30:00",
+            },
+        )
+
+        events = service.list_review_events("AR-0001", "RQ-0003")
+        assert [event["review_event_id"] for event in events] == ["REV-0001", "REV-0002"]
+
+        queue_item = next(row for row in service.list_review_queue_items("AR-0001") if row["queue_item_id"] == "RQ-0003")
+        assert queue_item["review_status"] == "HUMAN_DISMISSED"
+        assert queue_item["resolution_status"] == "CLOSED"
+
+
 def test_analysis_run_routes_return_analysis_artifacts():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_analysis_run(Path(tmpdir))
@@ -110,6 +199,64 @@ def test_analysis_run_routes_return_404_for_missing_run():
 
         assert response.status_code == 404
         assert "AR-NOPE" in response.json()["detail"]
+
+
+def test_review_event_routes_append_and_list_events():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        app = build_test_app(run_dir)
+        client = TestClient(app)
+
+        create_response = client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+        assert create_response.status_code == 201
+        created = create_response.json()
+        assert created["review_event_id"] == "REV-0001"
+        assert created["queue_item_id"] == "RQ-0004"
+        assert created["action"] == "ACCEPT_PROXY"
+
+        list_response = client.get("/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events")
+        assert list_response.status_code == 200
+        assert list_response.json()["items"] == [created]
+
+        queue_response = client.get("/api/analysis-runs/AR-0001/review-queue")
+        proxy_item = next(item for item in queue_response.json()["items"] if item["queue_item_id"] == "RQ-0004")
+        assert proxy_item["auto_status"] == "AUTO_WATCH"
+        assert proxy_item["review_status"] == "ACCEPTED_EXCEPTION"
+        assert proxy_item["resolution_status"] == "RESOLVED"
+
+
+def test_review_event_routes_return_404_for_missing_queue_item():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        app = build_test_app(run_dir)
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-NOPE/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "CONFIRM",
+                "review_status": "HUMAN_CONFIRMED",
+                "resolution_status": "OPEN",
+                "review_reason": "unexplained_intensity_spike",
+                "comment": "missing queue item",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        assert response.status_code == 404
+        assert "RQ-NOPE" in response.json()["detail"]
 
 
 def build_test_app(run_dir: Path) -> FastAPI:
