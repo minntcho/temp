@@ -255,3 +255,54 @@ class SyntheticImportBatch(Base):
     imported_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     row_counts = Column(JSON, nullable=False)
     error_summary = Column(Text, nullable=True)
+
+
+class AnalysisRun(Base):
+    __tablename__ = "analysis_runs"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    analysis_run_id = Column(String(32), primary_key=True, index=True)
+    artifact_run_id = Column(String(100), nullable=False)
+    profile_name = Column(String(100), nullable=False)
+    input_source = Column(String(50), nullable=False)
+    started_at = Column(String(32), nullable=False)
+    finished_at = Column(String(32), nullable=False)
+    status = Column(String(32), nullable=False)
+
+
+class InitialAnalysisResult(Base):
+    __tablename__ = "initial_analysis_results"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    initial_result_id = Column(String(32), primary_key=True, index=True)
+    analysis_run_id = Column(String(32), index=True, nullable=False)
+    target_type = Column(String(50), nullable=False)
+    target_id = Column(String(100), nullable=False)
+    raw_value = Column(String(100), nullable=True)
+    normalized_value = Column(String(100), nullable=True)
+    metric = Column(String(100), nullable=False)
+    auto_status = Column(String(32), nullable=False)
+    score = Column(Float, nullable=True)
+    severity = Column(String(32), nullable=False)
+    reason_code = Column(String(100), nullable=False)
+    proxy_used = Column(Boolean, default=False, nullable=False)
+    proxy_value = Column(String(100), nullable=True)
+    proxy_reason = Column(String(100), nullable=True)
+    created_at = Column(String(32), nullable=False)
+
+
+class AnalysisReviewQueueItem(Base):
+    __tablename__ = "analysis_review_queue_items"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    queue_item_id = Column(String(32), primary_key=True, index=True)
+    analysis_run_id = Column(String(32), index=True, nullable=False)
+    initial_result_id = Column(String(32), index=True, nullable=False)
+    target_type = Column(String(50), nullable=False)
+    target_id = Column(String(100), nullable=False)
+    item_type = Column(String(50), nullable=False)
+    auto_status = Column(String(32), nullable=False)
+    review_status = Column(String(32), nullable=False)
+    resolution_status = Column(String(32), nullable=False)
+    assigned_to = Column(String(100), nullable=True)
+    created_at = Column(String(32), nullable=False)
