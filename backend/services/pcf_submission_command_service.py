@@ -79,7 +79,7 @@ class PcfSubmissionCommandService:
             sub_id=new_submission.sub_id,
             raw_input=payload.get("rawInputMaterial"),
             normalized_material=normalized_name if normalized_name else "UNKNOWN",
-            raw_input_data=100.0,
+            raw_input_data=payload.get("targetLineOutput"),
             total_power=payload.get("totalFactoryPower"),
         )
         db.add(new_activity)

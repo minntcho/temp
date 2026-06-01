@@ -43,6 +43,27 @@ def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_
     assert session.query(XResolutionTask).count() == 1
 
 
+def test_pcf_submission_command_service_records_target_line_output_as_raw_input_data():
+    session = make_session()
+
+    PcfSubmissionCommandService.submit(
+        session,
+        payload={
+            "reporting_month": "2026-07",
+            "rawInputMaterial": "mystery laminate",
+            "totalFactoryPower": 12000,
+            "totalFactoryOutput": 1000,
+            "targetLineOutput": 275,
+            "lineRetentionTime": 24,
+            "allocationMethod": "PHYSICAL_MASS",
+        },
+        current_user=fake_supplier_user(),
+    )
+
+    activity = session.query(ActivityData).one()
+    assert activity.raw_input_data == 275
+
+
 def make_session():
     engine = create_engine(
         "sqlite://",
