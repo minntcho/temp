@@ -12,7 +12,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import ActivityData, AnalysisReviewEvent, Submission
+from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewEvent, Submission
 from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
@@ -40,10 +40,36 @@ def test_approve_submission_records_analysis_review_events_for_linked_validation
     assert {event.resolution_status for event in events} == {"RESOLVED"}
     assert {event.review_reason for event in events} == {"submission_approved"}
 
+    applied_results = session.query(AnalysisAppliedResult).order_by(AnalysisAppliedResult.applied_id).all()
+    assert [result.applied_id for result in applied_results] == ["APP-0001", "APP-0002"]
+    assert {result.synthetic_bundle_id for result in applied_results} == {"pcf_runtime"}
+    assert {result.analysis_run_id for result in applied_results} == {"AR-0001"}
+    assert {result.queue_item_id for result in applied_results} == {"RQ-0001", "RQ-0002"}
+    assert {result.applied_policy for result in applied_results} == {"ACCEPT_INITIAL"}
+    assert {result.applied_by for result in applied_results} == {"buyer-admin@local"}
+
+    applied_by_queue = {result.queue_item_id: result for result in applied_results}
+    assert applied_by_queue["RQ-0001"].applied_value == "mystery laminate"
+    assert applied_by_queue["RQ-0001"].applied_unit == ""
+    assert applied_by_queue["RQ-0002"].applied_value == "12000.0"
+    assert applied_by_queue["RQ-0002"].applied_unit == "MWh"
+
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
     queue_items = service.list_review_queue_items("AR-0001")
     assert {item["review_status"] for item in queue_items} == {"HUMAN_CONFIRMED"}
     assert {item["resolution_status"] for item in queue_items} == {"RESOLVED"}
+
+    material_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0001")
+    assert material_comparison["initial_value"] == "mystery laminate"
+    assert material_comparison["final_value"] == "mystery laminate"
+    assert material_comparison["applied_policy"] == "ACCEPT_INITIAL"
+    assert material_comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+    power_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0002")
+    assert power_comparison["initial_value"] == "12000.0"
+    assert power_comparison["final_value"] == "12000.0"
+    assert power_comparison["applied_policy"] == "ACCEPT_INITIAL"
+    assert power_comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
 def test_reject_submission_records_rfi_review_events_for_linked_validation_logs():
@@ -67,11 +93,26 @@ def test_reject_submission_records_rfi_review_events_for_linked_validation_logs(
     assert {event.review_status for event in events} == {"NEEDS_EVIDENCE"}
     assert {event.resolution_status for event in events} == {"RFI_PENDING"}
     assert {event.review_reason for event in events} == {"Need supplier evidence"}
+    assert session.query(AnalysisAppliedResult).count() == 0
 
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
     queue_items = service.list_review_queue_items("AR-0001")
     assert {item["review_status"] for item in queue_items} == {"NEEDS_EVIDENCE"}
     assert {item["resolution_status"] for item in queue_items} == {"RFI_PENDING"}
+
+    material_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0001")
+    assert material_comparison["final_value"] == ""
+    assert material_comparison["applied_policy"] == ""
+    assert material_comparison["review_status"] == "NEEDS_EVIDENCE"
+    assert material_comparison["resolution_status"] == "RFI_PENDING"
+    assert material_comparison["difference_type"] == "UNRESOLVED"
+
+    power_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0002")
+    assert power_comparison["final_value"] == ""
+    assert power_comparison["applied_policy"] == ""
+    assert power_comparison["review_status"] == "NEEDS_EVIDENCE"
+    assert power_comparison["resolution_status"] == "RFI_PENDING"
+    assert power_comparison["difference_type"] == "UNRESOLVED"
 
 
 def create_pcf_runtime_submission(session):
