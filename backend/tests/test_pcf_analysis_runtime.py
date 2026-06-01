@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base, get_db
-from database.models import AnalysisReviewQueueItem, AnalysisRun, InitialAnalysisResult, ValidationLog
+from database.models import AnalysisReviewQueueItem, AnalysisRun, InitialAnalysisResult, ValidationLog, XResolutionTask
 from routes.auth import get_current_user
 from routes.pcf import router
 
@@ -90,6 +90,52 @@ def test_pcf_submission_creates_analysis_runtime_rows():
         validation_logs_by_field["activity_data.total_power"].queue_item_id
         == queue_items_by_metric["activity_data.total_power"].queue_item_id
     )
+
+    x_tasks = session.query(XResolutionTask).order_by(XResolutionTask.task_id).all()
+    assert len(x_tasks) == 1
+    material_task = x_tasks[0]
+    assert material_task.synthetic_bundle_id == "pcf_runtime"
+    assert material_task.task_id == "XRT-0001"
+    assert material_task.x_type == "material"
+    assert material_task.raw_value == "mystery laminate"
+    assert material_task.target_governance_id_type == "material_id"
+    assert material_task.program_status == "failed"
+    assert material_task.failure_reason == "evidence_required"
+    assert material_task.candidate_count == 0
+    assert material_task.ai_recommendation == "recommended"
+    assert material_task.ai_request_status == "not_requested"
+    assert material_task.review_status == "pending"
+    assert material_task.apply_status == "not_applied"
+    assert material_task.impact_level == "medium"
+    assert material_task.analysis_run_id == "AR-0001"
+    assert material_task.queue_item_id == queue_items_by_metric["activity_data.raw_input"].queue_item_id
+    assert material_task.validation_log_id == validation_logs_by_field["activity_data.raw_input"].log_id
+
+
+def test_pcf_submission_skips_x_resolution_for_resolved_material_alias():
+    session = make_session()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/pcf/calculate",
+        json={
+            "reporting_month": "2026-07",
+            "rawInputMaterial": "铝板",
+            "totalFactoryPower": 12,
+            "totalFactoryOutput": 1000,
+            "targetLineOutput": 100,
+            "lineRetentionTime": 24,
+            "allocationMethod": "PHYSICAL_MASS",
+        },
+    )
+
+    assert response.status_code == 200
+    assert session.query(ValidationLog).count() == 1
+    assert session.query(XResolutionTask).count() == 0
 
 
 def make_session():

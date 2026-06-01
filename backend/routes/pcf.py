@@ -11,6 +11,7 @@ from services.ruledb_service import RuleDBService
 from services.rollup_service import RollupService
 from services.review_queue_service import ReviewQueueService
 from services.analysis_runtime_service import AnalysisRuntimeService
+from services.x_resolution_service import XResolutionService
 from routes.auth import get_current_user, TierChecker
 
 router = APIRouter(prefix="/api/pcf", tags=["PCF Calculation"])
@@ -85,11 +86,13 @@ def calculate_pcf(
         payload=request,
         review_items=review_items,
     )
-    ReviewQueueService.create_review_logs(
+    validation_logs = ReviewQueueService.create_review_logs(
         db,
         new_submission.sub_id,
         review_items=review_items,
     )
+    db.flush()
+    XResolutionService.create_material_tasks_for_validation_logs(db, validation_logs)
     db.commit()
     
     return {

@@ -339,3 +339,25 @@ class AnalysisAppliedResult(Base):
     applied_policy = Column(String(80), nullable=False)
     applied_by = Column(String(100), nullable=False)
     applied_at = Column(String(32), nullable=False)
+
+
+class XResolutionTask(Base):
+    __tablename__ = "x_resolution_tasks"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    task_id = Column(String(32), primary_key=True, index=True)
+    x_type = Column(String(50), nullable=False)
+    raw_value = Column(String(100), nullable=True)
+    target_governance_id_type = Column(String(50), nullable=False)
+    program_status = Column(String(32), nullable=False)
+    failure_reason = Column(String(80), nullable=False)
+    candidate_count = Column(Integer, default=0, nullable=False)
+    ai_recommendation = Column(String(40), nullable=False)
+    ai_request_status = Column(String(40), nullable=False)
+    review_status = Column(String(40), nullable=False)
+    apply_status = Column(String(40), nullable=False)
+    impact_level = Column(String(20), nullable=False)
+    analysis_run_id = Column(String(32), index=True, nullable=False)
+    queue_item_id = Column(String(32), index=True, nullable=False)
+    validation_log_id = Column(Integer, ForeignKey("validation_logs.log_id"), index=True, nullable=True)
+    created_at = Column(String(32), nullable=False)
