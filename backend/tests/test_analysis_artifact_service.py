@@ -329,6 +329,69 @@ def test_analysis_run_read_routes_can_select_db_projection(monkeypatch):
         assert len(queue_response.json()["items"]) == 3
 
 
+def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        app.dependency_overrides[get_analysis_artifact_service] = fail_if_artifact_service_is_used
+        client = TestClient(app)
+
+        create_response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+        assert create_response.status_code == 201
+        created = create_response.json()
+        assert created["review_event_id"] == "REV-0001"
+        assert created["queue_item_id"] == "RQ-0005"
+
+        list_response = client.get("/api/analysis-runs/AR-0002/review-queue/RQ-0005/review-events")
+        assert list_response.status_code == 200
+        assert list_response.json()["items"] == [created]
+
+        queue_response = client.get("/api/analysis-runs/AR-0002/review-queue")
+        queue_item = next(item for item in queue_response.json()["items"] if item["queue_item_id"] == "RQ-0005")
+        assert queue_item["review_status"] == "ACCEPTED_EXCEPTION"
+        assert queue_item["resolution_status"] == "RESOLVED"
+
+        apply_response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/apply",
+            json={
+                "applied_value": "12300",
+                "applied_unit": "kWh",
+                "applied_policy": "ACCEPT_PROXY",
+                "applied_by": "admin@local",
+                "applied_at": "2026-06-01T10:16:00",
+            },
+        )
+        assert apply_response.status_code == 201
+        assert apply_response.json()["applied_id"] == "APP-0001"
+        assert apply_response.json()["initial_result_id"] == "IAR-0006"
+
+        comparison_response = client.get("/api/analysis-runs/AR-0002/review-queue/RQ-0005/comparison")
+        assert comparison_response.status_code == 200
+        comparison = comparison_response.json()
+        assert comparison["initial_policy"] == "PROXY_USED"
+        assert comparison["final_value"] == "12300"
+        assert comparison["applied_policy"] == "ACCEPT_PROXY"
+        assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
 def test_review_event_routes_append_and_list_events():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_analysis_run(Path(tmpdir))
@@ -449,6 +512,10 @@ def fake_tier0_user():
         company = Company()
 
     return User()
+
+
+def fail_if_artifact_service_is_used():
+    raise AssertionError("expected analysis route to use selected DB service")
 
 
 def generate_analysis_run(base_dir: Path) -> Path:

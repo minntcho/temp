@@ -20,12 +20,30 @@ ANALYSIS_READ_SOURCE_ENV = "ANALYSIS_READ_SOURCE"
 ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
 
 
-class AnalysisReadService(Protocol):
+class AnalysisService(Protocol):
     def list_runs(self) -> list[dict[str, str]]: ...
 
     def list_initial_results(self, analysis_run_id: str) -> list[dict[str, str]]: ...
 
     def list_review_queue_items(self, analysis_run_id: str) -> list[dict[str, str]]: ...
+
+    def list_review_events(self, analysis_run_id: str, queue_item_id: str) -> list[dict[str, str]]: ...
+
+    def append_review_event(
+        self,
+        analysis_run_id: str,
+        queue_item_id: str,
+        event: dict[str, str],
+    ) -> dict[str, str]: ...
+
+    def append_applied_result(
+        self,
+        analysis_run_id: str,
+        queue_item_id: str,
+        result: dict[str, str],
+    ) -> dict[str, str]: ...
+
+    def get_review_queue_comparison(self, analysis_run_id: str, queue_item_id: str) -> dict[str, str]: ...
 
 
 class ReviewEventCreate(BaseModel):
@@ -54,7 +72,7 @@ def open_analysis_db_session() -> Session:
     return SessionLocal()
 
 
-def get_analysis_read_service() -> Iterator[AnalysisReadService]:
+def get_analysis_read_service() -> Iterator[AnalysisService]:
     read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
     if read_source in {"artifact", "artifacts"}:
         yield get_analysis_artifact_service()
@@ -71,7 +89,7 @@ def get_analysis_read_service() -> Iterator[AnalysisReadService]:
 
 @router.get("")
 def list_analysis_runs(
-    service: AnalysisReadService = Depends(get_analysis_read_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -83,7 +101,7 @@ def list_analysis_runs(
 @router.get("/{analysis_run_id}/initial-results")
 def list_initial_analysis_results(
     analysis_run_id: str,
-    service: AnalysisReadService = Depends(get_analysis_read_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -97,7 +115,7 @@ def list_initial_analysis_results(
 @router.get("/{analysis_run_id}/review-queue")
 def list_review_queue_items(
     analysis_run_id: str,
-    service: AnalysisReadService = Depends(get_analysis_read_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -112,7 +130,7 @@ def list_review_queue_items(
 def list_review_events(
     analysis_run_id: str,
     queue_item_id: str,
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -131,7 +149,7 @@ def append_review_event(
     analysis_run_id: str,
     queue_item_id: str,
     payload: ReviewEventCreate,
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -154,7 +172,7 @@ def append_applied_result(
     analysis_run_id: str,
     queue_item_id: str,
     payload: AppliedResultCreate,
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -173,7 +191,7 @@ def append_applied_result(
 def get_review_queue_comparison(
     analysis_run_id: str,
     queue_item_id: str,
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
