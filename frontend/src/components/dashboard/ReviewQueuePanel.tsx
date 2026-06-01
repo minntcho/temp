@@ -26,9 +26,13 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import {
   AgentDraft,
+  AiAssistReviewState,
+  DEMO_X_RESOLUTION_PACKETS_BY_TASK_ID,
   ReviewQueueItem,
+  XResolutionPacket,
   XResolutionTask,
   actionLabel,
+  buildAiAssistReviewState,
   buildMockAgentDraft,
   candidateSummary,
   findXResolutionTaskForReviewItem,
@@ -38,6 +42,7 @@ import {
   getXResolutionAssistPurpose,
   isAiAssistRequestable,
   resolveReviewQueueItems,
+  resolveXResolutionTasks,
 } from './reviewQueueModel';
 import type {
   InjectedReviewAction,
@@ -115,7 +120,7 @@ export default function ReviewQueuePanel({
     },
     retry: false,
   });
-  const { data: xResolutionTasks = [] } = useQuery({
+  const { data: apiXResolutionTasks, isError: isXResolutionTaskError } = useQuery({
     queryKey: ['xResolutionTasks'],
     queryFn: async () => {
       const response = await apiClient.get('/api/x-resolution/tasks', {
@@ -125,6 +130,42 @@ export default function ReviewQueuePanel({
     },
     retry: false,
   });
+  const xResolutionTaskResolution = resolveXResolutionTasks({
+    apiItems: apiXResolutionTasks,
+    isError: isXResolutionTaskError,
+    showInspectionData,
+  });
+  const xResolutionTasks = xResolutionTaskResolution.items;
+  const packetFetchTasks = React.useMemo(
+    () =>
+      xResolutionTaskResolution.source === 'api'
+        ? xResolutionTasks.filter((task) => !['not_requested', 'skipped_with_reason'].includes(task.ai_request_status))
+        : [],
+    [xResolutionTaskResolution.source, xResolutionTasks],
+  );
+  const { data: apiXResolutionPacketsByTaskId = {}, isError: isXResolutionPacketError } = useQuery({
+    queryKey: [
+      'xResolutionTaskPackets',
+      packetFetchTasks.map((task) => `${task.synthetic_bundle_id}:${task.task_id}:${task.ai_request_status}`).join('|'),
+    ],
+    queryFn: async () => {
+      const entries = await Promise.all(
+        packetFetchTasks.map(async (task) => {
+          const response = await apiClient.get(`/api/x-resolution/tasks/${task.task_id}/packet`, {
+            params: { bundle_id: task.synthetic_bundle_id },
+          });
+          return [task.task_id, response.data as XResolutionPacket] as const;
+        }),
+      );
+      return Object.fromEntries(entries) as Record<string, XResolutionPacket>;
+    },
+    enabled: packetFetchTasks.length > 0,
+    retry: false,
+  });
+  const xResolutionPacketsByTaskId =
+    xResolutionTaskResolution.source === 'demo' || (isXResolutionPacketError && showInspectionData)
+      ? DEMO_X_RESOLUTION_PACKETS_BY_TASK_ID
+      : apiXResolutionPacketsByTaskId;
   const aiAssistRequest = useMutation({
     mutationFn: async (task: XResolutionTask) => {
       const response = await apiClient.post(
@@ -136,6 +177,7 @@ export default function ReviewQueuePanel({
     },
     onSuccess: (_result, task) => {
       queryClient.invalidateQueries({ queryKey: ['xResolutionTasks'] });
+      queryClient.invalidateQueries({ queryKey: ['xResolutionTaskPackets'] });
       toast({
         title: 'AI assist requested',
         description: `${task.task_id} was queued as an auditable AI assist request.`,
@@ -268,6 +310,10 @@ export default function ReviewQueuePanel({
                 const isFocused = focusItemKey === itemKey;
                 const reviewEvent = reviewEventsByItemKey[itemKey];
                 const xResolutionTask = findXResolutionTaskForReviewItem(item, xResolutionTasks);
+                const xResolutionPacket = xResolutionTask
+                  ? xResolutionPacketsByTaskId[xResolutionTask.task_id]
+                  : undefined;
+                const aiAssistReviewState = buildAiAssistReviewState(xResolutionTask, xResolutionPacket);
                 const canRequestAiAssist = isAiAssistRequestable(xResolutionTask);
                 const meta = DECISION_META[item.decision] || {
                   label: item.decision,
@@ -328,6 +374,9 @@ export default function ReviewQueuePanel({
                           {item.rfi_template_draft}
                         </div>
                       )}
+                      {aiAssistReviewState && (
+                        <AiAssistReviewPanel state={aiAssistReviewState} />
+                      )}
                     </TableCell>
                     <TableCell className="text-right text-sm font-black text-slate-900">
                       {formatConfidence(item.confidence)}
@@ -375,4 +424,76 @@ function defaultInjectedAction(item: ReviewQueueItem): InjectedReviewAction {
   if (item.admin_action === 'request_evidence') return 'REQUEST_EVIDENCE';
   if (item.source_item_type === 'ANOMALY_REVIEW') return 'CONFIRM';
   return 'CONFIRM';
+}
+
+const AI_REVIEW_TONE_CLASS: Record<AiAssistReviewState['tone'], string> = {
+  slate: 'border-slate-200 bg-slate-50 text-slate-600',
+  indigo: 'border-indigo-100 bg-indigo-50 text-indigo-700',
+  emerald: 'border-emerald-100 bg-emerald-50 text-emerald-700',
+  amber: 'border-amber-100 bg-amber-50 text-amber-700',
+  red: 'border-red-100 bg-red-50 text-red-700',
+};
+
+function AiAssistReviewPanel({ state }: { state: AiAssistReviewState }) {
+  const result = state.result;
+  const findings = (result?.evidence_backed_findings || []).slice(0, 2).map(formatFinding);
+
+  return (
+    <div className={`mt-3 rounded-xl border p-3 ${AI_REVIEW_TONE_CLASS[state.tone]}`}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest">
+          <Bot className="h-3.5 w-3.5" />
+          AI assist
+        </div>
+        <span className="shrink-0 text-[10px] font-black uppercase tracking-wider">
+          {state.statusLabel}
+        </span>
+      </div>
+      <div className="mt-1 truncate text-[11px] font-semibold opacity-80" title={state.requestLabel}>
+        {state.requestLabel}
+      </div>
+
+      {result && (
+        <div className="mt-3 space-y-2 text-[11px] leading-relaxed">
+          <div className="font-black uppercase tracking-wider">
+            {formatRecommendedAction(result.recommended_action)}
+          </div>
+          {findings.length > 0 && (
+            <div className="space-y-1">
+              {findings.map((finding) => (
+                <div key={finding} className="line-clamp-2 font-medium" title={finding}>
+                  {finding}
+                </div>
+              ))}
+            </div>
+          )}
+          {result.missing_information.length > 0 && (
+            <div className="truncate font-semibold" title={result.missing_information.join(', ')}>
+              Missing: {result.missing_information.join(', ')}
+            </div>
+          )}
+          {result.rfi_draft && (
+            <div className="line-clamp-2 font-medium" title={result.rfi_draft}>
+              RFI: {result.rfi_draft}
+            </div>
+          )}
+          {result.warnings[0] && (
+            <div className="line-clamp-2 font-semibold opacity-80" title={result.warnings[0]}>
+              {result.warnings[0]}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatRecommendedAction(action: string) {
+  return action.replace(/_/g, ' ');
+}
+
+function formatFinding(finding: Record<string, unknown>) {
+  const text = String(finding.finding || finding.summary || finding.text || JSON.stringify(finding));
+  const evidenceId = finding.evidence_id ? ` (${String(finding.evidence_id)})` : '';
+  return `${text}${evidenceId}`;
 }

@@ -58,6 +58,55 @@ export interface XResolutionTask {
   created_at: string;
 }
 
+export interface AiAssistRequest {
+  synthetic_bundle_id?: string;
+  request_id: string;
+  task_id: string;
+  target_type?: string;
+  purpose: string;
+  requested_by: string;
+  requested_at?: string;
+  input_snapshot_id?: string;
+  status: string;
+  model_version?: string;
+  prompt_version?: string;
+  stale_reason?: string | null;
+}
+
+export interface AiAssistResult {
+  synthetic_bundle_id?: string;
+  result_id: string;
+  request_id: string;
+  task_id: string;
+  completed_at?: string;
+  recommended_action: string;
+  candidate_ranking: Array<Record<string, unknown>>;
+  evidence_backed_findings: Array<Record<string, unknown>>;
+  inferences: string[];
+  missing_information: string[];
+  rfi_draft?: string | null;
+  warnings: string[];
+}
+
+export interface XResolutionPacket {
+  packet_hash?: string;
+  task?: XResolutionTask;
+  ai_assist_requests: AiAssistRequest[];
+  ai_assist_results: AiAssistResult[];
+}
+
+export interface XResolutionTaskResolution {
+  items: XResolutionTask[];
+  source: 'api' | 'demo' | 'empty';
+}
+
+export interface AiAssistReviewState {
+  statusLabel: string;
+  tone: 'slate' | 'indigo' | 'emerald' | 'amber' | 'red';
+  requestLabel: string;
+  result?: AiAssistResult;
+}
+
 export interface AgentDraft {
   item_key: string;
   review_item_id?: number;
@@ -181,6 +230,9 @@ export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
   },
   {
     review_item_id: 90003,
+    synthetic_bundle_id: 'pcf_runtime',
+    analysis_run_id: 'AR-DEMO-0001',
+    queue_item_id: 'RQ-DEMO-0003',
     sub_id: 124,
     field_path: 'activity_data.raw_input',
     field_label: '소재명',
@@ -196,6 +248,78 @@ export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
     rfi_template_draft: 'MSDS 또는 사양서를 증빙 파일로 첨부해 주세요.',
   },
 ];
+
+export const DEMO_X_RESOLUTION_TASKS: XResolutionTask[] = [
+  {
+    synthetic_bundle_id: 'pcf_runtime',
+    task_id: 'XRT-DEMO-0001',
+    x_type: 'material',
+    raw_value: '高导热复合片',
+    target_governance_id_type: 'material_id',
+    program_status: 'failed',
+    failure_reason: 'new_governance_candidate',
+    candidate_count: 0,
+    ai_recommendation: 'recommended',
+    ai_request_status: 'succeeded',
+    review_status: 'pending',
+    apply_status: 'not_applied',
+    impact_level: 'medium',
+    analysis_run_id: 'AR-DEMO-0001',
+    queue_item_id: 'RQ-DEMO-0003',
+    validation_log_id: 90003,
+    created_at: '2026-06-01T10:00:00',
+  },
+];
+
+export const DEMO_X_RESOLUTION_PACKETS_BY_TASK_ID: Record<string, XResolutionPacket> = {
+  'XRT-DEMO-0001': {
+    packet_hash: 'demo-packet',
+    task: DEMO_X_RESOLUTION_TASKS[0],
+    ai_assist_requests: [
+      {
+        synthetic_bundle_id: 'pcf_runtime',
+        request_id: 'AIR-DEMO-0001',
+        task_id: 'XRT-DEMO-0001',
+        target_type: 'x_resolution_task',
+        purpose: 'new_governance_candidate_packet',
+        requested_by: 'inspection@local',
+        requested_at: '2026-06-01T10:02:00',
+        input_snapshot_id: 'demo-packet',
+        status: 'succeeded',
+        model_version: 'inspection-demo',
+        prompt_version: 'x_resolution_packet:v1',
+        stale_reason: null,
+      },
+    ],
+    ai_assist_results: [
+      {
+        synthetic_bundle_id: 'pcf_runtime',
+        result_id: 'AIRR-DEMO-0001',
+        request_id: 'AIR-DEMO-0001',
+        task_id: 'XRT-DEMO-0001',
+        completed_at: '2026-06-01T10:04:00',
+        recommended_action: 'recommend_request_evidence',
+        candidate_ranking: [],
+        evidence_backed_findings: [
+          {
+            finding: 'Supplier evidence describes a thermal conductive composite sheet.',
+            evidence_id: 'DOC-DEMO-001',
+          },
+          {
+            finding: 'The supplied description does not confirm the exact material composition.',
+            evidence_id: 'DOC-DEMO-001',
+          },
+        ],
+        inferences: [
+          'This may need a new material governance candidate rather than an automatic existing material match.',
+        ],
+        missing_information: ['MSDS', 'Supplier material code'],
+        rfi_draft: 'Please provide the MSDS, TDS, composition ratio, and supplier material code.',
+        warnings: ['AI output is advisory and does not finalize the material_id.'],
+      },
+    ],
+  },
+};
 
 export const DEMO_ANALYSIS_COMPARISONS: AnalysisComparison[] = [
   {
@@ -271,6 +395,26 @@ export function resolveReviewQueueItems({
   return { items: [], source: 'empty' };
 }
 
+export function resolveXResolutionTasks({
+  apiItems,
+  isError,
+  showInspectionData,
+}: {
+  apiItems?: XResolutionTask[];
+  isError: boolean;
+  showInspectionData: boolean;
+}): XResolutionTaskResolution {
+  if (apiItems && apiItems.length > 0) {
+    return { items: apiItems, source: 'api' };
+  }
+
+  if (isError || showInspectionData) {
+    return { items: DEMO_X_RESOLUTION_TASKS, source: 'demo' };
+  }
+
+  return { items: [], source: 'empty' };
+}
+
 export function resolveAnalysisComparisons({
   apiItems,
   isError,
@@ -341,11 +485,24 @@ export function findXResolutionTaskForReviewItem(
   tasks: XResolutionTask[] = [],
 ) {
   const itemRuntimeKey = getReviewItemRuntimeKey(item);
-  if (!itemRuntimeKey) {
+  if (itemRuntimeKey) {
+    return tasks.find((task) => getXResolutionTaskRuntimeKey(task) === itemRuntimeKey);
+  }
+
+  const rawValue = normalizeRawForMatching(item.raw_value);
+  if (!rawValue) {
     return undefined;
   }
 
-  return tasks.find((task) => getXResolutionTaskRuntimeKey(task) === itemRuntimeKey);
+  return tasks.find((task) => normalizeRawForMatching(task.raw_value) === rawValue);
+}
+
+function normalizeRawForMatching(value: string | number | undefined | null) {
+  if (value === undefined || value === null) {
+    return '';
+  }
+
+  return String(value).trim().toLowerCase();
 }
 
 export function getAiAssistButtonLabel(task?: XResolutionTask) {
@@ -379,6 +536,47 @@ export function getXResolutionAssistPurpose(task: XResolutionTask) {
   };
 
   return purposes[task.failure_reason] || 'candidate_explanation';
+}
+
+export function buildAiAssistReviewState(
+  task?: XResolutionTask,
+  packet?: XResolutionPacket,
+): AiAssistReviewState | undefined {
+  if (!task) return undefined;
+
+  const request = packet?.ai_assist_requests?.at(-1);
+  const result = packet?.ai_assist_results?.at(-1);
+  const requestLabel = request
+    ? `${request.purpose} by ${request.requested_by}`
+    : task.ai_recommendation === 'recommended'
+      ? 'recommended by policy'
+      : 'not requested';
+
+  if (task.ai_request_status === 'succeeded') {
+    return {
+      statusLabel: result ? 'AI result ready' : 'AI result pending',
+      tone: result ? 'emerald' : 'indigo',
+      requestLabel,
+      result,
+    };
+  }
+
+  const statusMeta: Record<string, Pick<AiAssistReviewState, 'statusLabel' | 'tone'>> = {
+    not_requested: { statusLabel: 'AI not requested', tone: 'slate' },
+    skipped_with_reason: { statusLabel: 'AI skipped', tone: 'amber' },
+    queued: { statusLabel: 'AI request queued', tone: 'indigo' },
+    running: { statusLabel: 'AI running', tone: 'indigo' },
+    failed: { statusLabel: 'AI failed', tone: 'red' },
+    timeout: { statusLabel: 'AI timed out', tone: 'red' },
+    stale: { statusLabel: 'AI result stale', tone: 'amber' },
+  };
+  const meta = statusMeta[task.ai_request_status] || { statusLabel: 'AI assist status unknown', tone: 'slate' };
+
+  return {
+    ...meta,
+    requestLabel,
+    result,
+  };
 }
 
 export function formatConfidence(confidence?: number) {

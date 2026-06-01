@@ -33,7 +33,10 @@ vm.runInNewContext(transpiled.outputText, context, { filename: sourcePath });
 const {
   DEMO_ANALYSIS_COMPARISONS,
   DEMO_REVIEW_ITEMS,
+  DEMO_X_RESOLUTION_PACKETS_BY_TASK_ID,
+  DEMO_X_RESOLUTION_TASKS,
   buildAnalysisComparisonRows,
+  buildAiAssistReviewState,
   buildMockAgentDraft,
   buildReviewQueueSummary,
   buildTransformationRows,
@@ -44,6 +47,7 @@ const {
   isAiAssistRequestable,
   resolveAnalysisComparisons,
   resolveReviewQueueItems,
+  resolveXResolutionTasks,
 } = moduleRef.exports;
 
 assert.equal(DEMO_REVIEW_ITEMS.length, 3);
@@ -156,6 +160,16 @@ assert.equal(
   findXResolutionTaskForReviewItem({ ...linkedReviewItem, queue_item_id: 'RQ-4040' }, xResolutionTasks),
   undefined,
 );
+assert.equal(
+  findXResolutionTaskForReviewItem(
+    {
+      ...apiOnlyItems[0],
+      raw_value: '高导热复合片',
+    },
+    DEMO_X_RESOLUTION_TASKS,
+  ).task_id,
+  'XRT-DEMO-0001',
+);
 
 const queuedTask = { ...matchedTask, ai_request_status: 'queued' };
 assert.equal(getAiAssistButtonLabel(queuedTask), 'AI Queued');
@@ -164,6 +178,48 @@ assert.equal(
   getXResolutionAssistPurpose({ ...matchedTask, failure_reason: 'new_governance_candidate' }),
   'new_governance_candidate_packet',
 );
+
+const resolvedDemoTasks = resolveXResolutionTasks({
+  apiItems: undefined,
+  isError: true,
+  showInspectionData: true,
+});
+assert.equal(resolvedDemoTasks.source, 'demo');
+assert.equal(resolvedDemoTasks.items.length, 1);
+assert.equal(DEMO_X_RESOLUTION_TASKS[0].ai_request_status, 'succeeded');
+
+const demoAiState = buildAiAssistReviewState(
+  DEMO_X_RESOLUTION_TASKS[0],
+  DEMO_X_RESOLUTION_PACKETS_BY_TASK_ID[DEMO_X_RESOLUTION_TASKS[0].task_id],
+);
+assert.equal(demoAiState.statusLabel, 'AI result ready');
+assert.equal(demoAiState.requestLabel, 'new_governance_candidate_packet by inspection@local');
+assert.equal(demoAiState.result.recommended_action, 'recommend_request_evidence');
+assert.equal(demoAiState.result.missing_information.join('|'), 'MSDS|Supplier material code');
+
+const queuedAiState = buildAiAssistReviewState(
+  {
+    ...matchedTask,
+    ai_request_status: 'queued',
+  },
+  {
+    ai_assist_requests: [
+      {
+        request_id: 'AIR-0002',
+        task_id: matchedTask.task_id,
+        purpose: 'evidence_summary',
+        requested_by: 'buyer-admin@local',
+        status: 'queued',
+      },
+    ],
+    ai_assist_results: [],
+  },
+);
+assert.equal(queuedAiState.statusLabel, 'AI request queued');
+assert.equal(queuedAiState.requestLabel, 'evidence_summary by buyer-admin@local');
+assert.equal(queuedAiState.result, undefined);
+
+assert.equal(buildAiAssistReviewState(undefined, undefined), undefined);
 
 const comparisonRows = buildAnalysisComparisonRows(DEMO_ANALYSIS_COMPARISONS);
 assert.equal(comparisonRows.length, 3);
