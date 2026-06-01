@@ -102,7 +102,7 @@ class ReviewQueueService:
     @classmethod
     def list_review_items(cls, db: Session) -> list[dict[str, Any]]:
         logs = db.query(ValidationLog).order_by(ValidationLog.created_at.desc()).all()
-        return [cls.from_validation_log(log) for log in logs]
+        return [cls.from_validation_log(log, db=db) for log in logs]
 
     @staticmethod
     def to_validation_log(sub_id: int, review_item: dict[str, Any]) -> ValidationLog:
@@ -120,7 +120,7 @@ class ReviewQueueService:
         )
 
     @staticmethod
-    def from_validation_log(log: ValidationLog) -> dict[str, Any]:
+    def from_validation_log(log: ValidationLog, db: Session | None = None) -> dict[str, Any]:
         try:
             item = json.loads(log.rfi_template_draft or "{}")
         except json.JSONDecodeError:
@@ -141,7 +141,29 @@ class ReviewQueueService:
         item["synthetic_bundle_id"] = log.synthetic_bundle_id
         item["analysis_run_id"] = log.analysis_run_id
         item["queue_item_id"] = log.queue_item_id
+        item["bridge_status"] = log.status
+        item["bridge_status_source"] = "validation_log"
+        if db is not None and log.synthetic_bundle_id and log.analysis_run_id and log.queue_item_id:
+            item.update(ReviewQueueService._runtime_review_projection(db, log))
         return item
+
+    @staticmethod
+    def _runtime_review_projection(db: Session, log: ValidationLog) -> dict[str, str]:
+        from services.analysis_db_service import AnalysisDbReadService
+
+        try:
+            queue_item = (
+                AnalysisDbReadService(db, bundle_id=log.synthetic_bundle_id)
+                .get_review_queue_item(log.analysis_run_id, log.queue_item_id)
+            )
+        except KeyError:
+            return {}
+
+        return {
+            "review_status": queue_item["review_status"],
+            "resolution_status": queue_item["resolution_status"],
+            "runtime_status_source": "analysis_review_event_projection",
+        }
 
     @classmethod
     def _build_material_review_item(cls, payload: dict[str, Any]) -> dict[str, Any] | None:

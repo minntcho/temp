@@ -34,6 +34,11 @@ export interface ReviewQueueItem {
   ai_status?: string;
   admin_action?: string;
   queue_status?: string;
+  bridge_status?: string;
+  bridge_status_source?: string;
+  review_status?: string;
+  resolution_status?: string;
+  runtime_status_source?: string;
   rfi_template_draft?: string | null;
   created_at?: string | null;
 }
