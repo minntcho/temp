@@ -16,6 +16,7 @@ from services.analysis_review_command_service import (
     AnalysisReviewCommandService,
     AppliedResultCommand,
     InvalidAnalysisReviewTransition,
+    ResolveReviewItemCommand,
     ReviewEventCommand,
 )
 
@@ -202,6 +203,34 @@ def append_applied_result(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{analysis_run_id}/review-queue/{queue_item_id}/resolve",
+    status_code=status.HTTP_201_CREATED,
+)
+def resolve_review_item(
+    analysis_run_id: str,
+    queue_item_id: str,
+    payload: ResolveReviewItemCommand,
+    service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    if not isinstance(service, AnalysisReviewCommandService):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Review resolution command requires DB-backed analysis source",
+        )
+    try:
+        return service.resolve_review_item(
+            analysis_run_id=analysis_run_id,
+            queue_item_id=queue_item_id,
+            command=payload,
+        )
+    except InvalidAnalysisReviewTransition as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 

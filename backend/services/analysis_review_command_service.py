@@ -33,6 +33,17 @@ class AppliedResultCommand(BaseModel):
     applied_at: str
 
 
+class ResolveReviewItemCommand(BaseModel):
+    reviewer_id: str
+    action: str
+    review_status: str
+    resolution_status: str
+    review_reason: str
+    comment: str = ""
+    created_at: str
+    applied_result: AppliedResultCommand | None = None
+
+
 class AnalysisReviewCommandService:
     def __init__(self, db: Session, *, bundle_id: str | None = None) -> None:
         self.db = db
@@ -93,6 +104,62 @@ class AnalysisReviewCommandService:
             self.db.commit()
             self.db.refresh(applied_result)
             return applied_result_to_dict(applied_result)
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def resolve_review_item(
+        self,
+        analysis_run_id: str,
+        queue_item_id: str,
+        command: ResolveReviewItemCommand,
+    ) -> dict[str, dict[str, str] | None]:
+        try:
+            queue_item = self._get_queue_item(analysis_run_id, queue_item_id)
+            review_event = AnalysisReviewEvent(
+                synthetic_bundle_id=self._required_bundle_id(),
+                review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
+                analysis_run_id=analysis_run_id,
+                queue_item_id=queue_item_id,
+                reviewer_id=command.reviewer_id,
+                action=command.action,
+                review_status=command.review_status,
+                resolution_status=command.resolution_status,
+                review_reason=command.review_reason,
+                comment=command.comment,
+                created_at=command.created_at,
+            )
+            self.db.add(review_event)
+
+            applied_result = None
+            if command.applied_result is not None:
+                if command.resolution_status != "RESOLVED":
+                    raise InvalidAnalysisReviewTransition(
+                        "applied result requires RESOLVED review resolution; "
+                        f"current resolution is {command.resolution_status}"
+                    )
+                applied_result = AnalysisAppliedResult(
+                    synthetic_bundle_id=self._required_bundle_id(),
+                    applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
+                    analysis_run_id=analysis_run_id,
+                    queue_item_id=queue_item_id,
+                    initial_result_id=queue_item.initial_result_id,
+                    applied_value=command.applied_result.applied_value,
+                    applied_unit=command.applied_result.applied_unit,
+                    applied_policy=command.applied_result.applied_policy,
+                    applied_by=command.applied_result.applied_by,
+                    applied_at=command.applied_result.applied_at,
+                )
+                self.db.add(applied_result)
+
+            self.db.commit()
+            self.db.refresh(review_event)
+            if applied_result is not None:
+                self.db.refresh(applied_result)
+            return {
+                "review_event": review_event_to_dict(review_event),
+                "applied_result": applied_result_to_dict(applied_result) if applied_result is not None else None,
+            }
         except Exception:
             self.db.rollback()
             raise

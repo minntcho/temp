@@ -20,6 +20,7 @@ from services.analysis_review_command_service import (
     AnalysisReviewCommandService,
     AppliedResultCommand,
     InvalidAnalysisReviewTransition,
+    ResolveReviewItemCommand,
     ReviewEventCommand,
 )
 from tools.synthetic_data.schema import ANALYSIS_HEADERS
@@ -338,6 +339,77 @@ def test_analysis_review_command_service_applies_after_resolved_review_event():
         assert comparison["resolution_status"] == "RESOLVED"
         assert comparison["final_value"] == "12300"
         assert comparison["applied_policy"] == "ACCEPT_PROXY"
+
+
+def test_analysis_review_command_service_resolves_review_item_with_single_command():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        result = command_service.resolve_review_item(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            command=ResolveReviewItemCommand(
+                reviewer_id="admin@local",
+                action="ACCEPT_PROXY",
+                review_status="ACCEPTED_EXCEPTION",
+                resolution_status="RESOLVED",
+                review_reason="proxy_reasonable",
+                comment="accepted baseline proxy",
+                created_at="2026-06-01T10:15:00",
+                applied_result=AppliedResultCommand(
+                    applied_value="12300",
+                    applied_unit="kWh",
+                    applied_policy="ACCEPT_PROXY",
+                    applied_by="admin@local",
+                    applied_at="2026-06-01T10:16:00",
+                ),
+            ),
+        )
+
+        assert result["review_event"]["review_event_id"] == "REV-0001"
+        assert result["applied_result"]["applied_id"] == "APP-0001"
+        assert result["applied_result"]["initial_result_id"] == "IAR-0006"
+
+        read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        comparison = read_service.get_review_queue_comparison("AR-0002", "RQ-0005")
+        assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
+        assert comparison["resolution_status"] == "RESOLVED"
+        assert comparison["final_value"] == "12300"
+        assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+def test_analysis_review_command_service_rolls_back_resolution_when_apply_is_invalid():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        with pytest.raises(InvalidAnalysisReviewTransition, match="applied result requires RESOLVED"):
+            command_service.resolve_review_item(
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                command=ResolveReviewItemCommand(
+                    reviewer_id="admin@local",
+                    action="REQUEST_EVIDENCE",
+                    review_status="NEEDS_EVIDENCE",
+                    resolution_status="RFI_PENDING",
+                    review_reason="supplier evidence required",
+                    comment="need meter backup",
+                    created_at="2026-06-01T10:15:00",
+                    applied_result=AppliedResultCommand(
+                        applied_value="12300",
+                        applied_unit="kWh",
+                        applied_policy="ACCEPT_PROXY",
+                        applied_by="admin@local",
+                        applied_at="2026-06-01T10:16:00",
+                    ),
+                ),
+            )
+
+        assert session.query(AnalysisReviewEvent).count() == 0
+        assert session.query(AnalysisAppliedResult).count() == 0
 
 
 def make_session():

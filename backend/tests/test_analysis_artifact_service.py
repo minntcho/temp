@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import AnalysisAppliedResult
+from database.models import AnalysisAppliedResult, AnalysisReviewEvent
 from routes.auth import get_current_user
 from routes import analysis_runs as analysis_runs_route
 from routes.analysis_runs import get_analysis_artifact_service, get_analysis_read_service, get_analysis_write_service, router
@@ -435,6 +435,54 @@ def test_analysis_run_db_apply_route_rejects_rfi_pending_review_item(monkeypatch
         assert apply_response.status_code == 409
         assert "RESOLVED review state" in apply_response.json()["detail"]
         assert session.query(AnalysisAppliedResult).count() == 0
+
+
+def test_analysis_run_db_resolve_route_records_review_and_apply_in_one_request(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        app.dependency_overrides[get_analysis_artifact_service] = fail_if_artifact_service_is_used
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/resolve",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-06-01T10:15:00",
+                "applied_result": {
+                    "applied_value": "12300",
+                    "applied_unit": "kWh",
+                    "applied_policy": "ACCEPT_PROXY",
+                    "applied_by": "admin@local",
+                    "applied_at": "2026-06-01T10:16:00",
+                },
+            },
+        )
+
+        assert response.status_code == 201
+        resolved = response.json()
+        assert resolved["review_event"]["review_event_id"] == "REV-0001"
+        assert resolved["applied_result"]["applied_id"] == "APP-0001"
+        assert session.query(AnalysisReviewEvent).count() == 1
+        assert session.query(AnalysisAppliedResult).count() == 1
+
+        comparison_response = client.get("/api/analysis-runs/AR-0002/review-queue/RQ-0005/comparison")
+        comparison = comparison_response.json()
+        assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
+        assert comparison["final_value"] == "12300"
+        assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
 def test_review_event_routes_append_and_list_events():
