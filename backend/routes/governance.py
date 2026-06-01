@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
-from database.models import User
+from database.models import User, ValidationLog
 from routes.auth import TierChecker
+from services.analysis_db_service import AnalysisDbReadService
 from services.governance_service import GovernanceService
 from services.review_queue_service import ReviewQueueService
 
@@ -56,3 +57,38 @@ def get_review_queue(
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     return {"items": ReviewQueueService.list_review_items(db)}
+
+
+@router.get("/review-queue/{review_item_id}/comparison")
+def get_review_queue_comparison(
+    review_item_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    validation_log = db.query(ValidationLog).filter(ValidationLog.log_id == review_item_id).first()
+    if validation_log is None:
+        raise HTTPException(status_code=404, detail="Review item not found")
+    is_linked_to_analysis = (
+        validation_log.synthetic_bundle_id
+        and validation_log.analysis_run_id
+        and validation_log.queue_item_id
+    )
+    if not is_linked_to_analysis:
+        raise HTTPException(status_code=404, detail="Review item is not linked to analysis runtime")
+
+    try:
+        comparison = (
+            AnalysisDbReadService(db, bundle_id=validation_log.synthetic_bundle_id)
+            .get_review_queue_comparison(
+                validation_log.analysis_run_id,
+                validation_log.queue_item_id,
+            )
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {
+        "review_item_id": validation_log.log_id,
+        "sub_id": validation_log.sub_id,
+        **comparison,
+    }

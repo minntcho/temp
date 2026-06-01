@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -11,8 +13,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from database.connection import Base
-from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewEvent, Submission
+from database.connection import Base, get_db
+from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewEvent, Submission, ValidationLog
+from routes.auth import get_current_user
+from routes.governance import router
 from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
@@ -115,6 +119,35 @@ def test_reject_submission_records_rfi_review_events_for_linked_validation_logs(
     assert power_comparison["difference_type"] == "UNRESOLVED"
 
 
+def test_governance_review_queue_comparison_route_resolves_linked_validation_log():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0002").one()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get(f"/api/governance/review-queue/{validation_log.log_id}/comparison")
+
+    assert response.status_code == 200
+    comparison = response.json()
+    assert comparison["review_item_id"] == validation_log.log_id
+    assert comparison["sub_id"] == submission.sub_id
+    assert comparison["analysis_run_id"] == "AR-0001"
+    assert comparison["queue_item_id"] == "RQ-0002"
+    assert comparison["initial_value"] == "12000.0"
+    assert comparison["final_value"] == "12000.0"
+    assert comparison["applied_policy"] == "ACCEPT_INITIAL"
+    assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
 def create_pcf_runtime_submission(session):
     payload = {
         "reporting_month": "2026-06",
@@ -167,3 +200,14 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def fake_buyer_user():
+    class Company:
+        tier_level = 0
+
+    class User:
+        email = "buyer-admin@local"
+        company = Company()
+
+    return User()
