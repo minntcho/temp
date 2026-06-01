@@ -485,6 +485,39 @@ def test_analysis_run_db_resolve_route_records_review_and_apply_in_one_request(m
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
+def test_analysis_run_db_resolve_route_rejects_mismatched_action_transition(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        app.dependency_overrides[get_analysis_artifact_service] = fail_if_artifact_service_is_used
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/resolve",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "REQUEST_EVIDENCE",
+                "review_status": "NEEDS_EVIDENCE",
+                "resolution_status": "RESOLVED",
+                "review_reason": "supplier evidence required",
+                "comment": "need meter backup",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+
+        assert response.status_code == 409
+        assert "REQUEST_EVIDENCE requires NEEDS_EVIDENCE/RFI_PENDING" in response.json()["detail"]
+        assert session.query(AnalysisReviewEvent).count() == 0
+        assert session.query(AnalysisAppliedResult).count() == 0
+
+
 def test_review_event_routes_append_and_list_events():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_analysis_run(Path(tmpdir))

@@ -44,6 +44,15 @@ class ResolveReviewItemCommand(BaseModel):
     applied_result: AppliedResultCommand | None = None
 
 
+REVIEW_ACTION_TRANSITIONS: dict[str, tuple[str, str, bool]] = {
+    "ACCEPT_PROXY": ("ACCEPTED_EXCEPTION", "RESOLVED", True),
+    "APPROVE_SUBMISSION": ("HUMAN_CONFIRMED", "RESOLVED", True),
+    "CORRECT_VALUE": ("CORRECTED", "RESOLVED", True),
+    "REJECT_SUBMISSION": ("NEEDS_EVIDENCE", "RFI_PENDING", False),
+    "REQUEST_EVIDENCE": ("NEEDS_EVIDENCE", "RFI_PENDING", False),
+}
+
+
 class AnalysisReviewCommandService:
     def __init__(self, db: Session, *, bundle_id: str | None = None) -> None:
         self.db = db
@@ -116,6 +125,7 @@ class AnalysisReviewCommandService:
     ) -> dict[str, dict[str, str] | None]:
         try:
             queue_item = self._get_queue_item(analysis_run_id, queue_item_id)
+            self._validate_resolution_command(command)
             review_event = AnalysisReviewEvent(
                 synthetic_bundle_id=self._required_bundle_id(),
                 review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
@@ -198,6 +208,24 @@ class AnalysisReviewCommandService:
         if latest_event is not None:
             return latest_event.review_status, latest_event.resolution_status
         return queue_item.review_status, queue_item.resolution_status
+
+    def _validate_resolution_command(self, command: ResolveReviewItemCommand) -> None:
+        action = command.action.upper()
+        transition = REVIEW_ACTION_TRANSITIONS.get(action)
+        if transition is None:
+            return
+
+        expected_review_status, expected_resolution_status, allows_applied_result = transition
+        if (command.review_status, command.resolution_status) != (
+            expected_review_status,
+            expected_resolution_status,
+        ):
+            raise InvalidAnalysisReviewTransition(
+                f"{action} requires {expected_review_status}/{expected_resolution_status}; "
+                f"got {command.review_status}/{command.resolution_status}"
+            )
+        if command.applied_result is not None and not allows_applied_result:
+            raise InvalidAnalysisReviewTransition(f"{action} does not allow applied result")
 
     def _scoped(self, query: Query) -> Query:
         if self.bundle_id is None:
