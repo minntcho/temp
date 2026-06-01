@@ -181,7 +181,8 @@ ValidationLog.status must not override review state projected from runtime revie
 
 | Surface | Current role | Target direction | Near-term treatment |
 |---|---|---|---|
-| `backend/routes/pcf.py` | Intake, calculation, submission persistence, activity persistence, analysis runtime creation, validation bridge creation, X Resolution task creation | Thin intake orchestration | Do not add new review authority here. Extract behavior only after trace tests exist. |
+| `backend/routes/pcf.py` | HTTP intake and response wrapper for PCF submission commands | Thin intake orchestration | Do not add new review authority here. Keep write behavior behind the command service. |
+| `backend/services/pcf_submission_command_service.py` | PCF submission persistence, activity persistence, analysis runtime creation, validation bridge creation, and X Resolution task creation | PCF submission command boundary | Preserve current behavior while splitting later hardcoded input and bridge responsibilities into narrower services. |
 | `Submission` / `ActivityData` | Live supplier claim and submitted activity rows; currently also carry calculated totals and workflow status | Claim authority, not final emission authority | Do not add new final-emission semantics here. Keep legacy fields working until `AcceptedEmission` exists. |
 | `backend/services/analysis_runtime_service.py` | Creates DB-backed `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` for PCF submissions | Runtime analysis application boundary | Keep growing as runtime creation boundary, but address ID generation later. |
 | `backend/services/analysis_review_command_service.py` | Appends DB review events, applied results, and validates review transitions | Only live review command boundary | New live review decisions should route through this service. |

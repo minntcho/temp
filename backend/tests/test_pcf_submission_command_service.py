@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from database.connection import Base
+from database.models import ActivityData, AnalysisRun, Submission, ValidationLog, XResolutionTask
+from services.pcf_submission_command_service import PcfSubmissionCommandService
+
+
+def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_task():
+    session = make_session()
+
+    result = PcfSubmissionCommandService.submit(
+        session,
+        payload={
+            "reporting_month": "2026-06",
+            "rawInputMaterial": "mystery laminate",
+            "totalFactoryPower": 12000,
+            "totalFactoryOutput": 1000,
+            "targetLineOutput": 100,
+            "lineRetentionTime": 24,
+            "allocationMethod": "PHYSICAL_MASS",
+        },
+        current_user=fake_supplier_user(),
+    )
+
+    assert result["analysis_run_id"] == "AR-0001"
+    assert result["workflow_status"] == "RFI_REQUESTED"
+    assert result["validation_status"] == "FAIL"
+    assert session.query(Submission).count() == 1
+    assert session.query(ActivityData).count() == 1
+    assert session.query(AnalysisRun).count() == 1
+    assert session.query(ValidationLog).count() == 2
+    assert session.query(XResolutionTask).count() == 1
+
+
+def make_session():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    return Session()
+
+
+def fake_supplier_user():
+    class Company:
+        tier_level = 1
+
+    class User:
+        company_id = 101
+        company = Company()
+
+    return User()
