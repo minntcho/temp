@@ -24,13 +24,16 @@ def import_synthetic_seed_run(db: Session, run_dir: Path | str) -> SyntheticSeed
     resolved_run_dir = Path(run_dir)
     manifest = load_manifest(resolved_run_dir)
     run_id = str(manifest.get("run_id") or resolved_run_dir.name)
+    bundle_id = str(manifest.get("bundle_id") or run_id)
 
     record_counts: dict[str, int] = {}
     for spec in IMPORT_SPECS:
         rows = read_csv(resolved_run_dir / "db_seed" / spec.file_name)
         for row in rows:
             spec.validate(row)
-            db.merge(spec.build(row))
+            record = spec.build(row)
+            attach_synthetic_bundle_id(record=record, bundle_id=bundle_id)
+            db.merge(record)
         record_counts[spec.result_key] = len(rows)
 
     db.commit()
@@ -71,6 +74,11 @@ def float_or_none(value: str | None) -> float | None:
 def bool_from_seed(value: str | None) -> bool:
     normalized = (value or "").strip().lower()
     return normalized in {"1", "true", "y", "yes"}
+
+
+def attach_synthetic_bundle_id(*, record: Any, bundle_id: str) -> None:
+    if hasattr(record, "synthetic_bundle_id"):
+        record.synthetic_bundle_id = bundle_id
 
 
 def build_company(row: dict[str, str]) -> Company:

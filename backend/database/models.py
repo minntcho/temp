@@ -11,7 +11,8 @@ class Company(Base):
     company_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     company_name = Column(String(100), nullable=False)
     tier_level = Column(Integer, default=1) # 0: 원청사, 1: 1차, 2: 2차
-    
+    synthetic_bundle_id = Column(String(100), index=True, nullable=True)
+
     users = relationship("User", back_populates="company")
     submissions = relationship("Submission", back_populates="company")
     sites = relationship("Site", back_populates="company")  # [P6]
@@ -44,7 +45,8 @@ class Product(Base):
     product_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     product_name = Column(String(100), nullable=False)
     company_id = Column(Integer, ForeignKey("companies.company_id"))
-    
+    synthetic_bundle_id = Column(String(100), index=True, nullable=True)
+
     submissions = relationship("Submission", back_populates="product")
 
 # 5. BOM (Product Structure) 테이블 - 계층형 Roll-up용
@@ -87,7 +89,8 @@ class Submission(Base):
     deadline = Column(DateTime)
     is_proxy = Column(Boolean, default=False)
     factor_snapshot = Column(JSON, nullable=True) # WORM: 계산 시점 EF 박제
-    
+    synthetic_bundle_id = Column(String(100), index=True, nullable=True)
+
     company = relationship("Company", back_populates="submissions")
     product = relationship("Product", back_populates="submissions")
     campaign = relationship("Campaign", back_populates="submissions")
@@ -114,6 +117,7 @@ class ActivityData(Base):
     total_lng = Column(Float, nullable=True)     # LNG 사용량 (Nm3)
     allocated_ratio = Column(Float, nullable=True) # 도출된 할당률 (%)
     
+    synthetic_bundle_id = Column(String(100), index=True, nullable=True)
     submission = relationship("Submission", back_populates="activities")
     lines = relationship("ActivityLine", back_populates="activity")
 
@@ -172,6 +176,7 @@ class Site(Base):
     is_active = Column(Boolean, default=True)
     note = Column(String(255), nullable=True)
     
+    synthetic_bundle_id = Column(String(100), index=True, nullable=True)
     company = relationship("Company", back_populates="sites")
 
 # 12. EPD 인증서 테이블 (Epd Certificates) - [P4]
@@ -225,6 +230,7 @@ class ValidationLog(Base):
     status = Column(String(20))
     created_at = Column(DateTime, default=datetime.utcnow)
     
+    synthetic_bundle_id = Column(String(100), index=True, nullable=True)
     submission = relationship("Submission", back_populates="validation_logs")
 
 # 16. WORM 무결성 해시 로그 (Audit Logs)

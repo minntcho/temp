@@ -30,9 +30,13 @@ def test_import_synthetic_seed_run_loads_db_seed_contract():
         assert result.record_counts["submissions"] == 6
         assert result.record_counts["validation_logs"] == 6
 
-        assert session.query(Company).filter_by(company_id=9001).one().company_name == "LG Energy Solution Synthetic"
-        assert session.query(Site).filter_by(site_id=9002).one().site_name == "Gumi Module Plant 003"
-        assert session.query(Product).filter_by(product_id=9002).one().product_name == "Aluminum Panel Synthetic"
+        company = session.query(Company).filter_by(company_id=9001).one()
+        site = session.query(Site).filter_by(site_id=9002).one()
+        product = session.query(Product).filter_by(product_id=9002).one()
+        assert company.company_name == "LG Energy Solution Synthetic"
+        assert site.site_name == "Gumi Module Plant 003"
+        assert product.product_name == "Aluminum Panel Synthetic"
+        assert_bundle_lineage(company, site, product, expected_bundle_id="review_smoke_seed_1")
 
         submission = session.query(Submission).filter_by(sub_id=9003).one()
         assert submission.workflow_status == "SUBMITTED"
@@ -46,6 +50,7 @@ def test_import_synthetic_seed_run_loads_db_seed_contract():
         log = session.query(ValidationLog).filter_by(log_id=9003).one()
         assert log.raw_input == "高导热复合片"
         assert log.status == "OPEN"
+        assert_bundle_lineage(submission, activity, log, expected_bundle_id="review_smoke_seed_1")
         payload = json.loads(log.rfi_template_draft)
         assert payload["decision"] == "evidence_required"
 
@@ -92,6 +97,11 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_bundle_lineage(*records, expected_bundle_id: str) -> None:
+    for record in records:
+        assert getattr(record, "synthetic_bundle_id", None) == expected_bundle_id
 
 
 def generate_seed_run(tmpdir: Path) -> Path:
