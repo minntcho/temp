@@ -2,7 +2,7 @@ import json
 import hashlib
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
-from database.models import Submission, AuditLog
+from database.models import AnalysisReviewEvent, AuditLog, Submission, ValidationLog
 from datetime import datetime
 
 class GovernanceService:
@@ -14,7 +14,7 @@ class GovernanceService:
         return hashlib.sha256(json_str.encode('utf-8')).hexdigest()
 
     @staticmethod
-    def approve_submission(db: Session, submission_id: int):
+    def approve_submission(db: Session, submission_id: int, reviewer_id: str = "system"):
         """승인 처리: 스냅샷 생성 및 해시 저장 (WORM Compliance)"""
         submission = db.query(Submission).filter(Submission.sub_id == submission_id).first()
         if not submission:
@@ -44,13 +44,24 @@ class GovernanceService:
         else:
             new_log = AuditLog(sub_id=submission_id, snapshot_hash=snapshot_hash)
             db.add(new_log)
+
+        GovernanceService._record_analysis_review_events(
+            db,
+            submission_id=submission_id,
+            reviewer_id=reviewer_id,
+            action="APPROVE_SUBMISSION",
+            review_status="HUMAN_CONFIRMED",
+            resolution_status="RESOLVED",
+            review_reason="submission_approved",
+            comment="",
+        )
         
         db.commit()
         db.refresh(submission)
         return submission
 
     @staticmethod
-    def reject_submission(db: Session, submission_id: int, reason: str):
+    def reject_submission(db: Session, submission_id: int, reason: str, reviewer_id: str = "system"):
         submission = db.query(Submission).filter(Submission.sub_id == submission_id).first()
         if not submission:
             raise HTTPException(status_code=404, detail="Submission not found")
@@ -64,6 +75,16 @@ class GovernanceService:
 
         submission.workflow_status = "RFI_REQUESTED"
         submission.rfi_reason = clean_reason
+        GovernanceService._record_analysis_review_events(
+            db,
+            submission_id=submission_id,
+            reviewer_id=reviewer_id,
+            action="REJECT_SUBMISSION",
+            review_status="NEEDS_EVIDENCE",
+            resolution_status="RFI_PENDING",
+            review_reason=clean_reason,
+            comment=clean_reason,
+        )
 
         db.commit()
         db.refresh(submission)
@@ -94,3 +115,57 @@ class GovernanceService:
             "computed_hash": current_hash,
             "status": submission.workflow_status
         }
+
+    @staticmethod
+    def _record_analysis_review_events(
+        db: Session,
+        *,
+        submission_id: int,
+        reviewer_id: str,
+        action: str,
+        review_status: str,
+        resolution_status: str,
+        review_reason: str,
+        comment: str,
+    ) -> None:
+        logs = (
+            db.query(ValidationLog)
+            .filter(
+                ValidationLog.sub_id == submission_id,
+                ValidationLog.synthetic_bundle_id.isnot(None),
+                ValidationLog.analysis_run_id.isnot(None),
+                ValidationLog.queue_item_id.isnot(None),
+            )
+            .order_by(ValidationLog.log_id)
+            .all()
+        )
+        created_at = datetime.utcnow().replace(microsecond=0).isoformat()
+        for log in logs:
+            db.add(
+                AnalysisReviewEvent(
+                    synthetic_bundle_id=log.synthetic_bundle_id,
+                    review_event_id=GovernanceService._next_review_event_id(db, log.synthetic_bundle_id),
+                    analysis_run_id=log.analysis_run_id,
+                    queue_item_id=log.queue_item_id,
+                    reviewer_id=reviewer_id,
+                    action=action,
+                    review_status=review_status,
+                    resolution_status=resolution_status,
+                    review_reason=review_reason,
+                    comment=comment,
+                    created_at=created_at,
+                )
+            )
+            db.flush()
+
+    @staticmethod
+    def _next_review_event_id(db: Session, bundle_id: str) -> str:
+        max_sequence = 0
+        for row in db.query(AnalysisReviewEvent).filter(AnalysisReviewEvent.synthetic_bundle_id == bundle_id).all():
+            value = str(row.review_event_id)
+            if not value.startswith("REV-"):
+                continue
+            sequence_text = value.removeprefix("REV-")
+            if sequence_text.isdigit():
+                max_sequence = max(max_sequence, int(sequence_text))
+        return f"REV-{max_sequence + 1:04d}"

@@ -21,7 +21,7 @@ def approve_submission(
     db: Session = Depends(get_db),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
-    result = GovernanceService.approve_submission(db, submission_id)
+    result = GovernanceService.approve_submission(db, submission_id, reviewer_id=current_user.email)
     return {
         "status": "success",
         "sub_id": result.sub_id,
@@ -36,7 +36,7 @@ def reject_submission(
     db: Session = Depends(get_db),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
-    result = GovernanceService.reject_submission(db, submission_id, request.reason)
+    result = GovernanceService.reject_submission(db, submission_id, request.reason, reviewer_id=current_user.email)
     return {
         "status": "success",
         "sub_id": result.sub_id,
