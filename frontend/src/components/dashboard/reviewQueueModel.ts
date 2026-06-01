@@ -19,6 +19,9 @@ export interface ReviewQueueItem {
   source_analysis_run_id?: string;
   source_batch_id?: string;
   source_item_type?: string;
+  synthetic_bundle_id?: string;
+  analysis_run_id?: string;
+  queue_item_id?: string;
   sub_id?: number;
   field_path: string;
   field_label?: string;
@@ -33,6 +36,26 @@ export interface ReviewQueueItem {
   queue_status?: string;
   rfi_template_draft?: string | null;
   created_at?: string | null;
+}
+
+export interface XResolutionTask {
+  synthetic_bundle_id: string;
+  task_id: string;
+  x_type: string;
+  raw_value: string;
+  target_governance_id_type: string;
+  program_status: string;
+  failure_reason: string;
+  candidate_count: number;
+  ai_recommendation: string;
+  ai_request_status: string;
+  review_status: string;
+  apply_status: string;
+  impact_level: string;
+  analysis_run_id: string;
+  queue_item_id: string;
+  validation_log_id?: number | null;
+  created_at: string;
 }
 
 export interface AgentDraft {
@@ -295,6 +318,67 @@ export function getReviewItemKey(item: ReviewQueueItem) {
   }
 
   return `${item.sub_id ?? 'draft'}-${item.field_path}-${String(item.raw_value)}`;
+}
+
+export function getReviewItemRuntimeKey(item: ReviewQueueItem) {
+  const bundleId = item.synthetic_bundle_id || item.source_batch_id || '';
+  const analysisRunId = item.analysis_run_id || item.source_analysis_run_id;
+  const queueItemId = item.queue_item_id || item.source_queue_item_id;
+
+  if (!analysisRunId || !queueItemId) {
+    return undefined;
+  }
+
+  return `${bundleId}:${analysisRunId}:${queueItemId}`;
+}
+
+export function getXResolutionTaskRuntimeKey(task: XResolutionTask) {
+  return `${task.synthetic_bundle_id || ''}:${task.analysis_run_id}:${task.queue_item_id}`;
+}
+
+export function findXResolutionTaskForReviewItem(
+  item: ReviewQueueItem,
+  tasks: XResolutionTask[] = [],
+) {
+  const itemRuntimeKey = getReviewItemRuntimeKey(item);
+  if (!itemRuntimeKey) {
+    return undefined;
+  }
+
+  return tasks.find((task) => getXResolutionTaskRuntimeKey(task) === itemRuntimeKey);
+}
+
+export function getAiAssistButtonLabel(task?: XResolutionTask) {
+  if (!task) return 'AI Draft';
+
+  const labels: Record<string, string> = {
+    not_requested: 'AI Assist',
+    skipped_with_reason: 'AI Assist',
+    queued: 'AI Queued',
+    running: 'AI Running',
+    succeeded: 'AI Ready',
+    failed: 'Retry AI',
+    timeout: 'Retry AI',
+    stale: 'Refresh AI',
+  };
+
+  return labels[task.ai_request_status] || 'AI Assist';
+}
+
+export function isAiAssistRequestable(task?: XResolutionTask) {
+  if (!task) return false;
+  return ['not_requested', 'skipped_with_reason', 'failed', 'timeout', 'stale'].includes(task.ai_request_status);
+}
+
+export function getXResolutionAssistPurpose(task: XResolutionTask) {
+  const purposes: Record<string, string> = {
+    ambiguous_candidates: 'candidate_explanation',
+    evidence_required: 'evidence_summary',
+    new_governance_candidate: 'new_governance_candidate_packet',
+    no_candidate: 'new_governance_candidate_packet',
+  };
+
+  return purposes[task.failure_reason] || 'candidate_explanation';
 }
 
 export function formatConfidence(confidence?: number) {

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Bot,
@@ -27,11 +27,16 @@ import { useToast } from '@/hooks/use-toast';
 import {
   AgentDraft,
   ReviewQueueItem,
+  XResolutionTask,
   actionLabel,
   buildMockAgentDraft,
   candidateSummary,
+  findXResolutionTaskForReviewItem,
   formatConfidence,
+  getAiAssistButtonLabel,
   getReviewItemKey,
+  getXResolutionAssistPurpose,
+  isAiAssistRequestable,
   resolveReviewQueueItems,
 } from './reviewQueueModel';
 import type {
@@ -101,6 +106,7 @@ export default function ReviewQueuePanel({
   onOpenTransformation,
 }: ReviewQueuePanelProps) {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { data, isLoading, isError } = useQuery({
     queryKey: ['reviewQueue'],
     queryFn: async () => {
@@ -108,6 +114,40 @@ export default function ReviewQueuePanel({
       return response.data.items as ReviewQueueItem[];
     },
     retry: false,
+  });
+  const { data: xResolutionTasks = [] } = useQuery({
+    queryKey: ['xResolutionTasks'],
+    queryFn: async () => {
+      const response = await apiClient.get('/api/x-resolution/tasks', {
+        params: { review_status: 'pending' },
+      });
+      return response.data.items as XResolutionTask[];
+    },
+    retry: false,
+  });
+  const aiAssistRequest = useMutation({
+    mutationFn: async (task: XResolutionTask) => {
+      const response = await apiClient.post(
+        `/api/x-resolution/tasks/${task.task_id}/ai-assist-requests`,
+        { purpose: getXResolutionAssistPurpose(task) },
+        { params: { bundle_id: task.synthetic_bundle_id } },
+      );
+      return response.data;
+    },
+    onSuccess: (_result, task) => {
+      queryClient.invalidateQueries({ queryKey: ['xResolutionTasks'] });
+      toast({
+        title: 'AI assist requested',
+        description: `${task.task_id} was queued as an auditable AI assist request.`,
+      });
+    },
+    onError: () => {
+      toast({
+        title: 'AI assist request failed',
+        description: 'The request could not be queued. Please retry from the review queue.',
+        variant: 'destructive',
+      });
+    },
   });
 
   const { items, source } = resolveReviewQueueItems({
@@ -126,6 +166,10 @@ export default function ReviewQueuePanel({
       title: 'AI 검토 초안 생성됨',
       description: `${item.field_label || item.field_path} 항목의 raw 데이터와 변환 후보를 비교한 mock 초안을 만들었습니다.`,
     });
+  };
+
+  const requestAiAssist = (task: XResolutionTask) => {
+    aiAssistRequest.mutate(task);
   };
 
   const openManualReview = (item: ReviewQueueItem) => {
@@ -223,6 +267,8 @@ export default function ReviewQueuePanel({
                 const draft = agentDraftsByItemKey[itemKey];
                 const isFocused = focusItemKey === itemKey;
                 const reviewEvent = reviewEventsByItemKey[itemKey];
+                const xResolutionTask = findXResolutionTaskForReviewItem(item, xResolutionTasks);
+                const canRequestAiAssist = isAiAssistRequestable(xResolutionTask);
                 const meta = DECISION_META[item.decision] || {
                   label: item.decision,
                   icon: Search,
@@ -266,6 +312,11 @@ export default function ReviewQueuePanel({
                             {reviewEvent.review_status}
                           </Badge>
                         )}
+                        {xResolutionTask && (
+                          <Badge variant="outline" className="rounded-lg border-indigo-100 bg-indigo-50 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                            {xResolutionTask.task_id} / {xResolutionTask.ai_request_status}
+                          </Badge>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="max-w-[320px]">
@@ -287,10 +338,17 @@ export default function ReviewQueuePanel({
                           type="button"
                           variant="outline"
                           className="h-10 rounded-xl px-3 text-[11px] font-black uppercase tracking-widest"
-                          onClick={() => createAgentDraft(item)}
+                          disabled={!!xResolutionTask && (!canRequestAiAssist || aiAssistRequest.isPending)}
+                          onClick={() => {
+                            if (xResolutionTask) {
+                              requestAiAssist(xResolutionTask);
+                              return;
+                            }
+                            createAgentDraft(item);
+                          }}
                         >
                           <Bot className="h-3.5 w-3.5" />
-                          AI 초안
+                          {getAiAssistButtonLabel(xResolutionTask)}
                         </Button>
                         <Button
                           type="button"

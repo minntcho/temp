@@ -37,7 +37,11 @@ const {
   buildMockAgentDraft,
   buildReviewQueueSummary,
   buildTransformationRows,
+  findXResolutionTaskForReviewItem,
+  getAiAssistButtonLabel,
   getReviewItemKey,
+  getXResolutionAssistPurpose,
+  isAiAssistRequestable,
   resolveAnalysisComparisons,
   resolveReviewQueueItems,
 } = moduleRef.exports;
@@ -115,6 +119,51 @@ assert.equal(summary.evidenceRequired, 1);
 assert.equal(summary.numericOutliers, 1);
 assert.equal(summary.aiDrafted, 1);
 assert.equal(summary.aiPending, 2);
+
+const linkedReviewItem = {
+  ...apiOnlyItems[0],
+  synthetic_bundle_id: 'pcf_runtime',
+  analysis_run_id: 'AR-0001',
+  queue_item_id: 'RQ-0001',
+};
+const xResolutionTasks = [
+  {
+    synthetic_bundle_id: 'pcf_runtime',
+    task_id: 'XRT-0001',
+    x_type: 'material',
+    raw_value: 'synthetic-api-row',
+    target_governance_id_type: 'material_id',
+    program_status: 'failed',
+    failure_reason: 'evidence_required',
+    candidate_count: 0,
+    ai_recommendation: 'recommended',
+    ai_request_status: 'not_requested',
+    review_status: 'pending',
+    apply_status: 'not_applied',
+    impact_level: 'medium',
+    analysis_run_id: 'AR-0001',
+    queue_item_id: 'RQ-0001',
+    validation_log_id: 777,
+    created_at: '2026-06-01T10:00:00',
+  },
+];
+const matchedTask = findXResolutionTaskForReviewItem(linkedReviewItem, xResolutionTasks);
+assert.equal(matchedTask.task_id, 'XRT-0001');
+assert.equal(getAiAssistButtonLabel(matchedTask), 'AI Assist');
+assert.equal(getXResolutionAssistPurpose(matchedTask), 'evidence_summary');
+assert.equal(isAiAssistRequestable(matchedTask), true);
+assert.equal(
+  findXResolutionTaskForReviewItem({ ...linkedReviewItem, queue_item_id: 'RQ-4040' }, xResolutionTasks),
+  undefined,
+);
+
+const queuedTask = { ...matchedTask, ai_request_status: 'queued' };
+assert.equal(getAiAssistButtonLabel(queuedTask), 'AI Queued');
+assert.equal(isAiAssistRequestable(queuedTask), false);
+assert.equal(
+  getXResolutionAssistPurpose({ ...matchedTask, failure_reason: 'new_governance_candidate' }),
+  'new_governance_candidate_packet',
+);
 
 const comparisonRows = buildAnalysisComparisonRows(DEMO_ANALYSIS_COMPARISONS);
 assert.equal(comparisonRows.length, 3);
