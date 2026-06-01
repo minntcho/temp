@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -69,6 +70,26 @@ def test_pcf_submission_creates_analysis_runtime_rows():
     assert {row.item_type for row in queue_items} == {"MATERIAL_REVIEW", "ANOMALY_REVIEW"}
     assert {row.review_status for row in queue_items} == {"UNREVIEWED"}
     assert {row.resolution_status for row in queue_items} == {"OPEN"}
+
+    initial_results_by_id = {row.initial_result_id: row for row in initial_results}
+    queue_items_by_metric = {
+        initial_results_by_id[row.initial_result_id].metric: row for row in queue_items
+    }
+    validation_logs = session.query(ValidationLog).order_by(ValidationLog.log_id).all()
+    validation_logs_by_field = {
+        json.loads(row.rfi_template_draft)["field_path"]: row for row in validation_logs
+    }
+
+    assert {row.synthetic_bundle_id for row in validation_logs} == {"pcf_runtime"}
+    assert {row.analysis_run_id for row in validation_logs} == {"AR-0001"}
+    assert (
+        validation_logs_by_field["activity_data.raw_input"].queue_item_id
+        == queue_items_by_metric["activity_data.raw_input"].queue_item_id
+    )
+    assert (
+        validation_logs_by_field["activity_data.total_power"].queue_item_id
+        == queue_items_by_metric["activity_data.total_power"].queue_item_id
+    )
 
 
 def make_session():

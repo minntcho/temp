@@ -86,9 +86,15 @@ class ReviewQueueService:
         cls,
         db: Session,
         sub_id: int,
-        payload: dict[str, Any],
+        payload: dict[str, Any] | None = None,
+        review_items: list[dict[str, Any]] | None = None,
     ) -> list[ValidationLog]:
-        logs = [cls.to_validation_log(sub_id, item) for item in cls.build_mock_review_items(payload)]
+        if review_items is None:
+            if payload is None:
+                raise ValueError("payload is required when review_items are not provided")
+            review_items = cls.build_mock_review_items(payload)
+
+        logs = [cls.to_validation_log(sub_id, item) for item in review_items]
         for log in logs:
             db.add(log)
         return logs

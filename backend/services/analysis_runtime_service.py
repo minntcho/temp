@@ -24,9 +24,11 @@ class AnalysisRuntimeService:
         activity: Any,
         payload: dict[str, Any],
         bundle_id: str | None = None,
+        review_items: list[dict[str, Any]] | None = None,
     ) -> AnalysisRun:
         resolved_bundle_id = bundle_id or cls.bundle_id_from_environment()
-        review_items = ReviewQueueService.build_mock_review_items(payload)
+        if review_items is None:
+            review_items = ReviewQueueService.build_mock_review_items(payload)
         created_at = utc_timestamp()
 
         analysis_run_id = f"AR-{next_scoped_sequence(db, resolved_bundle_id, AnalysisRun, 'analysis_run_id', 'AR'):04d}"
@@ -65,6 +67,10 @@ class AnalysisRuntimeService:
 
             target_id = target_id_for(activity.act_id, review_item)
             auto_status = auto_status_for(review_item)
+            review_item["synthetic_bundle_id"] = resolved_bundle_id
+            review_item["analysis_run_id"] = analysis_run_id
+            review_item["initial_result_id"] = initial_result_id
+            review_item["queue_item_id"] = queue_item_id
             db.add(
                 InitialAnalysisResult(
                     synthetic_bundle_id=resolved_bundle_id,

@@ -77,12 +77,18 @@ def calculate_pcf(
     )
     db.add(new_activity)
     db.flush()
-    ReviewQueueService.create_review_logs(db, new_submission.sub_id, request)
+    review_items = ReviewQueueService.build_mock_review_items(request)
     analysis_run = AnalysisRuntimeService.create_for_pcf_submission(
         db,
         submission=new_submission,
         activity=new_activity,
         payload=request,
+        review_items=review_items,
+    )
+    ReviewQueueService.create_review_logs(
+        db,
+        new_submission.sub_id,
+        review_items=review_items,
     )
     db.commit()
     
