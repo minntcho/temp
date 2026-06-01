@@ -33,6 +33,7 @@ class SyntheticArtifactImportResult:
     imported_at: datetime
     record_counts: dict[str, int]
     validated_artifact_count: int
+    error_summary: str | None = None
 
     @property
     def audit_record(self) -> dict[str, Any]:
@@ -43,31 +44,38 @@ class SyntheticArtifactImportResult:
             "import_status": self.import_status,
             "imported_at": self.imported_at.isoformat(),
             "row_counts": self.record_counts,
-            "error_summary": None,
+            "error_summary": self.error_summary,
         }
 
 
 def import_synthetic_artifact_bundle(db: Session, run_dir: Path | str) -> SyntheticArtifactImportResult:
     resolved_run_dir = Path(run_dir)
-    validation = validate_manifest_bundle(resolved_run_dir)
-    manifest = load_manifest(resolved_run_dir)
-    require_db_seed_artifacts(manifest)
+    try:
+        validation = validate_manifest_bundle(resolved_run_dir)
+        manifest = load_manifest(resolved_run_dir)
+        require_db_seed_artifacts(manifest)
 
-    seed_result = import_synthetic_seed_run(db, resolved_run_dir)
-    imported_at = datetime.utcnow()
-    result = SyntheticArtifactImportResult(
-        bundle_id=validation.bundle_id,
-        run_dir=resolved_run_dir,
-        manifest_hash=sha256_file(resolved_run_dir / "manifest.json"),
-        import_policy=str(manifest["import_policy"]),
-        import_status="IMPORTED",
-        imported_at=imported_at,
-        record_counts=seed_result.record_counts,
-        validated_artifact_count=validation.artifact_count,
-    )
-    upsert_import_audit(db=db, result=result)
-    db.commit()
-    return result
+        seed_result = import_synthetic_seed_run(db, resolved_run_dir)
+        imported_at = datetime.utcnow()
+        result = SyntheticArtifactImportResult(
+            bundle_id=validation.bundle_id,
+            run_dir=resolved_run_dir,
+            manifest_hash=sha256_file(resolved_run_dir / "manifest.json"),
+            import_policy=str(manifest["import_policy"]),
+            import_status="IMPORTED",
+            imported_at=imported_at,
+            record_counts=seed_result.record_counts,
+            validated_artifact_count=validation.artifact_count,
+        )
+        upsert_import_audit(db=db, result=result)
+        db.commit()
+        return result
+    except Exception as exc:
+        try:
+            record_import_failure(db=db, run_dir=resolved_run_dir, error=exc)
+        except Exception:
+            db.rollback()
+        raise
 
 
 def load_manifest(run_dir: Path) -> dict[str, Any]:
@@ -94,5 +102,23 @@ def upsert_import_audit(*, db: Session, result: SyntheticArtifactImportResult) -
     audit.import_status = result.import_status
     audit.imported_at = result.imported_at
     audit.row_counts = result.record_counts
-    audit.error_summary = None
+    audit.error_summary = result.error_summary
     db.merge(audit)
+
+
+def record_import_failure(*, db: Session, run_dir: Path, error: Exception) -> None:
+    manifest = load_manifest(run_dir)
+    failure = SyntheticArtifactImportResult(
+        bundle_id=str(manifest["bundle_id"]),
+        run_dir=run_dir,
+        manifest_hash=sha256_file(run_dir / "manifest.json"),
+        import_policy=str(manifest.get("import_policy") or "unknown"),
+        import_status="FAILED",
+        imported_at=datetime.utcnow(),
+        record_counts={},
+        validated_artifact_count=0,
+        error_summary=str(error),
+    )
+    db.rollback()
+    upsert_import_audit(db=db, result=failure)
+    db.commit()

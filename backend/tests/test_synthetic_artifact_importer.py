@@ -31,7 +31,11 @@ def test_import_synthetic_artifact_bundle_validates_manifest_before_seed_import(
         assert session.query(Submission).count() == 0
         assert session.query(ActivityData).count() == 0
         assert session.query(ValidationLog).count() == 0
-        assert session.query(SyntheticImportBatch).count() == 0
+        audit = session.query(SyntheticImportBatch).filter_by(bundle_id="review_smoke_seed_1").one()
+        assert audit.import_status == "FAILED"
+        assert audit.import_policy == "replace_bundle"
+        assert audit.row_counts == {}
+        assert "sha256 mismatch" in audit.error_summary
 
 
 def test_import_synthetic_artifact_bundle_imports_db_seed_and_returns_audit_context():
@@ -98,6 +102,10 @@ def test_import_synthetic_artifact_bundle_rejects_missing_required_db_seed_artif
             import_synthetic_artifact_bundle(session, run_dir)
 
         assert session.query(Submission).count() == 0
+        audit = session.query(SyntheticImportBatch).filter_by(bundle_id="review_smoke_seed_1").one()
+        assert audit.import_status == "FAILED"
+        assert audit.row_counts == {}
+        assert "missing required db_seed artifacts: submissions" in audit.error_summary
 
 
 def make_session():
