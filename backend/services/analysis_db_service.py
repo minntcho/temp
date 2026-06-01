@@ -91,7 +91,7 @@ class AnalysisDbReadService:
         self.get_review_queue_item(analysis_run_id, queue_item_id)
         review_event = AnalysisReviewEvent(
             synthetic_bundle_id=self._required_bundle_id(),
-            review_event_id=f"REV-{self._next_scoped_count(AnalysisReviewEvent) + 1:04d}",
+            review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
             reviewer_id=event["reviewer_id"],
@@ -116,7 +116,7 @@ class AnalysisDbReadService:
         queue_item = self.get_review_queue_item(analysis_run_id, queue_item_id)
         applied_result = AnalysisAppliedResult(
             synthetic_bundle_id=self._required_bundle_id(),
-            applied_id=f"APP-{self._next_scoped_count(AnalysisAppliedResult) + 1:04d}",
+            applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
             initial_result_id=queue_item["initial_result_id"],
@@ -178,8 +178,17 @@ class AnalysisDbReadService:
             raise ValueError("bundle_id is required for DB-backed analysis writes")
         return self.bundle_id
 
-    def _next_scoped_count(self, entity: type) -> int:
-        return self._scoped(self.db.query(entity)).count()
+    def _next_scoped_sequence(self, entity: type, id_attribute: str, prefix: str) -> int:
+        max_sequence = 0
+        id_prefix = f"{prefix}-"
+        for row in self._scoped(self.db.query(entity)).all():
+            value = str(getattr(row, id_attribute))
+            if not value.startswith(id_prefix):
+                continue
+            sequence_text = value.removeprefix(id_prefix)
+            if sequence_text.isdigit():
+                max_sequence = max(max_sequence, int(sequence_text))
+        return max_sequence + 1
 
     def _latest_review_events_by_queue_item(self, analysis_run_id: str) -> dict[str, dict[str, str]]:
         latest_events: dict[str, dict[str, str]] = {}
@@ -304,7 +313,7 @@ def review_event_to_dict(row: AnalysisReviewEvent) -> dict[str, str]:
         "action": row.action,
         "review_status": row.review_status,
         "resolution_status": row.resolution_status,
-        "review_reason": row.review_reason,
+        "review_reason": string_or_blank(row.review_reason),
         "comment": string_or_blank(row.comment),
         "created_at": row.created_at,
     }
@@ -316,8 +325,8 @@ def applied_result_to_dict(row: AnalysisAppliedResult) -> dict[str, str]:
         "analysis_run_id": row.analysis_run_id,
         "queue_item_id": row.queue_item_id,
         "initial_result_id": row.initial_result_id,
-        "applied_value": row.applied_value,
-        "applied_unit": row.applied_unit,
+        "applied_value": string_or_blank(row.applied_value),
+        "applied_unit": string_or_blank(row.applied_unit),
         "applied_policy": row.applied_policy,
         "applied_by": row.applied_by,
         "applied_at": row.applied_at,

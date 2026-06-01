@@ -13,6 +13,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
+from database.models import AnalysisAppliedResult, AnalysisReviewEvent
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_db_service import AnalysisDbReadService
 from tools.synthetic_data.schema import ANALYSIS_HEADERS
@@ -166,6 +167,70 @@ def test_analysis_db_service_appends_applied_result_and_builds_comparison():
         assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
         assert comparison["resolution_status"] == "RESOLVED"
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+def test_analysis_db_service_continues_ids_after_existing_runtime_records():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        session.add(
+            AnalysisReviewEvent(
+                synthetic_bundle_id="anomaly_mvp_v1_seed_1",
+                review_event_id="REV-0003",
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                reviewer_id="admin@local",
+                action="REQUEST_EVIDENCE",
+                review_status="NEEDS_EVIDENCE",
+                resolution_status="RFI_PENDING",
+                review_reason="unit_conflict",
+                comment="existing imported event",
+                created_at="2026-06-01T10:10:00",
+            )
+        )
+        session.add(
+            AnalysisAppliedResult(
+                synthetic_bundle_id="anomaly_mvp_v1_seed_1",
+                applied_id="APP-0003",
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                initial_result_id="IAR-0006",
+                applied_value="12200",
+                applied_unit="kWh",
+                applied_policy="CORRECT_VALUE",
+                applied_by="admin@local",
+                applied_at="2026-06-01T10:11:00",
+            )
+        )
+        session.commit()
+        service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        event = service.append_review_event(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+        applied = service.append_applied_result(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            result={
+                "applied_value": "12300",
+                "applied_unit": "kWh",
+                "applied_policy": "ACCEPT_PROXY",
+                "applied_by": "admin@local",
+                "applied_at": "2026-06-01T10:16:00",
+            },
+        )
+
+        assert event["review_event_id"] == "REV-0004"
+        assert applied["applied_id"] == "APP-0004"
 
 
 def make_session():
