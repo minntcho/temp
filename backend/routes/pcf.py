@@ -10,6 +10,7 @@ from services.ai_service import AIService
 from services.ruledb_service import RuleDBService
 from services.rollup_service import RollupService
 from services.review_queue_service import ReviewQueueService
+from services.analysis_runtime_service import AnalysisRuntimeService
 from routes.auth import get_current_user, TierChecker
 
 router = APIRouter(prefix="/api/pcf", tags=["PCF Calculation"])
@@ -75,13 +76,21 @@ def calculate_pcf(
         total_power=request.get('totalFactoryPower')
     )
     db.add(new_activity)
+    db.flush()
     ReviewQueueService.create_review_logs(db, new_submission.sub_id, request)
+    analysis_run = AnalysisRuntimeService.create_for_pcf_submission(
+        db,
+        submission=new_submission,
+        activity=new_activity,
+        payload=request,
+    )
     db.commit()
     
     return {
         "status": "success", 
         "data": {
             "sub_id": new_submission.sub_id,
+            "analysis_run_id": analysis_run.analysis_run_id,
             "workflow_status": new_submission.workflow_status,
             "total_tco2eq": tco2_result,
             "validation_status": "SUCCESS" if normalized_name else "FAIL",
