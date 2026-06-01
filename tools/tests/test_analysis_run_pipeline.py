@@ -11,6 +11,7 @@ from tools.synthetic_data.hash_utils import sha256_file
 from tools.synthetic_data.injection_analysis import analyze_injection_batch
 from tools.synthetic_data.injection_batches import generate_injection_batch
 from tools.synthetic_data.jsonl_io import read_jsonl
+from tools.synthetic_data.manifest_validator import validate_manifest_bundle
 from tools.synthetic_data.schema import ANALYSIS_FILES
 
 
@@ -199,6 +200,81 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(artifacts_by_id["analysis_runs"]["sha256"], sha256_file(analysis_runs_jsonl_path))
             self.assertEqual(artifacts_by_id["initial_analysis_results"]["row_count"], 8)
             self.assertEqual(artifacts_by_id["review_queue_items"]["row_count"], 7)
+
+    def test_generates_optional_review_outcome_artifacts_from_rule_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_profile_path = Path("tools/synthetic_data/profiles/anomaly_mvp_v1.json")
+            profile = json.loads(base_profile_path.read_text(encoding="utf-8"))
+            profile["profile_name"] = "review_outcomes_profile"
+            profile["analysis"]["review_outcomes"] = [
+                {
+                    "reason_code": "missing_amount",
+                    "action": "ACCEPT_PROXY",
+                    "review_reason": "proxy_reasonable",
+                    "comment": "accepted baseline proxy",
+                    "applied_unit": "kWh",
+                },
+                {
+                    "reason_code": "unit_error",
+                    "action": "REQUEST_EVIDENCE",
+                    "review_reason": "supplier evidence required",
+                    "comment": "need meter backup",
+                },
+            ]
+            profile_path = Path(tmpdir) / "review_outcomes_profile.json"
+            profile_path.write_text(json.dumps(profile), encoding="utf-8")
+            out_dir = Path(tmpdir) / "review_outcomes_seed_1"
+
+            result = generate_db_seed_run(
+                out_dir=out_dir,
+                seed=1,
+                profile_name="review_outcomes_profile",
+                profile_path=profile_path,
+            )
+
+            validation = validate_manifest_bundle(out_dir)
+            manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+            artifacts_by_id = {artifact["artifact_id"]: artifact for artifact in manifest["artifacts"]}
+            self.assertIn("review_events", artifacts_by_id)
+            self.assertIn("applied_results", artifacts_by_id)
+            self.assertEqual(artifacts_by_id["review_events"]["path"], "artifacts/analysis/review_events.jsonl")
+            self.assertEqual(artifacts_by_id["review_events"]["import_target"], "analysis_review_events")
+            self.assertEqual(
+                artifacts_by_id["review_events"]["depends_on"],
+                ["analysis_runs", "review_queue_items"],
+            )
+            self.assertEqual(
+                artifacts_by_id["applied_results"]["depends_on"],
+                ["analysis_runs", "review_queue_items", "initial_analysis_results"],
+            )
+            self.assertEqual(manifest["analysis_files"], list(ANALYSIS_FILES))
+            self.assertEqual(validation.artifact_count, len(manifest["artifacts"]))
+
+            review_events = read_jsonl(out_dir / "artifacts" / "analysis" / "review_events.jsonl")
+            applied_results = read_jsonl(out_dir / "artifacts" / "analysis" / "applied_results.jsonl")
+            initial_results = read_jsonl(out_dir / "artifacts" / "analysis" / "initial_analysis_results.jsonl")
+            queue_items = read_jsonl(out_dir / "artifacts" / "analysis" / "review_queue_items.jsonl")
+            initial_by_reason = {row["reason_code"]: row for row in initial_results}
+            queue_by_initial = {row["initial_result_id"]: row for row in queue_items}
+
+            self.assertEqual(result.record_counts["artifacts/analysis/review_events.jsonl"], 2)
+            self.assertEqual(result.record_counts["artifacts/analysis/applied_results.jsonl"], 1)
+            self.assertEqual([row["review_event_id"] for row in review_events], ["REV-0001", "REV-0002"])
+
+            proxy_initial = initial_by_reason["missing_amount"]
+            proxy_event = next(row for row in review_events if row["action"] == "ACCEPT_PROXY")
+            self.assertEqual(proxy_event["review_status"], "ACCEPTED_EXCEPTION")
+            self.assertEqual(proxy_event["resolution_status"], "RESOLVED")
+            self.assertEqual(proxy_event["queue_item_id"], queue_by_initial[proxy_initial["initial_result_id"]]["queue_item_id"])
+
+            self.assertEqual(len(applied_results), 1)
+            self.assertEqual(applied_results[0]["initial_result_id"], proxy_initial["initial_result_id"])
+            self.assertEqual(applied_results[0]["applied_value"], proxy_initial["normalized_value"])
+            self.assertEqual(applied_results[0]["applied_policy"], "ACCEPT_PROXY")
+
+            unit_error_event = next(row for row in review_events if row["action"] == "REQUEST_EVIDENCE")
+            self.assertEqual(unit_error_event["review_status"], "NEEDS_EVIDENCE")
+            self.assertEqual(unit_error_event["resolution_status"], "RFI_PENDING")
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:

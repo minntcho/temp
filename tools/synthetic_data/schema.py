@@ -213,6 +213,32 @@ ANALYSIS_HEADERS: dict[str, list[str]] = {
 
 ANALYSIS_FILES = tuple(ANALYSIS_HEADERS.keys())
 
+ANALYSIS_OPTIONAL_HEADERS: dict[str, list[str]] = {
+    "review_events.jsonl": [
+        "review_event_id",
+        "analysis_run_id",
+        "queue_item_id",
+        "reviewer_id",
+        "action",
+        "review_status",
+        "resolution_status",
+        "review_reason",
+        "comment",
+        "created_at",
+    ],
+    "applied_results.jsonl": [
+        "applied_id",
+        "analysis_run_id",
+        "queue_item_id",
+        "initial_result_id",
+        "applied_value",
+        "applied_unit",
+        "applied_policy",
+        "applied_by",
+        "applied_at",
+    ],
+}
+
 INJECTION_HEADERS: dict[str, list[str]] = {
     "submitted_rows.csv": [
         "batch_id",

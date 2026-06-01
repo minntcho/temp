@@ -11,7 +11,14 @@ from typing import Any, Iterable
 from .anomaly_candidates import build_anomaly_candidate_rows
 from .artifact_manifest import ArtifactEntry
 from .jsonl_io import write_jsonl
-from .schema import ANALYSIS_HEADERS, DB_SEED_HEADERS, EVALUATION_HEADERS, SOURCE_TRACE_HEADERS
+from .review_transition_rules import load_review_transition_rules
+from .schema import (
+    ANALYSIS_HEADERS,
+    ANALYSIS_OPTIONAL_HEADERS,
+    DB_SEED_HEADERS,
+    EVALUATION_HEADERS,
+    SOURCE_TRACE_HEADERS,
+)
 
 GENERATOR_NAME = "rkbuhtig_synthetic_db_seed"
 GENERATOR_VERSION = "0.1.0"
@@ -109,6 +116,18 @@ def generate_db_seed_run(
                     record_counts=record_counts,
                 )
             )
+        optional_analysis_rows = build_analysis_review_outcome_rows(profile=profile, analysis_rows=analysis_rows)
+        for file_name, optional_rows in optional_analysis_rows.items():
+            artifact_entries.append(
+                write_artifact_jsonl(
+                    out_dir=out_dir,
+                    role="analysis",
+                    file_name=file_name,
+                    headers=ANALYSIS_OPTIONAL_HEADERS[file_name],
+                    rows=optional_rows,
+                    record_counts=record_counts,
+                )
+            )
 
     manifest = {
         "manifest_version": "1.0",
@@ -189,9 +208,14 @@ def canonical_jsonl_value(value: Any) -> Any:
 
 
 def import_target_for(artifact_id: str, role: str) -> str | None:
-    if role != "db_seed":
-        return None
-    return artifact_id
+    if role == "db_seed":
+        return artifact_id
+    if role == "analysis":
+        return {
+            "review_events": "analysis_review_events",
+            "applied_results": "analysis_applied_results",
+        }.get(artifact_id)
+    return None
 
 
 def dependencies_for(artifact_id: str) -> list[str]:
@@ -201,6 +225,8 @@ def dependencies_for(artifact_id: str) -> list[str]:
         "submissions": ["companies", "sites", "products"],
         "activity_data": ["submissions"],
         "validation_logs": ["submissions"],
+        "review_events": ["analysis_runs", "review_queue_items"],
+        "applied_results": ["analysis_runs", "review_queue_items", "initial_analysis_results"],
     }
     return dependencies.get(artifact_id, [])
 
@@ -550,6 +576,92 @@ def build_analysis_rows(
         "initial_analysis_results.csv": initial_results,
         "review_queue_items.csv": queue_items,
     }
+
+
+def build_analysis_review_outcome_rows(
+    *,
+    profile: dict[str, Any],
+    analysis_rows: dict[str, list[dict[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    outcomes = list(profile.get("analysis", {}).get("review_outcomes", []))
+    if not outcomes:
+        return {}
+
+    rules = load_review_transition_rules()
+    initial_results = analysis_rows["initial_analysis_results.csv"]
+    queue_items = analysis_rows["review_queue_items.csv"]
+    initial_by_reason: dict[str, dict[str, Any]] = {}
+    for initial_result in initial_results:
+        initial_by_reason.setdefault(str(initial_result["reason_code"]), initial_result)
+    queue_by_initial = {str(item["initial_result_id"]): item for item in queue_items}
+
+    review_events: list[dict[str, Any]] = []
+    applied_results: list[dict[str, Any]] = []
+    for index, outcome in enumerate(outcomes, start=1):
+        reason_code = str(outcome["reason_code"])
+        initial_result = initial_by_reason.get(reason_code)
+        if initial_result is None:
+            raise ValueError(f"review outcome references unknown reason_code: {reason_code}")
+
+        initial_result_id = str(initial_result["initial_result_id"])
+        queue_item = queue_by_initial.get(initial_result_id)
+        if queue_item is None:
+            raise ValueError(f"review outcome references initial result without queue item: {initial_result_id}")
+
+        action = str(outcome["action"]).upper()
+        transition = rules.get(action)
+        if transition is None:
+            raise ValueError(f"review outcome references unknown review action: {action}")
+
+        reviewer_id = str(outcome.get("reviewer_id", "synthetic-generator@local"))
+        created_at = str(outcome.get("created_at", "2026-05-29T10:00:05"))
+        queue_item_id = str(queue_item["queue_item_id"])
+        analysis_run_id = str(initial_result["analysis_run_id"])
+        review_events.append(
+            {
+                "review_event_id": f"REV-{index:04d}",
+                "analysis_run_id": analysis_run_id,
+                "queue_item_id": queue_item_id,
+                "reviewer_id": reviewer_id,
+                "action": transition.action,
+                "review_status": transition.review_status,
+                "resolution_status": transition.resolution_status,
+                "review_reason": outcome.get("review_reason", f"{action.lower()}_generated"),
+                "comment": outcome.get("comment", "generated review outcome"),
+                "created_at": created_at,
+            }
+        )
+
+        if transition.allows_applied_result:
+            applied_unit = outcome.get("applied_unit")
+            if not applied_unit:
+                raise ValueError(f"review outcome for {reason_code}/{action} requires applied_unit")
+            applied_results.append(
+                {
+                    "applied_id": f"APP-{len(applied_results) + 1:04d}",
+                    "analysis_run_id": analysis_run_id,
+                    "queue_item_id": queue_item_id,
+                    "initial_result_id": initial_result_id,
+                    "applied_value": outcome.get("applied_value", final_review_value(initial_result)),
+                    "applied_unit": applied_unit,
+                    "applied_policy": transition.action,
+                    "applied_by": outcome.get("applied_by", reviewer_id),
+                    "applied_at": outcome.get("applied_at", created_at),
+                }
+            )
+
+    rows = {"review_events.jsonl": review_events}
+    if applied_results:
+        rows["applied_results.jsonl"] = applied_results
+    return rows
+
+
+def final_review_value(initial_result: dict[str, Any]) -> Any:
+    for field in ("proxy_value", "normalized_value", "raw_value"):
+        value = initial_result.get(field, "")
+        if value != "":
+            return value
+    return ""
 
 
 def observation_id_for_candidate(
