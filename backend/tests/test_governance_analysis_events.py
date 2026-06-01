@@ -18,6 +18,7 @@ from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewE
 from routes.auth import get_current_user
 from routes.governance import router
 from services.analysis_db_service import AnalysisDbReadService
+from services.analysis_review_command_service import AnalysisReviewCommandService
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
 from services.review_queue_service import ReviewQueueService
@@ -146,6 +147,74 @@ def test_governance_review_queue_comparison_route_resolves_linked_validation_log
     assert comparison["final_value"] == "12000.0"
     assert comparison["applied_policy"] == "ACCEPT_INITIAL"
     assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+def test_approve_submission_uses_analysis_resolution_command_for_linked_logs(monkeypatch):
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    calls = []
+
+    def fake_resolve(self, analysis_run_id, queue_item_id, command):
+        calls.append(
+            {
+                "bundle_id": self.bundle_id,
+                "analysis_run_id": analysis_run_id,
+                "queue_item_id": queue_item_id,
+                "command": command.model_dump(),
+            }
+        )
+        return {"review_event": {}, "applied_result": {}}
+
+    monkeypatch.setattr(AnalysisReviewCommandService, "resolve_review_item", fake_resolve)
+
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+
+    assert [call["queue_item_id"] for call in calls] == ["RQ-0001", "RQ-0002"]
+    assert {call["bundle_id"] for call in calls} == {"pcf_runtime"}
+    assert {call["analysis_run_id"] for call in calls} == {"AR-0001"}
+    assert {call["command"]["action"] for call in calls} == {"APPROVE_SUBMISSION"}
+    assert {call["command"]["review_status"] for call in calls} == {"HUMAN_CONFIRMED"}
+    assert {call["command"]["resolution_status"] for call in calls} == {"RESOLVED"}
+    assert {call["command"]["applied_result"]["applied_policy"] for call in calls} == {"ACCEPT_INITIAL"}
+    assert {call["command"]["applied_result"]["applied_by"] for call in calls} == {"buyer-admin@local"}
+
+
+def test_reject_submission_uses_analysis_resolution_command_without_applied_result(monkeypatch):
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    calls = []
+
+    def fake_resolve(self, analysis_run_id, queue_item_id, command):
+        calls.append(
+            {
+                "bundle_id": self.bundle_id,
+                "analysis_run_id": analysis_run_id,
+                "queue_item_id": queue_item_id,
+                "command": command.model_dump(),
+            }
+        )
+        return {"review_event": {}, "applied_result": None}
+
+    monkeypatch.setattr(AnalysisReviewCommandService, "resolve_review_item", fake_resolve)
+
+    GovernanceService.reject_submission(
+        session,
+        submission.sub_id,
+        "Need supplier evidence",
+        reviewer_id="buyer-admin@local",
+    )
+
+    assert [call["queue_item_id"] for call in calls] == ["RQ-0001", "RQ-0002"]
+    assert {call["bundle_id"] for call in calls} == {"pcf_runtime"}
+    assert {call["command"]["action"] for call in calls} == {"REJECT_SUBMISSION"}
+    assert {call["command"]["review_status"] for call in calls} == {"NEEDS_EVIDENCE"}
+    assert {call["command"]["resolution_status"] for call in calls} == {"RFI_PENDING"}
+    assert {call["command"]["review_reason"] for call in calls} == {"Need supplier evidence"}
+    assert {call["command"]["applied_result"] for call in calls} == {None}
 
 
 def create_pcf_runtime_submission(session):

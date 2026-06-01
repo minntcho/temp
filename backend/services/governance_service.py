@@ -3,8 +3,6 @@ import hashlib
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from database.models import (
-    AnalysisAppliedResult,
-    AnalysisReviewEvent,
     AnalysisReviewQueueItem,
     AuditLog,
     InitialAnalysisResult,
@@ -12,6 +10,11 @@ from database.models import (
     ValidationLog,
 )
 from datetime import datetime
+from services.analysis_review_command_service import (
+    AnalysisReviewCommandService,
+    AppliedResultCommand,
+    ResolveReviewItemCommand,
+)
 
 class GovernanceService:
     @staticmethod
@@ -53,7 +56,7 @@ class GovernanceService:
             new_log = AuditLog(sub_id=submission_id, snapshot_hash=snapshot_hash)
             db.add(new_log)
 
-        GovernanceService._record_analysis_review_events(
+        GovernanceService._resolve_analysis_review_items(
             db,
             submission_id=submission_id,
             reviewer_id=reviewer_id,
@@ -62,10 +65,6 @@ class GovernanceService:
             resolution_status="RESOLVED",
             review_reason="submission_approved",
             comment="",
-        )
-        GovernanceService._record_analysis_applied_results(
-            db,
-            submission_id=submission_id,
             applied_by=reviewer_id,
             applied_policy="ACCEPT_INITIAL",
         )
@@ -89,7 +88,7 @@ class GovernanceService:
 
         submission.workflow_status = "RFI_REQUESTED"
         submission.rfi_reason = clean_reason
-        GovernanceService._record_analysis_review_events(
+        GovernanceService._resolve_analysis_review_items(
             db,
             submission_id=submission_id,
             reviewer_id=reviewer_id,
@@ -98,6 +97,8 @@ class GovernanceService:
             resolution_status="RFI_PENDING",
             review_reason=clean_reason,
             comment=clean_reason,
+            applied_by=None,
+            applied_policy=None,
         )
 
         db.commit()
@@ -131,7 +132,7 @@ class GovernanceService:
         }
 
     @staticmethod
-    def _record_analysis_review_events(
+    def _resolve_analysis_review_items(
         db: Session,
         *,
         submission_id: int,
@@ -141,26 +142,31 @@ class GovernanceService:
         resolution_status: str,
         review_reason: str,
         comment: str,
+        applied_by: str | None,
+        applied_policy: str | None,
     ) -> None:
-        logs = (
-            db.query(ValidationLog)
-            .filter(
-                ValidationLog.sub_id == submission_id,
-                ValidationLog.synthetic_bundle_id.isnot(None),
-                ValidationLog.analysis_run_id.isnot(None),
-                ValidationLog.queue_item_id.isnot(None),
-            )
-            .order_by(ValidationLog.log_id)
-            .all()
-        )
         created_at = datetime.utcnow().replace(microsecond=0).isoformat()
-        for log in logs:
-            db.add(
-                AnalysisReviewEvent(
-                    synthetic_bundle_id=log.synthetic_bundle_id,
-                    review_event_id=GovernanceService._next_review_event_id(db, log.synthetic_bundle_id),
-                    analysis_run_id=log.analysis_run_id,
-                    queue_item_id=log.queue_item_id,
+        for log in GovernanceService._linked_validation_logs(db, submission_id):
+            queue_item = GovernanceService._get_analysis_queue_item(db, log)
+            if queue_item is None:
+                continue
+
+            applied_result = None
+            if applied_by is not None and applied_policy is not None:
+                initial_result = GovernanceService._get_initial_analysis_result(db, log.synthetic_bundle_id, queue_item)
+                if initial_result is not None:
+                    applied_result = AppliedResultCommand(
+                        applied_value=GovernanceService._applied_value(initial_result),
+                        applied_unit=GovernanceService._applied_unit(initial_result.metric),
+                        applied_policy=applied_policy,
+                        applied_by=applied_by,
+                        applied_at=created_at,
+                    )
+
+            AnalysisReviewCommandService(db, bundle_id=log.synthetic_bundle_id).resolve_review_item(
+                log.analysis_run_id,
+                log.queue_item_id,
+                ResolveReviewItemCommand(
                     reviewer_id=reviewer_id,
                     action=action,
                     review_status=review_status,
@@ -168,19 +174,13 @@ class GovernanceService:
                     review_reason=review_reason,
                     comment=comment,
                     created_at=created_at,
+                    applied_result=applied_result,
                 )
             )
-            db.flush()
 
     @staticmethod
-    def _record_analysis_applied_results(
-        db: Session,
-        *,
-        submission_id: int,
-        applied_by: str,
-        applied_policy: str,
-    ) -> None:
-        logs = (
+    def _linked_validation_logs(db: Session, submission_id: int) -> list[ValidationLog]:
+        return (
             db.query(ValidationLog)
             .filter(
                 ValidationLog.sub_id == submission_id,
@@ -191,30 +191,6 @@ class GovernanceService:
             .order_by(ValidationLog.log_id)
             .all()
         )
-        applied_at = datetime.utcnow().replace(microsecond=0).isoformat()
-        for log in logs:
-            queue_item = GovernanceService._get_analysis_queue_item(db, log)
-            if queue_item is None:
-                continue
-            initial_result = GovernanceService._get_initial_analysis_result(db, log.synthetic_bundle_id, queue_item)
-            if initial_result is None:
-                continue
-
-            db.add(
-                AnalysisAppliedResult(
-                    synthetic_bundle_id=log.synthetic_bundle_id,
-                    applied_id=GovernanceService._next_applied_result_id(db, log.synthetic_bundle_id),
-                    analysis_run_id=log.analysis_run_id,
-                    queue_item_id=log.queue_item_id,
-                    initial_result_id=queue_item.initial_result_id,
-                    applied_value=GovernanceService._applied_value(initial_result),
-                    applied_unit=GovernanceService._applied_unit(initial_result.metric),
-                    applied_policy=applied_policy,
-                    applied_by=applied_by,
-                    applied_at=applied_at,
-                )
-            )
-            db.flush()
 
     @staticmethod
     def _get_analysis_queue_item(db: Session, log: ValidationLog) -> AnalysisReviewQueueItem | None:
@@ -259,27 +235,3 @@ class GovernanceService:
             "activity_data.raw_input": "",
         }
         return units_by_metric.get(metric, "")
-
-    @staticmethod
-    def _next_review_event_id(db: Session, bundle_id: str) -> str:
-        max_sequence = 0
-        for row in db.query(AnalysisReviewEvent).filter(AnalysisReviewEvent.synthetic_bundle_id == bundle_id).all():
-            value = str(row.review_event_id)
-            if not value.startswith("REV-"):
-                continue
-            sequence_text = value.removeprefix("REV-")
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return f"REV-{max_sequence + 1:04d}"
-
-    @staticmethod
-    def _next_applied_result_id(db: Session, bundle_id: str) -> str:
-        max_sequence = 0
-        for row in db.query(AnalysisAppliedResult).filter(AnalysisAppliedResult.synthetic_bundle_id == bundle_id).all():
-            value = str(row.applied_id)
-            if not value.startswith("APP-"):
-                continue
-            sequence_text = value.removeprefix("APP-")
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return f"APP-{max_sequence + 1:04d}"
