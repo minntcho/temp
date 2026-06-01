@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from database.models import (
     AiAssistRequest,
+    AiAssistResult,
     AnalysisReviewQueueItem,
     AnalysisRun,
     InitialAnalysisResult,
@@ -67,6 +68,45 @@ class XResolutionService:
         return ai_assist_request_to_dict(request)
 
     @classmethod
+    def create_ai_assist_result(
+        cls,
+        db: Session,
+        *,
+        request_id: str,
+        bundle_id: str | None,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        recommended_action = str(result["recommended_action"]).strip()
+        if not recommended_action:
+            raise ValueError("AI assist recommended_action is required")
+
+        request = cls._get_ai_assist_request(db, request_id=request_id, bundle_id=bundle_id)
+        task = cls._get_task(db, task_id=request.task_id, bundle_id=request.synthetic_bundle_id)
+        assist_result = AiAssistResult(
+            synthetic_bundle_id=request.synthetic_bundle_id,
+            result_id=cls._next_ai_assist_result_id(db, request.synthetic_bundle_id),
+            request_id=request.request_id,
+            task_id=request.task_id,
+            completed_at=datetime.utcnow().replace(microsecond=0).isoformat(),
+            recommended_action=recommended_action,
+            candidate_ranking=result["candidate_ranking"],
+            evidence_backed_findings=result["evidence_backed_findings"],
+            inferences=result["inferences"],
+            missing_information=result["missing_information"],
+            rfi_draft=result.get("rfi_draft"),
+            warnings=result["warnings"],
+        )
+        request.status = "succeeded"
+        request.stale_reason = None
+        task.ai_request_status = "succeeded"
+        db.add(assist_result)
+        db.commit()
+        db.refresh(assist_result)
+        db.refresh(request)
+        db.refresh(task)
+        return ai_assist_result_to_dict(assist_result)
+
+    @classmethod
     def list_tasks(
         cls,
         db: Session,
@@ -123,6 +163,10 @@ class XResolutionService:
             "ai_assist_requests": [
                 ai_assist_request_to_dict(row)
                 for row in cls._list_ai_assist_requests(db, task)
+            ],
+            "ai_assist_results": [
+                ai_assist_result_to_dict(row)
+                for row in cls._list_ai_assist_results(db, task)
             ],
         }
         return {"packet_hash": packet_hash(packet_input_snapshot(packet)), **packet}
@@ -301,6 +345,33 @@ class XResolutionService:
         )
 
     @staticmethod
+    def _list_ai_assist_results(db: Session, task: XResolutionTask) -> list[AiAssistResult]:
+        return (
+            db.query(AiAssistResult)
+            .filter(
+                AiAssistResult.synthetic_bundle_id == task.synthetic_bundle_id,
+                AiAssistResult.task_id == task.task_id,
+            )
+            .order_by(AiAssistResult.result_id)
+            .all()
+        )
+
+    @staticmethod
+    def _get_ai_assist_request(
+        db: Session,
+        *,
+        request_id: str,
+        bundle_id: str | None,
+    ) -> AiAssistRequest:
+        query = db.query(AiAssistRequest).filter(AiAssistRequest.request_id == request_id)
+        if bundle_id:
+            query = query.filter(AiAssistRequest.synthetic_bundle_id == bundle_id)
+        request = query.order_by(AiAssistRequest.synthetic_bundle_id).first()
+        if request is None:
+            raise KeyError(f"ai assist request not found: {request_id}")
+        return request
+
+    @staticmethod
     def _next_task_sequence(db: Session, bundle_id: str) -> int:
         max_sequence = 0
         for row in db.query(XResolutionTask).filter(XResolutionTask.synthetic_bundle_id == bundle_id).all():
@@ -323,6 +394,18 @@ class XResolutionService:
             if sequence_text.isdigit():
                 max_sequence = max(max_sequence, int(sequence_text))
         return f"AIR-{max_sequence + 1:04d}"
+
+    @staticmethod
+    def _next_ai_assist_result_id(db: Session, bundle_id: str) -> str:
+        max_sequence = 0
+        for row in db.query(AiAssistResult).filter(AiAssistResult.synthetic_bundle_id == bundle_id).all():
+            value = str(row.result_id)
+            if not value.startswith("AIRR-"):
+                continue
+            sequence_text = value.removeprefix("AIRR-")
+            if sequence_text.isdigit():
+                max_sequence = max(max_sequence, int(sequence_text))
+        return f"AIRR-{max_sequence + 1:04d}"
 
 
 def timestamp_from_log(log: ValidationLog) -> str:
@@ -418,6 +501,23 @@ def ai_assist_request_to_dict(row: AiAssistRequest) -> dict[str, Any]:
         "model_version": row.model_version,
         "prompt_version": row.prompt_version,
         "stale_reason": row.stale_reason,
+    }
+
+
+def ai_assist_result_to_dict(row: AiAssistResult) -> dict[str, Any]:
+    return {
+        "synthetic_bundle_id": row.synthetic_bundle_id,
+        "result_id": row.result_id,
+        "request_id": row.request_id,
+        "task_id": row.task_id,
+        "completed_at": row.completed_at,
+        "recommended_action": row.recommended_action,
+        "candidate_ranking": row.candidate_ranking,
+        "evidence_backed_findings": row.evidence_backed_findings,
+        "inferences": row.inferences,
+        "missing_information": row.missing_information,
+        "rfi_draft": string_or_blank(row.rfi_draft),
+        "warnings": row.warnings,
     }
 
 

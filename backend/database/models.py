@@ -378,3 +378,20 @@ class AiAssistRequest(Base):
     model_version = Column(String(80), nullable=False)
     prompt_version = Column(String(80), nullable=False)
     stale_reason = Column(String(120), nullable=True)
+
+
+class AiAssistResult(Base):
+    __tablename__ = "ai_assist_results"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    result_id = Column(String(32), primary_key=True, index=True)
+    request_id = Column(String(32), index=True, nullable=False)
+    task_id = Column(String(32), index=True, nullable=False)
+    completed_at = Column(String(32), nullable=False)
+    recommended_action = Column(String(80), nullable=False)
+    candidate_ranking = Column(JSON, nullable=False)
+    evidence_backed_findings = Column(JSON, nullable=False)
+    inferences = Column(JSON, nullable=False)
+    missing_information = Column(JSON, nullable=False)
+    rfi_draft = Column(Text, nullable=True)
+    warnings = Column(JSON, nullable=False)

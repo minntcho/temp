@@ -138,6 +138,65 @@ def test_ai_assist_request_route_records_requester_and_marks_task_queued():
     assert packet["ai_assist_requests"] == [payload]
 
 
+def test_ai_assist_result_route_records_result_without_deciding_task():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+    result_payload = {
+        "recommended_action": "recommend_request_evidence",
+        "candidate_ranking": [],
+        "evidence_backed_findings": [
+            {
+                "finding": "Supplier evidence describes a thermal conductive composite sheet.",
+                "evidence_id": "DOC-991",
+            }
+        ],
+        "inferences": ["It may require a new material governance candidate."],
+        "missing_information": ["MSDS", "Supplier material code"],
+        "rfi_draft": "Please provide the MSDS, TDS, and supplier material code.",
+        "warnings": ["AI output is assistive and does not finalize material_id."],
+    }
+
+    try:
+        request_response = client.post(
+            "/api/x-resolution/tasks/XRT-0001/ai-assist-requests?bundle_id=pcf_runtime",
+            json={"purpose": "new_governance_candidate_packet"},
+        )
+        result_response = client.post(
+            "/api/x-resolution/ai-assist-requests/AIR-0001/result?bundle_id=pcf_runtime",
+            json=result_payload,
+        )
+        tasks_response = client.get("/api/x-resolution/tasks?bundle_id=pcf_runtime")
+        packet_response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert request_response.status_code == 201
+    assert result_response.status_code == 201
+    result = result_response.json()
+    assert result["result_id"] == "AIRR-0001"
+    assert result["request_id"] == "AIR-0001"
+    assert result["task_id"] == "XRT-0001"
+    assert result["recommended_action"] == "recommend_request_evidence"
+    assert result["candidate_ranking"] == []
+    assert result["evidence_backed_findings"] == result_payload["evidence_backed_findings"]
+    assert result["inferences"] == result_payload["inferences"]
+    assert result["missing_information"] == result_payload["missing_information"]
+    assert result["rfi_draft"] == result_payload["rfi_draft"]
+    assert result["warnings"] == result_payload["warnings"]
+
+    task = tasks_response.json()["items"][0]
+    assert task["ai_request_status"] == "succeeded"
+    assert task["review_status"] == "pending"
+    assert task["apply_status"] == "not_applied"
+
+    packet = packet_response.json()
+    assert packet["ai_assist_requests"][0]["status"] == "succeeded"
+    assert packet["ai_assist_results"] == [result]
+
+
 def seed_material_x_resolution_task(session):
     payload = {
         "reporting_month": "2026-06",
