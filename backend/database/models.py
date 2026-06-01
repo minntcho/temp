@@ -306,3 +306,34 @@ class AnalysisReviewQueueItem(Base):
     resolution_status = Column(String(32), nullable=False)
     assigned_to = Column(String(100), nullable=True)
     created_at = Column(String(32), nullable=False)
+
+
+class AnalysisReviewEvent(Base):
+    __tablename__ = "analysis_review_events"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    review_event_id = Column(String(32), primary_key=True, index=True)
+    analysis_run_id = Column(String(32), index=True, nullable=False)
+    queue_item_id = Column(String(32), index=True, nullable=False)
+    reviewer_id = Column(String(100), nullable=False)
+    action = Column(String(60), nullable=False)
+    review_status = Column(String(40), nullable=False)
+    resolution_status = Column(String(40), nullable=False)
+    review_reason = Column(String(120), nullable=True)
+    comment = Column(Text, nullable=True)
+    created_at = Column(String(32), nullable=False)
+
+
+class AnalysisAppliedResult(Base):
+    __tablename__ = "analysis_applied_results"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    applied_id = Column(String(32), primary_key=True, index=True)
+    analysis_run_id = Column(String(32), index=True, nullable=False)
+    queue_item_id = Column(String(32), index=True, nullable=False)
+    initial_result_id = Column(String(32), index=True, nullable=False)
+    applied_value = Column(String(100), nullable=True)
+    applied_unit = Column(String(40), nullable=True)
+    applied_policy = Column(String(80), nullable=False)
+    applied_by = Column(String(100), nullable=False)
+    applied_at = Column(String(32), nullable=False)
