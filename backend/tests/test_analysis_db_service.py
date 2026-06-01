@@ -73,6 +73,101 @@ def test_analysis_db_read_service_scopes_duplicate_run_ids_by_bundle():
         assert {row["artifact_run_id"] for row in second_bundle.list_runs()} == {"bundle_b"}
 
 
+def test_analysis_db_service_appends_review_events_and_projects_queue_status():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        assert service.list_review_events("AR-0002", "RQ-0005") == []
+
+        event = service.append_review_event(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+
+        assert event == {
+            "review_event_id": "REV-0001",
+            "analysis_run_id": "AR-0002",
+            "queue_item_id": "RQ-0005",
+            "reviewer_id": "admin@local",
+            "action": "ACCEPT_PROXY",
+            "review_status": "ACCEPTED_EXCEPTION",
+            "resolution_status": "RESOLVED",
+            "review_reason": "proxy_reasonable",
+            "comment": "",
+            "created_at": "2026-06-01T10:15:00",
+        }
+        assert service.list_review_events("AR-0002", "RQ-0005") == [event]
+
+        queue_item = service.get_review_queue_item("AR-0002", "RQ-0005")
+        assert queue_item["review_status"] == "ACCEPTED_EXCEPTION"
+        assert queue_item["resolution_status"] == "RESOLVED"
+
+
+def test_analysis_db_service_appends_applied_result_and_builds_comparison():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        service.append_review_event(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            event={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+
+        applied = service.append_applied_result(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            result={
+                "applied_value": "12300",
+                "applied_unit": "kWh",
+                "applied_policy": "ACCEPT_PROXY",
+                "applied_by": "admin@local",
+                "applied_at": "2026-06-01T10:16:00",
+            },
+        )
+
+        assert applied == {
+            "applied_id": "APP-0001",
+            "analysis_run_id": "AR-0002",
+            "queue_item_id": "RQ-0005",
+            "initial_result_id": "IAR-0006",
+            "applied_value": "12300",
+            "applied_unit": "kWh",
+            "applied_policy": "ACCEPT_PROXY",
+            "applied_by": "admin@local",
+            "applied_at": "2026-06-01T10:16:00",
+        }
+
+        comparison = service.get_review_queue_comparison("AR-0002", "RQ-0005")
+        assert comparison["raw_value"] == ""
+        assert comparison["initial_value"] == "12300"
+        assert comparison["initial_policy"] == "PROXY_USED"
+        assert comparison["final_value"] == "12300"
+        assert comparison["applied_policy"] == "ACCEPT_PROXY"
+        assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
+        assert comparison["resolution_status"] == "RESOLVED"
+        assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
 def make_session():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(bind=engine)
