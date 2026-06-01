@@ -56,7 +56,7 @@ Runtime database state is authoritative only after an explicit importer has acce
 
 ## Artifact Contract Follow-Up
 
-The next artifact contract document should lock down these decisions before runtime behavior moves:
+`generator-artifact-contract.md` locks down these decisions before runtime behavior moves:
 
 - `schema_version` should exist at both the bundle manifest level and the individual artifact level.
 - JSONL encoding should be canonical: UTF-8, deterministic key order, compact separators, one object per line, no blank lines, and a final newline.
@@ -113,16 +113,16 @@ The next artifact contract document should lock down these decisions before runt
 - Runtime APIs should ultimately read database authority, not generator files, after an artifact bundle has been imported.
 - Code constants should be boring and structural. If a domain expert would change it, it probably does not belong as a code constant.
 
-## Next PR Boundary
+## Implementation Boundary After The Contract
 
-The next cleanup PR should be docs-first:
+The next implementation PR should be code-first but still avoid runtime behavior changes:
 
 1. Keep this inventory as the source checklist.
-2. Add a generator artifact contract for `manifest.json`, JSONL artifact entries, hash rules, CSV export rules, and importer responsibilities.
+2. Add JSON manifest and JSONL IO helpers under `tools/synthetic_data`.
 3. Add target JSON contracts for `catalogs/material_aliases.json`, `catalogs/emission_factors.json`, `catalogs/unit_registry.json`, and `rules/allocation_rules.json`.
 4. Do not move runtime behavior yet.
 
-The next implementation PR can then add JSON manifest and JSONL IO helpers before extracting material aliases. That keeps the generator contract stable before shared catalog data starts depending on it.
+After those IO helpers exist, material alias extraction should be the first catalog implementation. That keeps the generator contract stable before shared catalog data starts depending on it.
 
 ## Relation To X Resolution
 
