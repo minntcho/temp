@@ -1,16 +1,89 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from database.models import ValidationLog, XResolutionTask
+from database.models import (
+    AnalysisReviewQueueItem,
+    AnalysisRun,
+    InitialAnalysisResult,
+    ValidationLog,
+    XResolutionTask,
+)
 from services.review_queue_service import ReviewQueueService
 
 
 class XResolutionService:
     MATERIAL_FIELD_PATH = "activity_data.raw_input"
+    MATERIAL_ALLOWED_ACTIONS = [
+        "match_existing_governance_id",
+        "register_alias",
+        "create_new_governance_candidate",
+        "request_evidence",
+        "reject",
+        "keep_proxy",
+    ]
+
+    @classmethod
+    def list_tasks(
+        cls,
+        db: Session,
+        *,
+        x_type: str | None = None,
+        review_status: str | None = None,
+        bundle_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        query = db.query(XResolutionTask)
+        if bundle_id:
+            query = query.filter(XResolutionTask.synthetic_bundle_id == bundle_id)
+        if x_type:
+            query = query.filter(XResolutionTask.x_type == x_type)
+        if review_status:
+            query = query.filter(XResolutionTask.review_status == review_status)
+        return [
+            task_to_dict(row)
+            for row in query.order_by(XResolutionTask.synthetic_bundle_id, XResolutionTask.task_id).all()
+        ]
+
+    @classmethod
+    def get_task_packet(
+        cls,
+        db: Session,
+        *,
+        task_id: str,
+        bundle_id: str | None = None,
+    ) -> dict[str, Any]:
+        task = cls._get_task(db, task_id=task_id, bundle_id=bundle_id)
+        validation_log = cls._get_validation_log(db, task)
+        review_item = ReviewQueueService.from_validation_log(validation_log) if validation_log else {}
+        queue_item = cls._get_queue_item(db, task)
+        initial_result = cls._get_initial_result(db, task, queue_item)
+        analysis_run = cls._get_analysis_run(db, task)
+
+        packet = {
+            "task": task_to_dict(task),
+            "raw_input": {
+                "raw_value": string_or_blank(task.raw_value),
+                "source_column": string_or_blank(review_item.get("field_path")),
+                "source_system": analysis_run.input_source if analysis_run else "",
+            },
+            "program_resolver": {
+                "program_status": task.program_status,
+                "failure_reason": task.failure_reason,
+                "candidate_count": task.candidate_count,
+                "ai_recommendation": task.ai_recommendation,
+            },
+            "review_item": review_item,
+            "analysis_queue_item": queue_item_to_dict(queue_item) if queue_item else {},
+            "initial_result": initial_result_to_dict(initial_result) if initial_result else {},
+            "candidates": review_item.get("candidate_json") or [],
+            "allowed_actions": cls.MATERIAL_ALLOWED_ACTIONS if task.x_type == "material" else [],
+        }
+        return {"packet_hash": packet_hash(packet), **packet}
 
     @classmethod
     def create_material_tasks_for_validation_logs(
@@ -117,6 +190,63 @@ class XResolutionService:
         )
 
     @staticmethod
+    def _get_task(db: Session, *, task_id: str, bundle_id: str | None) -> XResolutionTask:
+        query = db.query(XResolutionTask).filter(XResolutionTask.task_id == task_id)
+        if bundle_id:
+            query = query.filter(XResolutionTask.synthetic_bundle_id == bundle_id)
+        task = query.order_by(XResolutionTask.synthetic_bundle_id).first()
+        if task is None:
+            raise KeyError(f"x resolution task not found: {task_id}")
+        return task
+
+    @staticmethod
+    def _get_validation_log(db: Session, task: XResolutionTask) -> ValidationLog | None:
+        if task.validation_log_id is None:
+            return None
+        return db.query(ValidationLog).filter(ValidationLog.log_id == task.validation_log_id).first()
+
+    @staticmethod
+    def _get_analysis_run(db: Session, task: XResolutionTask) -> AnalysisRun | None:
+        return (
+            db.query(AnalysisRun)
+            .filter(
+                AnalysisRun.synthetic_bundle_id == task.synthetic_bundle_id,
+                AnalysisRun.analysis_run_id == task.analysis_run_id,
+            )
+            .first()
+        )
+
+    @staticmethod
+    def _get_queue_item(db: Session, task: XResolutionTask) -> AnalysisReviewQueueItem | None:
+        return (
+            db.query(AnalysisReviewQueueItem)
+            .filter(
+                AnalysisReviewQueueItem.synthetic_bundle_id == task.synthetic_bundle_id,
+                AnalysisReviewQueueItem.analysis_run_id == task.analysis_run_id,
+                AnalysisReviewQueueItem.queue_item_id == task.queue_item_id,
+            )
+            .first()
+        )
+
+    @staticmethod
+    def _get_initial_result(
+        db: Session,
+        task: XResolutionTask,
+        queue_item: AnalysisReviewQueueItem | None,
+    ) -> InitialAnalysisResult | None:
+        if queue_item is None:
+            return None
+        return (
+            db.query(InitialAnalysisResult)
+            .filter(
+                InitialAnalysisResult.synthetic_bundle_id == task.synthetic_bundle_id,
+                InitialAnalysisResult.analysis_run_id == task.analysis_run_id,
+                InitialAnalysisResult.initial_result_id == queue_item.initial_result_id,
+            )
+            .first()
+        )
+
+    @staticmethod
     def _next_task_sequence(db: Session, bundle_id: str) -> int:
         max_sequence = 0
         for row in db.query(XResolutionTask).filter(XResolutionTask.synthetic_bundle_id == bundle_id).all():
@@ -140,3 +270,74 @@ def string_or_none(value: Any) -> str | None:
         return None
     text = str(value)
     return text if text else None
+
+
+def string_or_blank(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value)
+
+
+def task_to_dict(row: XResolutionTask) -> dict[str, Any]:
+    return {
+        "synthetic_bundle_id": row.synthetic_bundle_id,
+        "task_id": row.task_id,
+        "x_type": row.x_type,
+        "raw_value": string_or_blank(row.raw_value),
+        "target_governance_id_type": row.target_governance_id_type,
+        "program_status": row.program_status,
+        "failure_reason": row.failure_reason,
+        "candidate_count": row.candidate_count,
+        "ai_recommendation": row.ai_recommendation,
+        "ai_request_status": row.ai_request_status,
+        "review_status": row.review_status,
+        "apply_status": row.apply_status,
+        "impact_level": row.impact_level,
+        "analysis_run_id": row.analysis_run_id,
+        "queue_item_id": row.queue_item_id,
+        "validation_log_id": row.validation_log_id,
+        "created_at": row.created_at,
+    }
+
+
+def queue_item_to_dict(row: AnalysisReviewQueueItem) -> dict[str, Any]:
+    return {
+        "synthetic_bundle_id": row.synthetic_bundle_id,
+        "queue_item_id": row.queue_item_id,
+        "analysis_run_id": row.analysis_run_id,
+        "initial_result_id": row.initial_result_id,
+        "target_type": row.target_type,
+        "target_id": row.target_id,
+        "item_type": row.item_type,
+        "auto_status": row.auto_status,
+        "review_status": row.review_status,
+        "resolution_status": row.resolution_status,
+        "assigned_to": string_or_blank(row.assigned_to),
+        "created_at": row.created_at,
+    }
+
+
+def initial_result_to_dict(row: InitialAnalysisResult) -> dict[str, Any]:
+    return {
+        "synthetic_bundle_id": row.synthetic_bundle_id,
+        "initial_result_id": row.initial_result_id,
+        "analysis_run_id": row.analysis_run_id,
+        "target_type": row.target_type,
+        "target_id": row.target_id,
+        "raw_value": string_or_blank(row.raw_value),
+        "normalized_value": string_or_blank(row.normalized_value),
+        "metric": row.metric,
+        "auto_status": row.auto_status,
+        "score": row.score,
+        "severity": row.severity,
+        "reason_code": row.reason_code,
+        "proxy_used": row.proxy_used,
+        "proxy_value": string_or_blank(row.proxy_value),
+        "proxy_reason": string_or_blank(row.proxy_reason),
+        "created_at": row.created_at,
+    }
+
+
+def packet_hash(packet: dict[str, Any]) -> str:
+    encoded = json.dumps(packet, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()

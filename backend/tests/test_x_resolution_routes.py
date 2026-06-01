@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from database.connection import Base, get_db
+from database.models import ActivityData, Submission
+from main import app
+from routes.auth import get_current_user
+from services.analysis_runtime_service import AnalysisRuntimeService
+from services.review_queue_service import ReviewQueueService
+from services.x_resolution_service import XResolutionService
+
+
+def test_x_resolution_tasks_route_lists_pending_material_tasks():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get("/api/x-resolution/tasks")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "synthetic_bundle_id": "pcf_runtime",
+                "task_id": "XRT-0001",
+                "x_type": "material",
+                "raw_value": "mystery laminate",
+                "target_governance_id_type": "material_id",
+                "program_status": "failed",
+                "failure_reason": "evidence_required",
+                "candidate_count": 0,
+                "ai_recommendation": "recommended",
+                "ai_request_status": "not_requested",
+                "review_status": "pending",
+                "apply_status": "not_applied",
+                "impact_level": "medium",
+                "analysis_run_id": "AR-0001",
+                "queue_item_id": "RQ-0001",
+                "validation_log_id": 1,
+                "created_at": "2026-06-01T10:00:00",
+            }
+        ]
+    }
+
+
+def test_x_resolution_packet_route_builds_material_decision_packet():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    packet = response.json()
+    assert len(packet["packet_hash"]) == 64
+    assert packet["task"]["task_id"] == "XRT-0001"
+    assert packet["task"]["x_type"] == "material"
+    assert packet["raw_input"] == {
+        "raw_value": "mystery laminate",
+        "source_column": "activity_data.raw_input",
+        "source_system": "pcf_calculate",
+    }
+    assert packet["program_resolver"] == {
+        "program_status": "failed",
+        "failure_reason": "evidence_required",
+        "candidate_count": 0,
+        "ai_recommendation": "recommended",
+    }
+    assert packet["analysis_queue_item"]["queue_item_id"] == "RQ-0001"
+    assert packet["analysis_queue_item"]["review_status"] == "UNREVIEWED"
+    assert packet["initial_result"]["initial_result_id"] == "IAR-0001"
+    assert packet["initial_result"]["raw_value"] == "mystery laminate"
+    assert packet["review_item"]["field_path"] == "activity_data.raw_input"
+    assert packet["review_item"]["admin_action"] == "request_evidence"
+    assert packet["candidates"] == []
+    assert packet["allowed_actions"] == [
+        "match_existing_governance_id",
+        "register_alias",
+        "create_new_governance_candidate",
+        "request_evidence",
+        "reject",
+        "keep_proxy",
+    ]
+
+
+def seed_material_x_resolution_task(session):
+    payload = {
+        "reporting_month": "2026-06",
+        "rawInputMaterial": "mystery laminate",
+        "totalFactoryPower": 12000,
+    }
+    submission = Submission(
+        company_id=101,
+        reporting_month="2026-06",
+        workflow_status="SUBMITTED",
+        total_tco2eq=42.0,
+    )
+    session.add(submission)
+    session.flush()
+
+    activity = ActivityData(
+        sub_id=submission.sub_id,
+        raw_input=payload["rawInputMaterial"],
+        normalized_material="UNKNOWN",
+        raw_input_data=100.0,
+        total_power=payload["totalFactoryPower"],
+    )
+    session.add(activity)
+    session.flush()
+
+    review_items = ReviewQueueService.build_mock_review_items(payload)
+    AnalysisRuntimeService.create_for_pcf_submission(
+        session,
+        submission=submission,
+        activity=activity,
+        payload=payload,
+        review_items=review_items,
+    )
+    validation_logs = ReviewQueueService.create_review_logs(
+        session,
+        submission.sub_id,
+        review_items=review_items,
+    )
+    session.flush()
+    for log in validation_logs:
+        log.created_at = log.created_at.replace(year=2026, month=6, day=1, hour=10, minute=0, second=0, microsecond=0)
+    XResolutionService.create_material_tasks_for_validation_logs(session, validation_logs)
+    session.commit()
+
+
+def make_session():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    return Session()
+
+
+def fake_buyer_user():
+    class Company:
+        tier_level = 0
+
+    class User:
+        user_id = 1
+        email = "buyer-admin@local"
+        company_id = 101
+        company = Company()
+
+    return User()
