@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import random
@@ -7,10 +8,27 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .generator import write_csv, write_json
+from .artifact_manifest import ArtifactEntry
+from .generator import project_jsonl_row, write_csv, write_json
+from .jsonl_io import write_jsonl
 from .schema import INJECTION_HEADERS
 
 SCENARIO_DIR = Path(__file__).parent / "profiles" / "injections"
+INJECTION_ARTIFACT_ROLE = "injections"
+INJECTION_BATCH_FIELDS = [
+    "batch_id",
+    "baseline_seed_id",
+    "artifact_run_id",
+    "profile_name",
+    "scenario_id",
+    "scenario_version",
+    "period",
+    "mode",
+    "random_seed",
+    "row_count",
+    "created_at",
+    "status",
+]
 
 
 @dataclass(frozen=True)
@@ -65,6 +83,7 @@ def generate_injection_batch(
         "status": "CREATED",
     }
     write_json(batch_dir / "injection_batch.json", batch)
+    write_injection_jsonl_artifacts(run_dir=run_dir, record_counts=record_counts)
 
     return InjectionBatchResult(batch_id=batch_id, batch_dir=batch_dir, record_counts=record_counts)
 
@@ -97,7 +116,7 @@ def build_injection_rows(
     trace_rows: list[dict[str, Any]] = []
 
     for index, effect in enumerate(scenario["effects"], start=1):
-        source_row_id = f"SRC-{period.replace('-', '')}-{index:06d}"
+        source_row_id = f"SRC-{period.replace('-', '')}-{seed:04d}-{index:06d}"
         submitted = build_submitted_row(
             batch_id=batch_id,
             source_row_id=source_row_id,
@@ -136,6 +155,78 @@ def build_injection_rows(
         "expected_effects.csv": expected_rows,
         "source_trace.csv": trace_rows,
     }
+
+
+def write_injection_jsonl_artifacts(*, run_dir: Path, record_counts: dict[str, int]) -> list[ArtifactEntry]:
+    artifact_rows = collect_injection_artifact_rows(run_dir)
+    artifacts_dir = run_dir / "artifacts" / INJECTION_ARTIFACT_ROLE
+    artifact_entries: list[ArtifactEntry] = []
+
+    for artifact_id, rows in artifact_rows.items():
+        path = artifacts_dir / f"{artifact_id}.jsonl"
+        stats = write_jsonl(path, rows)
+        record_counts[f"artifacts/{INJECTION_ARTIFACT_ROLE}/{artifact_id}.jsonl"] = stats.row_count
+        artifact_entries.append(
+            ArtifactEntry.from_file(
+                artifact_id=artifact_id,
+                schema_version="1.0",
+                bundle_root=run_dir,
+                path=path,
+                role=INJECTION_ARTIFACT_ROLE,
+            )
+        )
+
+    update_manifest_with_injection_artifacts(run_dir=run_dir, artifact_entries=artifact_entries)
+    return artifact_entries
+
+
+def collect_injection_artifact_rows(run_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    rows_by_artifact: dict[str, list[dict[str, Any]]] = {
+        "injection_batches": [],
+        "submitted_rows": [],
+        "expected_effects": [],
+        "source_trace": [],
+    }
+    injections_dir = run_dir / "injections"
+    if not injections_dir.exists():
+        return rows_by_artifact
+
+    for batch_dir in sorted(path for path in injections_dir.iterdir() if path.is_dir()):
+        batch_path = batch_dir / "injection_batch.json"
+        if not batch_path.exists():
+            continue
+        batch = json.loads(batch_path.read_text(encoding="utf-8"))
+        rows_by_artifact["injection_batches"].append(project_jsonl_row(row=batch, headers=INJECTION_BATCH_FIELDS))
+
+        for file_name, headers in INJECTION_HEADERS.items():
+            artifact_id = Path(file_name).stem
+            rows_by_artifact[artifact_id].extend(
+                project_jsonl_row(row=row, headers=headers) for row in read_csv_rows(batch_dir / file_name)
+            )
+
+    return rows_by_artifact
+
+
+def update_manifest_with_injection_artifacts(*, run_dir: Path, artifact_entries: list[ArtifactEntry]) -> None:
+    manifest = load_run_manifest(run_dir)
+    injection_artifact_ids = {entry.artifact_id for entry in artifact_entries}
+    existing_artifacts = [
+        artifact
+        for artifact in manifest.get("artifacts", [])
+        if artifact.get("artifact_id") not in injection_artifact_ids
+    ]
+    manifest["artifacts"] = existing_artifacts + [entry.to_dict() for entry in artifact_entries]
+
+    output_contract = list(manifest.get("output_contract", []))
+    if INJECTION_ARTIFACT_ROLE not in output_contract:
+        output_contract.append(INJECTION_ARTIFACT_ROLE)
+    manifest["output_contract"] = output_contract
+    write_json(run_dir / "manifest.json", manifest)
+
+
+def read_csv_rows(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
 
 
 def build_submitted_row(
