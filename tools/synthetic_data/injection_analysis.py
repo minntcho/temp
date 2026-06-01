@@ -6,11 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .generator import write_csv, write_json
+from .artifact_manifest import ArtifactEntry
+from .generator import write_artifact_jsonl, write_csv, write_json
 from .schema import ANALYSIS_HEADERS
 
 DETECTOR_VERSION = "injection_detector_stub_v1"
 PROXY_POLICY_VERSION = "company_baseline_proxy_v1"
+ANALYSIS_ARTIFACT_ROLE = "analysis"
 
 
 @dataclass(frozen=True)
@@ -91,15 +93,63 @@ def analyze_injection_batch(*, run_dir: Path, batch_id: str) -> InjectionAnalysi
         analysis_run_id=analysis_run_id,
         batch=batch,
     )
+    record_counts = {
+        "analysis/analysis_runs.csv": len(analysis_runs),
+        "analysis/initial_analysis_results.csv": len(initial_results),
+        "analysis/review_queue_items.csv": len(queue_items),
+    }
+    write_analysis_jsonl_artifacts(
+        run_dir=run_dir,
+        rows_by_file={
+            "analysis_runs.csv": analysis_runs,
+            "initial_analysis_results.csv": initial_results,
+            "review_queue_items.csv": queue_items,
+        },
+        record_counts=record_counts,
+    )
 
     return InjectionAnalysisResult(
         analysis_run_id=analysis_run_id,
-        record_counts={
-            "analysis/analysis_runs.csv": len(analysis_runs),
-            "analysis/initial_analysis_results.csv": len(initial_results),
-            "analysis/review_queue_items.csv": len(queue_items),
-        },
+        record_counts=record_counts,
     )
+
+
+def write_analysis_jsonl_artifacts(
+    *,
+    run_dir: Path,
+    rows_by_file: dict[str, list[dict[str, str]]],
+    record_counts: dict[str, int],
+) -> list[ArtifactEntry]:
+    artifact_entries = [
+        write_artifact_jsonl(
+            out_dir=run_dir,
+            role=ANALYSIS_ARTIFACT_ROLE,
+            file_name=file_name,
+            headers=ANALYSIS_HEADERS[file_name],
+            rows=rows,
+            record_counts=record_counts,
+        )
+        for file_name, rows in rows_by_file.items()
+    ]
+    update_manifest_with_analysis_artifacts(run_dir=run_dir, artifact_entries=artifact_entries)
+    return artifact_entries
+
+
+def update_manifest_with_analysis_artifacts(*, run_dir: Path, artifact_entries: list[ArtifactEntry]) -> None:
+    manifest = load_json(run_dir / "manifest.json")
+    analysis_artifact_ids = {entry.artifact_id for entry in artifact_entries}
+    existing_artifacts = [
+        artifact
+        for artifact in manifest.get("artifacts", [])
+        if artifact.get("artifact_id") not in analysis_artifact_ids
+    ]
+    manifest["artifacts"] = existing_artifacts + [entry.to_dict() for entry in artifact_entries]
+
+    output_contract = list(manifest.get("output_contract", []))
+    if ANALYSIS_ARTIFACT_ROLE not in output_contract:
+        output_contract.append(ANALYSIS_ARTIFACT_ROLE)
+    manifest["output_contract"] = output_contract
+    write_json(run_dir / "manifest.json", manifest)
 
 
 def build_initial_result(

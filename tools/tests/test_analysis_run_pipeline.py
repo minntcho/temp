@@ -7,8 +7,10 @@ import unittest
 from pathlib import Path
 
 from tools.synthetic_data.generator import generate_db_seed_run
+from tools.synthetic_data.hash_utils import sha256_file
 from tools.synthetic_data.injection_analysis import analyze_injection_batch
 from tools.synthetic_data.injection_batches import generate_injection_batch
+from tools.synthetic_data.jsonl_io import read_jsonl
 from tools.synthetic_data.schema import ANALYSIS_FILES
 
 
@@ -164,6 +166,39 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 2)
             self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 8)
             self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 7)
+            self.assertEqual(result.record_counts["artifacts/analysis/analysis_runs.jsonl"], 2)
+            self.assertEqual(result.record_counts["artifacts/analysis/initial_analysis_results.jsonl"], 8)
+            self.assertEqual(result.record_counts["artifacts/analysis/review_queue_items.jsonl"], 7)
+
+            analysis_runs_jsonl_path = out_dir / "artifacts" / "analysis" / "analysis_runs.jsonl"
+            analysis_runs_jsonl = read_jsonl(analysis_runs_jsonl_path)
+            self.assertEqual(len(analysis_runs_jsonl), 2)
+            self.assertEqual(analysis_runs_jsonl[-1]["analysis_run_id"], "AR-0002")
+            self.assertEqual(analysis_runs_jsonl[-1]["input_source"], "injection_batch")
+
+            initial_results_jsonl = read_jsonl(out_dir / "artifacts" / "analysis" / "initial_analysis_results.jsonl")
+            self.assertEqual(len(initial_results_jsonl), 8)
+            proxy_result_jsonl = next(
+                row
+                for row in initial_results_jsonl
+                if row["analysis_run_id"] == "AR-0002" and row["reason_code"] == "missing_amount"
+            )
+            self.assertIsNone(proxy_result_jsonl["raw_value"])
+            self.assertTrue(proxy_result_jsonl["proxy_used"])
+
+            queue_items_jsonl = read_jsonl(out_dir / "artifacts" / "analysis" / "review_queue_items.jsonl")
+            self.assertEqual(len(queue_items_jsonl), 7)
+            self.assertEqual(
+                {row["analysis_run_id"] for row in queue_items_jsonl if row["analysis_run_id"] == "AR-0002"},
+                {"AR-0002"},
+            )
+
+            manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+            artifacts_by_id = {artifact["artifact_id"]: artifact for artifact in manifest["artifacts"]}
+            self.assertEqual(artifacts_by_id["analysis_runs"]["row_count"], 2)
+            self.assertEqual(artifacts_by_id["analysis_runs"]["sha256"], sha256_file(analysis_runs_jsonl_path))
+            self.assertEqual(artifacts_by_id["initial_analysis_results"]["row_count"], 8)
+            self.assertEqual(artifacts_by_id["review_queue_items"]["row_count"], 7)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
