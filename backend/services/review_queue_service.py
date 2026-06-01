@@ -108,6 +108,9 @@ class ReviewQueueService:
             ai_suggestion=suggestion[:100],
             rfi_template_draft=json.dumps(review_item, ensure_ascii=False, sort_keys=True),
             status="OPEN",
+            synthetic_bundle_id=review_item.get("synthetic_bundle_id"),
+            analysis_run_id=review_item.get("analysis_run_id"),
+            queue_item_id=review_item.get("queue_item_id"),
         )
 
     @staticmethod
@@ -129,6 +132,9 @@ class ReviewQueueService:
         item["sub_id"] = log.sub_id
         item["queue_status"] = log.status
         item["created_at"] = log.created_at.isoformat() if log.created_at else None
+        item["synthetic_bundle_id"] = log.synthetic_bundle_id
+        item["analysis_run_id"] = log.analysis_run_id
+        item["queue_item_id"] = log.queue_item_id
         return item
 
     @classmethod

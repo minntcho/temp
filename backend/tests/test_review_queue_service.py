@@ -52,3 +52,29 @@ def test_validation_log_keeps_full_review_item_payload_in_text_field():
     restored = json.loads(log.rfi_template_draft)
     assert restored["decision"] == "mapped_candidate"
     assert restored["candidate_json"][0]["entity_id"] == "MAT_ALUMINUM_SHEET"
+
+
+def test_validation_log_preserves_analysis_runtime_bridge_keys():
+    review_item = {
+        "field_path": "activity_data.total_power",
+        "raw_value": 12000,
+        "engine": "sklearn",
+        "decision": "numeric_outlier",
+        "candidate_json": [],
+        "confidence": 0.87,
+        "analysis_run_id": "AR-0002",
+        "queue_item_id": "RQ-0005",
+        "synthetic_bundle_id": "anomaly_mvp_v1_seed_1",
+    }
+
+    log = ReviewQueueService.to_validation_log(sub_id=456, review_item=review_item)
+
+    assert log.analysis_run_id == "AR-0002"
+    assert log.queue_item_id == "RQ-0005"
+    assert log.synthetic_bundle_id == "anomaly_mvp_v1_seed_1"
+
+    restored = ReviewQueueService.from_validation_log(log)
+
+    assert restored["analysis_run_id"] == "AR-0002"
+    assert restored["queue_item_id"] == "RQ-0005"
+    assert restored["synthetic_bundle_id"] == "anomaly_mvp_v1_seed_1"

@@ -231,6 +231,8 @@ class ValidationLog(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     
     synthetic_bundle_id = Column(String(100), index=True, nullable=True)
+    analysis_run_id = Column(String(32), index=True, nullable=True)
+    queue_item_id = Column(String(32), index=True, nullable=True)
     submission = relationship("Submission", back_populates="validation_logs")
 
 # 16. WORM 무결성 해시 로그 (Audit Logs)
