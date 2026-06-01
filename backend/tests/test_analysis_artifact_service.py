@@ -302,6 +302,70 @@ def test_analysis_run_routes_return_404_for_missing_run():
         assert "AR-NOPE" in response.json()["detail"]
 
 
+def test_artifact_source_does_not_act_as_live_runtime_authority(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "artifact")
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_RUN_DIR", str(run_dir))
+        monkeypatch.delenv("ANALYSIS_ARTIFACT_WRITE_MODE", raising=False)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        client = TestClient(app)
+
+        read_response = client.get("/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events")
+        assert read_response.status_code == 200
+        assert read_response.json()["items"] == []
+
+        write_response = client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        assert write_response.status_code == 409
+        assert "Artifact-backed analysis writes require explicit replay/test mode" in write_response.json()["detail"]
+        assert client.get("/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events").json()["items"] == []
+
+
+def test_artifact_source_allows_explicit_test_write_mode(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "artifact")
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_RUN_DIR", str(run_dir))
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_WRITE_MODE", "test")
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        assert response.status_code == 201
+        events_response = client.get("/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events")
+        assert [item["review_event_id"] for item in events_response.json()["items"]] == ["REV-0001"]
+
+
 def test_analysis_run_read_routes_can_select_db_projection(monkeypatch):
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()

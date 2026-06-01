@@ -24,6 +24,7 @@ router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
 
 ANALYSIS_READ_SOURCE_ENV = "ANALYSIS_READ_SOURCE"
 ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
+ANALYSIS_ARTIFACT_WRITE_MODE_ENV = "ANALYSIS_ARTIFACT_WRITE_MODE"
 
 
 class AnalysisService(Protocol):
@@ -80,6 +81,12 @@ def get_analysis_read_service() -> Iterator[AnalysisService]:
 def get_analysis_write_service() -> Iterator[AnalysisArtifactWriteService | AnalysisReviewCommandService]:
     read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
     if read_source in {"artifact", "artifacts"}:
+        write_mode = os.getenv(ANALYSIS_ARTIFACT_WRITE_MODE_ENV, "").strip().lower()
+        if write_mode not in {"replay", "test"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Artifact-backed analysis writes require explicit replay/test mode",
+            )
         yield get_analysis_artifact_service()
         return
     if read_source == "db":
