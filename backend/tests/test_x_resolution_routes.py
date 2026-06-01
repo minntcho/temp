@@ -104,6 +104,40 @@ def test_x_resolution_packet_route_builds_material_decision_packet():
     ]
 
 
+def test_ai_assist_request_route_records_requester_and_marks_task_queued():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            "/api/x-resolution/tasks/XRT-0001/ai-assist-requests?bundle_id=pcf_runtime",
+            json={"purpose": "new_governance_candidate_packet"},
+        )
+        tasks_response = client.get("/api/x-resolution/tasks?bundle_id=pcf_runtime")
+        packet_response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["request_id"] == "AIR-0001"
+    assert payload["task_id"] == "XRT-0001"
+    assert payload["target_type"] == "x_resolution_task"
+    assert payload["purpose"] == "new_governance_candidate_packet"
+    assert payload["requested_by"] == "buyer-admin@local"
+    assert payload["status"] == "queued"
+    assert payload["model_version"] == "not_assigned"
+    assert payload["prompt_version"] == "x_resolution_packet:v1"
+    assert len(payload["input_snapshot_id"]) == 64
+    assert tasks_response.json()["items"][0]["ai_request_status"] == "queued"
+    packet = packet_response.json()
+    assert packet["packet_hash"] == payload["input_snapshot_id"]
+    assert packet["ai_assist_requests"] == [payload]
+
+
 def seed_material_x_resolution_task(session):
     payload = {
         "reporting_month": "2026-06",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
@@ -9,6 +10,10 @@ from routes.auth import TierChecker
 from services.x_resolution_service import XResolutionService
 
 router = APIRouter(prefix="/api/x-resolution", tags=["X Resolution"])
+
+
+class AiAssistRequestCreate(BaseModel):
+    purpose: str
 
 
 @router.get("/tasks")
@@ -44,3 +49,25 @@ def get_x_resolution_packet(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/tasks/{task_id}/ai-assist-requests", status_code=201)
+def create_ai_assist_request(
+    task_id: str,
+    request: AiAssistRequestCreate,
+    bundle_id: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    try:
+        return XResolutionService.create_ai_assist_request(
+            db,
+            task_id=task_id,
+            bundle_id=bundle_id,
+            purpose=request.purpose,
+            requested_by=current_user.email,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

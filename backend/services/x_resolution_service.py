@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from database.models import (
+    AiAssistRequest,
     AnalysisReviewQueueItem,
     AnalysisRun,
     InitialAnalysisResult,
@@ -27,6 +28,43 @@ class XResolutionService:
         "reject",
         "keep_proxy",
     ]
+
+    @classmethod
+    def create_ai_assist_request(
+        cls,
+        db: Session,
+        *,
+        task_id: str,
+        bundle_id: str | None,
+        purpose: str,
+        requested_by: str,
+    ) -> dict[str, Any]:
+        clean_purpose = purpose.strip()
+        if not clean_purpose:
+            raise ValueError("AI assist purpose is required")
+
+        task = cls._get_task(db, task_id=task_id, bundle_id=bundle_id)
+        packet = cls.get_task_packet(db, task_id=task.task_id, bundle_id=task.synthetic_bundle_id)
+        request = AiAssistRequest(
+            synthetic_bundle_id=task.synthetic_bundle_id,
+            request_id=cls._next_ai_assist_request_id(db, task.synthetic_bundle_id),
+            task_id=task.task_id,
+            target_type="x_resolution_task",
+            purpose=clean_purpose,
+            requested_by=requested_by,
+            requested_at=datetime.utcnow().replace(microsecond=0).isoformat(),
+            input_snapshot_id=packet["packet_hash"],
+            status="queued",
+            model_version="not_assigned",
+            prompt_version="x_resolution_packet:v1",
+            stale_reason=None,
+        )
+        task.ai_request_status = "queued"
+        db.add(request)
+        db.commit()
+        db.refresh(request)
+        db.refresh(task)
+        return ai_assist_request_to_dict(request)
 
     @classmethod
     def list_tasks(
@@ -82,8 +120,12 @@ class XResolutionService:
             "initial_result": initial_result_to_dict(initial_result) if initial_result else {},
             "candidates": review_item.get("candidate_json") or [],
             "allowed_actions": cls.MATERIAL_ALLOWED_ACTIONS if task.x_type == "material" else [],
+            "ai_assist_requests": [
+                ai_assist_request_to_dict(row)
+                for row in cls._list_ai_assist_requests(db, task)
+            ],
         }
-        return {"packet_hash": packet_hash(packet), **packet}
+        return {"packet_hash": packet_hash(packet_input_snapshot(packet)), **packet}
 
     @classmethod
     def create_material_tasks_for_validation_logs(
@@ -247,6 +289,18 @@ class XResolutionService:
         )
 
     @staticmethod
+    def _list_ai_assist_requests(db: Session, task: XResolutionTask) -> list[AiAssistRequest]:
+        return (
+            db.query(AiAssistRequest)
+            .filter(
+                AiAssistRequest.synthetic_bundle_id == task.synthetic_bundle_id,
+                AiAssistRequest.task_id == task.task_id,
+            )
+            .order_by(AiAssistRequest.request_id)
+            .all()
+        )
+
+    @staticmethod
     def _next_task_sequence(db: Session, bundle_id: str) -> int:
         max_sequence = 0
         for row in db.query(XResolutionTask).filter(XResolutionTask.synthetic_bundle_id == bundle_id).all():
@@ -257,6 +311,18 @@ class XResolutionService:
             if sequence_text.isdigit():
                 max_sequence = max(max_sequence, int(sequence_text))
         return max_sequence + 1
+
+    @staticmethod
+    def _next_ai_assist_request_id(db: Session, bundle_id: str) -> str:
+        max_sequence = 0
+        for row in db.query(AiAssistRequest).filter(AiAssistRequest.synthetic_bundle_id == bundle_id).all():
+            value = str(row.request_id)
+            if not value.startswith("AIR-"):
+                continue
+            sequence_text = value.removeprefix("AIR-")
+            if sequence_text.isdigit():
+                max_sequence = max(max_sequence, int(sequence_text))
+        return f"AIR-{max_sequence + 1:04d}"
 
 
 def timestamp_from_log(log: ValidationLog) -> str:
@@ -335,6 +401,40 @@ def initial_result_to_dict(row: InitialAnalysisResult) -> dict[str, Any]:
         "proxy_value": string_or_blank(row.proxy_value),
         "proxy_reason": string_or_blank(row.proxy_reason),
         "created_at": row.created_at,
+    }
+
+
+def ai_assist_request_to_dict(row: AiAssistRequest) -> dict[str, Any]:
+    return {
+        "synthetic_bundle_id": row.synthetic_bundle_id,
+        "request_id": row.request_id,
+        "task_id": row.task_id,
+        "target_type": row.target_type,
+        "purpose": row.purpose,
+        "requested_by": row.requested_by,
+        "requested_at": row.requested_at,
+        "input_snapshot_id": row.input_snapshot_id,
+        "status": row.status,
+        "model_version": row.model_version,
+        "prompt_version": row.prompt_version,
+        "stale_reason": row.stale_reason,
+    }
+
+
+def packet_input_snapshot(packet: dict[str, Any]) -> dict[str, Any]:
+    task = dict(packet["task"])
+    for lifecycle_key in ("ai_request_status", "review_status", "apply_status"):
+        task.pop(lifecycle_key, None)
+
+    return {
+        "task": task,
+        "raw_input": packet["raw_input"],
+        "program_resolver": packet["program_resolver"],
+        "review_item": packet["review_item"],
+        "analysis_queue_item": packet["analysis_queue_item"],
+        "initial_result": packet["initial_result"],
+        "candidates": packet["candidates"],
+        "allowed_actions": packet["allowed_actions"],
     }
 
 

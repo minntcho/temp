@@ -361,3 +361,20 @@ class XResolutionTask(Base):
     queue_item_id = Column(String(32), index=True, nullable=False)
     validation_log_id = Column(Integer, ForeignKey("validation_logs.log_id"), index=True, nullable=True)
     created_at = Column(String(32), nullable=False)
+
+
+class AiAssistRequest(Base):
+    __tablename__ = "ai_assist_requests"
+
+    synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
+    request_id = Column(String(32), primary_key=True, index=True)
+    task_id = Column(String(32), index=True, nullable=False)
+    target_type = Column(String(50), nullable=False)
+    purpose = Column(String(80), nullable=False)
+    requested_by = Column(String(100), nullable=False)
+    requested_at = Column(String(32), nullable=False)
+    input_snapshot_id = Column(String(64), nullable=False)
+    status = Column(String(40), nullable=False)
+    model_version = Column(String(80), nullable=False)
+    prompt_version = Column(String(80), nullable=False)
+    stale_reason = Column(String(120), nullable=True)
