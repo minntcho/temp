@@ -20,7 +20,7 @@ from routes.auth import get_current_user
 from routes.pcf import router
 
 
-def test_pcf_submission_creates_analysis_runtime_rows():
+def test_pcf_submit_creates_runtime_analysis_and_bridge():
     session = make_session()
     app = FastAPI()
     app.include_router(router)

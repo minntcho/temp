@@ -25,7 +25,7 @@ from services.governance_service import GovernanceService
 from services.review_queue_service import ReviewQueueService
 
 
-def test_approve_submission_records_analysis_review_events_for_linked_validation_logs():
+def test_governance_approve_resolves_linked_analysis_review_items():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
 
@@ -76,6 +76,26 @@ def test_approve_submission_records_analysis_review_events_for_linked_validation
     assert power_comparison["final_value"] == "12000.0"
     assert power_comparison["applied_policy"] == "ACCEPT_INITIAL"
     assert power_comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+def test_validation_log_status_does_not_override_review_event_projection():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0001").one()
+    validation_log.status = "RFI_PENDING"
+    session.commit()
+
+    service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
+    queue_item = service.get_review_queue_item("AR-0001", "RQ-0001")
+
+    assert ReviewQueueService.from_validation_log(validation_log)["queue_status"] == "RFI_PENDING"
+    assert queue_item["review_status"] == "HUMAN_CONFIRMED"
+    assert queue_item["resolution_status"] == "RESOLVED"
 
 
 def test_reject_submission_records_rfi_review_events_for_linked_validation_logs():
