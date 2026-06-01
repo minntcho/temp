@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from services.synthetic_seed_importer import import_synthetic_seed_run
+from tools.synthetic_data.hash_utils import sha256_file
+from tools.synthetic_data.manifest_validator import validate_manifest_bundle
+
+REQUIRED_DB_SEED_ARTIFACTS = {
+    "activity_data",
+    "companies",
+    "products",
+    "sites",
+    "submissions",
+    "validation_logs",
+}
+
+
+@dataclass(frozen=True)
+class SyntheticArtifactImportResult:
+    bundle_id: str
+    run_dir: Path
+    manifest_hash: str
+    import_policy: str
+    import_status: str
+    record_counts: dict[str, int]
+    validated_artifact_count: int
+
+    @property
+    def audit_record(self) -> dict[str, Any]:
+        return {
+            "bundle_id": self.bundle_id,
+            "manifest_hash": self.manifest_hash,
+            "import_policy": self.import_policy,
+            "import_status": self.import_status,
+            "row_counts": self.record_counts,
+            "error_summary": None,
+        }
+
+
+def import_synthetic_artifact_bundle(db: Session, run_dir: Path | str) -> SyntheticArtifactImportResult:
+    resolved_run_dir = Path(run_dir)
+    validation = validate_manifest_bundle(resolved_run_dir)
+    manifest = load_manifest(resolved_run_dir)
+    require_db_seed_artifacts(manifest)
+
+    seed_result = import_synthetic_seed_run(db, resolved_run_dir)
+    return SyntheticArtifactImportResult(
+        bundle_id=validation.bundle_id,
+        run_dir=resolved_run_dir,
+        manifest_hash=sha256_file(resolved_run_dir / "manifest.json"),
+        import_policy=str(manifest["import_policy"]),
+        import_status="IMPORTED",
+        record_counts=seed_result.record_counts,
+        validated_artifact_count=validation.artifact_count,
+    )
+
+
+def load_manifest(run_dir: Path) -> dict[str, Any]:
+    return json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+
+
+def require_db_seed_artifacts(manifest: dict[str, Any]) -> None:
+    artifact_ids = {
+        artifact.get("artifact_id")
+        for artifact in manifest.get("artifacts", [])
+        if artifact.get("role") == "db_seed"
+    }
+    missing = sorted(REQUIRED_DB_SEED_ARTIFACTS - artifact_ids)
+    if missing:
+        raise ValueError(f"missing required db_seed artifacts: {', '.join(missing)}")

@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from database.connection import Base
+from database.models import ActivityData, Company, Submission, ValidationLog
+from services.synthetic_artifact_importer import import_synthetic_artifact_bundle
+
+
+def test_import_synthetic_artifact_bundle_validates_manifest_before_seed_import():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        submissions_jsonl = run_dir / "artifacts" / "db_seed" / "submissions.jsonl"
+        submissions_jsonl.write_text('{"sub_id":9999}\n', encoding="utf-8", newline="\n")
+        session = make_session()
+
+        with pytest.raises(ValueError, match="sha256 mismatch"):
+            import_synthetic_artifact_bundle(session, run_dir)
+
+        assert session.query(Submission).count() == 0
+        assert session.query(ActivityData).count() == 0
+        assert session.query(ValidationLog).count() == 0
+
+
+def test_import_synthetic_artifact_bundle_imports_db_seed_and_returns_audit_context():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        session = make_session()
+
+        result = import_synthetic_artifact_bundle(session, run_dir)
+
+        assert result.bundle_id == "review_smoke_seed_1"
+        assert result.manifest_hash
+        assert result.import_policy == "replace_bundle"
+        assert result.import_status == "IMPORTED"
+        assert result.record_counts["companies"] == 3
+        assert result.record_counts["submissions"] == 6
+        assert result.validated_artifact_count == 7
+        assert result.audit_record == {
+            "bundle_id": "review_smoke_seed_1",
+            "manifest_hash": result.manifest_hash,
+            "import_policy": "replace_bundle",
+            "import_status": "IMPORTED",
+            "row_counts": result.record_counts,
+            "error_summary": None,
+        }
+        assert session.query(Company).filter_by(company_id=9001).one().company_name == "LG Energy Solution Synthetic"
+
+
+def test_import_synthetic_artifact_bundle_rejects_missing_required_db_seed_artifact():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        manifest_path = run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["artifacts"] = [
+            artifact for artifact in manifest["artifacts"] if artifact["artifact_id"] != "submissions"
+        ]
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        session = make_session()
+
+        with pytest.raises(ValueError, match="missing required db_seed artifacts"):
+            import_synthetic_artifact_bundle(session, run_dir)
+
+        assert session.query(Submission).count() == 0
+
+
+def make_session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    return Session()
+
+
+def generate_seed_run(tmpdir: Path) -> Path:
+    from tools.synthetic_data.generator import generate_db_seed_run
+
+    run_dir = tmpdir / "review_smoke_seed_1"
+    generate_db_seed_run(out_dir=run_dir, seed=1, profile_name="review_smoke")
+    return run_dir
