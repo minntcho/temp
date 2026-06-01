@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .anomaly_candidates import build_anomaly_candidate_rows
+from .artifact_manifest import ArtifactEntry
+from .jsonl_io import write_jsonl
 from .schema import ANALYSIS_HEADERS, DB_SEED_HEADERS, EVALUATION_HEADERS, SOURCE_TRACE_HEADERS
 
 GENERATOR_NAME = "rkbuhtig_synthetic_db_seed"
+GENERATOR_VERSION = "0.1.0"
 PROFILE_DIR = Path(__file__).parent / "profiles"
 
 
@@ -38,10 +41,31 @@ def generate_db_seed_run(
 
     rows = build_seed_rows(profile=profile, seed=seed, run_id=run_id)
     record_counts: dict[str, int] = {}
+    artifact_entries: list[ArtifactEntry] = []
     for file_name, headers in DB_SEED_HEADERS.items():
         record_counts[f"db_seed/{file_name}"] = write_csv(db_seed_dir / file_name, headers, rows[file_name])
+        artifact_entries.append(
+            write_artifact_jsonl(
+                out_dir=out_dir,
+                role="db_seed",
+                file_name=file_name,
+                headers=headers,
+                rows=rows[file_name],
+                record_counts=record_counts,
+            )
+        )
     for file_name, headers in SOURCE_TRACE_HEADERS.items():
         record_counts[f"source_trace/{file_name}"] = write_csv(trace_dir / file_name, headers, rows[file_name])
+        artifact_entries.append(
+            write_artifact_jsonl(
+                out_dir=out_dir,
+                role="source_trace",
+                file_name=file_name,
+                headers=headers,
+                rows=rows[file_name],
+                record_counts=record_counts,
+            )
+        )
 
     output_contract = ["db_seed", "source_trace"]
     if profile.get("evaluation"):
@@ -55,6 +79,16 @@ def generate_db_seed_run(
                 headers,
                 evaluation_rows[file_name],
             )
+            artifact_entries.append(
+                write_artifact_jsonl(
+                    out_dir=out_dir,
+                    role="evaluation",
+                    file_name=file_name,
+                    headers=headers,
+                    rows=evaluation_rows[file_name],
+                    record_counts=record_counts,
+                )
+            )
         output_contract.append("analysis")
         analysis_dir = out_dir / "analysis"
         analysis_dir.mkdir(parents=True, exist_ok=True)
@@ -65,14 +99,29 @@ def generate_db_seed_run(
                 headers,
                 analysis_rows[file_name],
             )
+            artifact_entries.append(
+                write_artifact_jsonl(
+                    out_dir=out_dir,
+                    role="analysis",
+                    file_name=file_name,
+                    headers=headers,
+                    rows=analysis_rows[file_name],
+                    record_counts=record_counts,
+                )
+            )
 
     manifest = {
+        "manifest_version": "1.0",
+        "bundle_id": run_id,
         "generator": GENERATOR_NAME,
+        "generator_version": GENERATOR_VERSION,
         "phase": "db_seed_contract_v1",
         "seed": seed,
         "run_id": run_id,
         "profile": profile["profile_name"],
+        "import_policy": "replace_bundle",
         "output_contract": output_contract,
+        "artifacts": [entry.to_dict() for entry in artifact_entries],
         "db_seed_files": list(DB_SEED_HEADERS),
         "source_trace_files": list(SOURCE_TRACE_HEADERS),
         "notes": "Synthetic files match this repo's seed/import contract; they do not write to the database.",
@@ -94,6 +143,66 @@ def generate_db_seed_run(
     write_json(out_dir / "manifest.json", manifest)
     write_json(out_dir / "generation_report.json", report)
     return GenerationResult(run_id=run_id, out_dir=out_dir, record_counts=record_counts)
+
+
+def write_artifact_jsonl(
+    *,
+    out_dir: Path,
+    role: str,
+    file_name: str,
+    headers: list[str],
+    rows: list[dict[str, Any]],
+    record_counts: dict[str, int],
+) -> ArtifactEntry:
+    artifact_id = artifact_id_for_file(file_name)
+    path = out_dir / "artifacts" / role / f"{artifact_id}.jsonl"
+    jsonl_rows = [project_jsonl_row(row=row, headers=headers) for row in rows]
+    stats = write_jsonl(path, jsonl_rows)
+    record_counts[f"artifacts/{role}/{artifact_id}.jsonl"] = stats.row_count
+    return ArtifactEntry.from_file(
+        artifact_id=artifact_id,
+        schema_version="1.0",
+        bundle_root=out_dir,
+        path=path,
+        role=role,
+        import_target=import_target_for(artifact_id, role),
+        depends_on=dependencies_for(artifact_id),
+    )
+
+
+def artifact_id_for_file(file_name: str) -> str:
+    return Path(file_name).stem
+
+
+def project_jsonl_row(*, row: dict[str, Any], headers: list[str]) -> dict[str, Any]:
+    return {header: canonical_jsonl_value(row.get(header, "")) for header in headers}
+
+
+def canonical_jsonl_value(value: Any) -> Any:
+    if value == "":
+        return None
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    return value
+
+
+def import_target_for(artifact_id: str, role: str) -> str | None:
+    if role != "db_seed":
+        return None
+    return artifact_id
+
+
+def dependencies_for(artifact_id: str) -> list[str]:
+    dependencies = {
+        "sites": ["companies"],
+        "products": ["companies"],
+        "submissions": ["companies", "sites", "products"],
+        "activity_data": ["submissions"],
+        "validation_logs": ["submissions"],
+    }
+    return dependencies.get(artifact_id, [])
 
 
 def load_profile(*, profile_name: str, profile_path: Path | None) -> dict[str, Any]:

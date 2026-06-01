@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from tools.synthetic_data.generator import generate_db_seed_run
+from tools.synthetic_data.hash_utils import sha256_file
+from tools.synthetic_data.jsonl_io import read_jsonl
 from tools.synthetic_data.schema import DB_SEED_FILES, SOURCE_TRACE_FILES
 
 
@@ -28,12 +30,35 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
 
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["generator"], "rkbuhtig_synthetic_db_seed")
+            self.assertEqual(manifest["manifest_version"], "1.0")
+            self.assertEqual(manifest["bundle_id"], "review_smoke_seed_1")
+            self.assertEqual(manifest["import_policy"], "replace_bundle")
             self.assertEqual(manifest["seed"], 1)
             self.assertEqual(manifest["output_contract"], ["db_seed", "source_trace"])
+            artifacts_by_id = {artifact["artifact_id"]: artifact for artifact in manifest["artifacts"]}
+            self.assertEqual(set(artifacts_by_id), {
+                "companies",
+                "sites",
+                "products",
+                "submissions",
+                "activity_data",
+                "validation_logs",
+                "source_to_seed_map",
+            })
+            submissions_entry = artifacts_by_id["submissions"]
+            submissions_jsonl = out_dir / submissions_entry["path"]
+            self.assertEqual(submissions_entry["path"], "artifacts/db_seed/submissions.jsonl")
+            self.assertEqual(submissions_entry["format"], "jsonl")
+            self.assertEqual(submissions_entry["role"], "db_seed")
+            self.assertEqual(submissions_entry["schema_version"], "1.0")
+            self.assertEqual(submissions_entry["row_count"], 6)
+            self.assertEqual(submissions_entry["sha256"], sha256_file(submissions_jsonl))
+            self.assertEqual(submissions_entry["depends_on"], ["companies", "sites", "products"])
 
             report = json.loads((out_dir / "generation_report.json").read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "created")
             self.assertEqual(report["record_counts"]["db_seed/validation_logs.csv"], 6)
+            self.assertEqual(report["record_counts"]["artifacts/db_seed/submissions.jsonl"], 6)
 
             validation_rows = read_csv(out_dir / "db_seed" / "validation_logs.csv")
             self.assertEqual({row["status"] for row in validation_rows}, {"OPEN"})
@@ -56,6 +81,12 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             self.assertEqual(activity_rows[0]["raw_input"], "铝板")
             self.assertEqual(activity_rows[0]["normalized_material"], "")
             self.assertEqual(activity_rows[3]["total_power"], "12000")
+
+            activity_jsonl_rows = read_jsonl(out_dir / "artifacts" / "db_seed" / "activity_data.jsonl")
+            self.assertEqual(activity_jsonl_rows[0]["sub_id"], 9001)
+            self.assertEqual(activity_jsonl_rows[0]["raw_input"], "铝板")
+            self.assertIsNone(activity_jsonl_rows[0]["normalized_material"])
+            self.assertEqual(activity_jsonl_rows[3]["total_power"], 12000)
 
             trace_rows = read_csv(out_dir / "source_trace" / "source_to_seed_map.csv")
             self.assertEqual(len(trace_rows), 6)
