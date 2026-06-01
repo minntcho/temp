@@ -1,0 +1,653 @@
+# Runtime Authority Transition Plan
+
+Status: draft for architecture discussion
+
+This document is a migration guide for the current mixed backend/frontend/artifact state. It does not replace the architecture spine in `README.md`, `multi-tier-workflow-architecture.md`, or `analysis-run-pipeline.md`.
+
+The goal is narrower:
+
+```text
+Keep the current MVP working, but prevent new live governance authority from growing in the wrong place.
+```
+
+## Why This Exists
+
+The repository is in a transition state. It has three useful but different kinds of code:
+
+1. live DB-backed runtime code,
+2. replay/demo/artifact code,
+3. legacy bridge code that connects older governance paths to newer analysis runtime paths.
+
+The problem is not that these all exist. The problem is when one kind of code silently starts acting like another kind of code.
+
+Examples:
+
+- artifact review events acting like live review decisions,
+- `ValidationLog.status` acting like canonical review state,
+- `pcf.py` creating new review authority directly,
+- rollup treating a submitted or accepted claim as the final reviewed emission value.
+
+This plan treats "planes" as risk labels, not as strict package boundaries. The immediate objective is not to split the repository into three new subsystems. The immediate objective is to protect authority-changing writes.
+
+## Authority Vocabulary
+
+This document uses "authority" narrowly.
+
+- Authority means the component or record that is allowed to create or preserve a policy-relevant fact.
+- Projection means a derived view of authority, useful for UI or compatibility, but not the decision trace itself.
+- Bridge means transitional state that links older objects to newer runtime objects.
+- Artifact means replayable or importable evidence/output. It may be trustworthy evidence, but it is not live runtime authority by default.
+- Scenario prototype means demo or generated state used to validate UX and workflow ideas. It must not be treated as production authority.
+
+A record can be live runtime data without being final authority.
+
+For example:
+
+- `Submission` is authority for the supplier claim.
+- `InitialAnalysisResult` is authority for the first automatic observation.
+- `AnalysisReviewEvent` is authority for the human/policy decision trace.
+- `AnalysisAppliedResult` is authority for the reviewed value of a queue item.
+- Future `AcceptedEmission` would be authority for rollup eligibility.
+
+## Current Transitional Architecture
+
+Current `main` should be read as three coexisting areas.
+
+```text
+Runtime Authority Plane
+  live application state and review decisions
+
+Replay / Artifact Plane
+  generated scenarios, offline evaluation, replay, import/export, demo fixtures
+
+Legacy Bridge Plane
+  compatibility rows that connect older governance behavior to newer runtime objects
+```
+
+These labels answer this question:
+
+```text
+If this code writes something, is it creating live operational authority,
+creating replay/demo evidence, or connecting two generations of code?
+```
+
+They should not be used as a reason to introduce broad abstractions, large renames, or package rewrites.
+
+## Plane Definitions
+
+### Runtime Authority Plane
+
+This is where live operational state, review decisions, and reviewed runtime values are created or preserved.
+
+Runtime Authority Plane does not mean every runtime row is final business truth. It means live authority-changing writes must be controlled here. Different records own different kinds of authority.
+
+Current examples:
+
+- `backend/services/analysis_runtime_service.py`
+- `backend/services/analysis_db_service.py`
+- `backend/services/analysis_review_command_service.py`
+- DB models for `AnalysisRun`, `InitialAnalysisResult`, `AnalysisReviewQueueItem`, `AnalysisReviewEvent`, `AnalysisAppliedResult`
+- DB model for `XResolutionTask`
+
+Important distinctions:
+
+- `Submission` and `ActivityData` are live runtime rows, but they are claim authority, not final emission authority.
+- `InitialAnalysisResult` is automatic observation authority. A human review must not overwrite it.
+- `AnalysisReviewEvent` is the review decision trace.
+- `AnalysisAppliedResult` is the reviewed runtime value for an analysis queue item.
+- `AnalysisAppliedResult` is queue-item scoped. It does not mean the whole submission, product, period, or campaign is accepted for rollup.
+- `AnalysisAppliedResult` is not the same thing as future `AcceptedEmission`.
+
+Core rule:
+
+```text
+New live review decisions should go through AnalysisReviewCommandService or an explicit wrapper that calls it without bypassing transition validation.
+```
+
+### Replay / Artifact Plane
+
+This is where generated, replayable, imported, exported, and demo data belongs.
+
+Current examples:
+
+- `backend/services/analysis_artifact_service.py`
+- `backend/services/anomaly_artifact_service.py`
+- synthetic generator outputs
+- JSON/JSONL/CSV artifact bundles
+- frontend injection workflow and demo fallback rows
+
+Allowed roles:
+
+- scenario generation,
+- offline evaluation,
+- replay,
+- fixture production,
+- import source,
+- export or audit bundle,
+- UI demo fallback.
+
+Disallowed roles:
+
+- live review decision authority,
+- live queue current-state authority,
+- live applied result authority,
+- implicit production approval.
+
+Core rule:
+
+```text
+Artifacts can become runtime state only through an explicit importer or command path.
+```
+
+### Legacy Bridge Plane
+
+This is where transitional compatibility objects live.
+
+Current example:
+
+- `ValidationLog`
+
+`ValidationLog` currently does more than a plain log. It can carry:
+
+- `sub_id`,
+- `synthetic_bundle_id`,
+- `analysis_run_id`,
+- `queue_item_id`,
+- legacy review payload/status fields.
+
+That makes it a bridge between older submission/governance flow and newer DB-backed analysis runtime flow.
+
+Allowed roles:
+
+- connect a `Submission` to analysis runtime identifiers,
+- preserve older dashboard/review behavior during migration,
+- provide compatibility projection for existing UI and service code.
+
+Disallowed roles:
+
+- canonical review decision trace,
+- canonical current review state,
+- final applied result,
+- rollup-eligible emission authority.
+
+Core rule:
+
+```text
+ValidationLog may connect objects, but AnalysisReviewEvent owns review decisions.
+ValidationLog.status must not override review state projected from runtime review events.
+```
+
+## Current Code Mapping
+
+| Surface | Current role | Target direction | Near-term treatment |
+|---|---|---|---|
+| `backend/routes/pcf.py` | Intake, calculation, submission persistence, activity persistence, analysis runtime creation, validation bridge creation, X Resolution task creation | Thin intake orchestration | Do not add new review authority here. Extract behavior only after trace tests exist. |
+| `Submission` / `ActivityData` | Live supplier claim and submitted activity rows; currently also carry calculated totals and workflow status | Claim authority, not final emission authority | Do not add new final-emission semantics here. Keep legacy fields working until `AcceptedEmission` exists. |
+| `backend/services/analysis_runtime_service.py` | Creates DB-backed `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` for PCF submissions | Runtime analysis application boundary | Keep growing as runtime creation boundary, but address ID generation later. |
+| `backend/services/analysis_review_command_service.py` | Appends DB review events, applied results, and validates review transitions | Only live review command boundary | New live review decisions should route through this service. |
+| `backend/routes/analysis_runs.py` | Switches read/write behavior with `ANALYSIS_READ_SOURCE`, defaulting to artifact | Explicit runtime vs artifact access | Do not let artifact mode act as implicit production authority. Split or rename source policy later. |
+| `backend/services/analysis_artifact_service.py` | Artifact-backed analysis run read/write and comparison model | Replay/import/export source | Keep domain language, restrict live authority role. |
+| `backend/services/anomaly_artifact_service.py` | Artifact-backed anomaly review workbench source | Future `QualitySignal` import/evaluation source | Do not prematurely create `QualitySignal`; document future migration. |
+| `backend/services/review_queue_service.py` | Builds review queue items and persists `ValidationLog` rows | Compatibility projection and bridge support | Do not treat `ValidationLog` as canonical review state. |
+| `backend/services/governance_service.py` | Mutates `Submission.workflow_status` and resolves linked analysis review items | Governance command orchestration | Keep compatibility behavior, but avoid bypassing `AnalysisReviewCommandService`. |
+| `backend/services/rollup_service.py` | Reads accepted `Submission.total_tco2eq` and recursively sums BOM quantities | Future `AcceptedEmission` and `RollupSnapshot` reader | Leave legacy behavior until accepted-emission trace exists. |
+| `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
+
+## Policy Invariants
+
+These invariants should remain true during the migration.
+
+| Invariant | Meaning |
+|---|---|
+| Initial observations are immutable | `InitialAnalysisResult` records the first automatic observation and must not be rewritten by human review. |
+| Review decisions are append-only | Human or policy decisions are recorded as `AnalysisReviewEvent`, not by overwriting initial observations. |
+| Applied results do not replace initial results | `AnalysisAppliedResult` records the reviewed runtime value for a queue item. It does not mutate `InitialAnalysisResult`. |
+| Bridge state is not canonical decision state | `ValidationLog` may link legacy and runtime objects, but current review state is projected from review events or explicit runtime state. |
+| Artifacts are not live authority by default | Artifact rows may be imported or replayed, but they do not become runtime decisions without an explicit command/import path. |
+| Accepted submission is not necessarily rollup authority | Current rollup reads accepted submissions as legacy behavior; future rollup eligibility belongs to `AcceptedEmission`. |
+
+Near-term review-state projection rule:
+
+```text
+if latest AnalysisReviewEvent exists:
+  current review_status / resolution_status = latest event state
+else:
+  current review_status / resolution_status = AnalysisReviewQueueItem initial state
+```
+
+`ValidationLog.status` must not override this projection.
+
+## Enforcement Model
+
+This document is not meant to be the enforcement mechanism by itself.
+
+The document names the risks. It does not prevent violations alone.
+
+Enforcement should happen in layers:
+
+```text
+Layer 1: Documentation
+Name the authority risks and migration direction.
+
+Layer 2: PR checklist
+Force each change to state whether it creates or changes live authority.
+
+Layer 3: Tests
+Make important authority violations fail automatically.
+
+Layer 4: Code boundaries
+Hide dangerous write paths behind command services and explicit import paths.
+```
+
+The current document mainly provides Layer 1. The next migration work should add Layer 2 and Layer 3 before large refactors.
+
+Without those layers, urgent implementation pressure can bypass the architecture:
+
+```text
+documentation only
+-> "it works for now" wins
+-> live authority leaks into pcf.py, artifact services, or ValidationLog
+-> the migration boundary becomes unclear again
+```
+
+Therefore, the first stabilization target is not a large rewrite. The first stabilization target is to turn the document into a review and test gate.
+
+Required follow-up actions:
+
+```text
+1. Link this document from the architecture index or README.
+2. Add an architecture impact checklist to PR descriptions.
+3. Add decision trace tests.
+4. Add negative transition tests.
+5. Keep live review writes behind AnalysisReviewCommandService or explicit wrappers.
+```
+
+The intended outcome is:
+
+```text
+The document identifies the risk.
+The PR checklist makes people acknowledge the risk.
+The tests make violations visible.
+The command boundary makes violations harder to write accidentally.
+```
+
+## Guardrails For New Work
+
+These are the rules that should protect the transition.
+
+### Guardrail 1: protect live decision writes
+
+Any new live review decision must go through `AnalysisReviewCommandService` or a service that deliberately wraps it.
+
+A wrapping service is acceptable only if it preserves the same command boundary:
+
+- it calls `AnalysisReviewCommandService`,
+- it does not insert `AnalysisReviewEvent` directly,
+- it does not bypass transition validation,
+- it derives reviewer identity from authenticated runtime context when possible,
+- it keeps review decisions append-only.
+
+Do not directly insert `AnalysisReviewEvent` from:
+
+- route handlers,
+- frontend demo code,
+- artifact readers,
+- generator code,
+- `pcf.py`,
+- ad hoc governance helpers.
+
+### Guardrail 2: never mutate initial observations
+
+`InitialAnalysisResult` represents the first automatic observation. Human review may create `ReviewEvent` and `AnalysisAppliedResult`, but must not rewrite the initial observation.
+
+### Guardrail 3: keep artifact authority explicit
+
+Artifact data is useful and should remain useful. But artifact data is not live runtime authority until it passes through an explicit importer or runtime command.
+
+`ANALYSIS_READ_SOURCE=artifact` is acceptable as a transitional/demo mode. It should not be treated as the production authority model.
+
+During the transition, `ANALYSIS_READ_SOURCE` is a deployment-level compatibility switch, not a per-request authority decision. A runtime command path must not silently change its authority model because a replay source is enabled.
+
+### Guardrail 4: keep bridge authority limited
+
+`ValidationLog` may carry links and compatibility payloads. It must not become the canonical source for:
+
+- current review state,
+- review decision trace,
+- applied result,
+- accepted emission.
+
+### Guardrail 5: defer rollup source changes
+
+`RollupService` currently reads accepted `Submission.total_tco2eq`. That is a known legacy behavior.
+
+Do not partially patch rollup before there is a stable path from review decision to applied result to accepted emission. The target is:
+
+```text
+AcceptedEmission -> RollupSnapshotItem -> RollupSnapshot
+```
+
+### Guardrail 6: no new policy object without a test
+
+Future objects such as `AcceptedEmission`, `QualitySignal`, `RollupSnapshot`, `CatalogDecision`, and `EvidenceArtifact` are valid architecture concepts.
+
+They should not become DB tables or services until there is a concrete test that explains the transition they protect.
+
+## Deferred Decisions
+
+These decisions are real, but should not be forced into the first migration PR.
+
+### AcceptedEmission
+
+Future purpose:
+
+```text
+The first emission value eligible for rollup.
+```
+
+Current temporary substitute:
+
+```text
+Submission.workflow_status == ACCEPTED
+Submission.total_tco2eq
+```
+
+Known problem:
+
+The current substitute mixes claim state, calculation output, review status, and rollup eligibility.
+
+Trigger to implement:
+
+Review decision and applied-result trace is stable enough that acceptance can be defined as a separate authority transition.
+
+### QualitySignal
+
+Future purpose:
+
+```text
+Automatic observation that something needs attention.
+```
+
+Current temporary substitutes:
+
+- anomaly artifacts,
+- review queue item reasons,
+- unresolved material/X Resolution paths,
+- frontend anomaly demo rows.
+
+Trigger to implement:
+
+Anomaly and other quality observations need to enter the same review/issue pipeline through DB-backed runtime state.
+
+### RollupSnapshot
+
+Future purpose:
+
+```text
+Immutable record of which accepted emissions and BOM quantities produced a rollup result.
+```
+
+Current temporary substitute:
+
+```text
+RollupService.calculate_rollup(product_id)
+```
+
+Trigger to implement:
+
+`AcceptedEmission` exists and rollup needs reproducible historical outputs.
+
+### Artifact API split
+
+Future purpose:
+
+```text
+Make runtime analysis APIs DB-backed by default and expose artifact replay/import explicitly.
+```
+
+Current temporary substitute:
+
+```text
+ANALYSIS_READ_SOURCE=artifact|db
+```
+
+Trigger to implement:
+
+Production profile or tests need to prove that runtime review commands cannot accidentally write artifact-backed state.
+
+Future direction:
+
+- runtime analysis APIs read/write DB-backed runtime state,
+- artifact APIs expose replay/import/export explicitly,
+- runtime write commands do not target artifact storage except in an explicit replay/test mode.
+
+### ValidationLog removal or rename
+
+Future purpose:
+
+```text
+Remove or rename the bridge once Submission and analysis runtime objects have a direct, stable association.
+```
+
+Current temporary role:
+
+```text
+Legacy Bridge Plane object.
+```
+
+Trigger to implement:
+
+All consumers can resolve submission-to-analysis links without `ValidationLog`.
+
+## First PR Shape
+
+The first PR should be documentation-only or nearly documentation-only.
+
+Goal:
+
+```text
+Make the transitional architecture explicit without changing runtime behavior.
+```
+
+Suggested changes:
+
+1. Add or refine this document.
+2. Link it from `docs/architecture/README.md` only after the draft language is accepted.
+3. Add an architecture impact checklist to PR descriptions or a lightweight contributor note.
+
+Suggested PR checklist:
+
+```markdown
+## Architecture impact
+
+- Policy fact changed:
+- Fact kind: claim / observation / decision trace / applied value / bridge / artifact / scenario
+- Plane touched: Runtime Authority / Replay Artifact / Legacy Bridge
+- New live authority created? yes/no
+- If yes, command service used:
+- Initial observation mutated? yes/no
+- Artifact/demo state made runtime-authoritative? yes/no
+- Bridge state treated as canonical? yes/no
+- Tests added or updated:
+- Negative test needed? yes/no
+- Deferred decision affected:
+```
+
+## Second PR Shape
+
+The second PR should add trace tests before large refactors.
+
+### Test 1: PCF submit creates runtime analysis and bridge
+
+Name:
+
+```text
+test_pcf_submit_creates_runtime_analysis_and_bridge
+```
+
+Behavior to lock:
+
+```text
+PCF submit
+-> Submission exists
+-> ActivityData exists
+-> AnalysisRun exists
+-> InitialAnalysisResult exists
+-> AnalysisReviewQueueItem exists
+-> ValidationLog carries synthetic_bundle_id / analysis_run_id / queue_item_id
+```
+
+Purpose:
+
+This proves the current bridge from live PCF submission into DB-backed analysis runtime exists before refactoring `pcf.py`.
+
+### Test 2: governance approve resolves linked analysis review items
+
+Name:
+
+```text
+test_governance_approve_resolves_linked_analysis_review_items
+```
+
+Behavior to lock:
+
+```text
+Governance approve
+-> Submission.workflow_status == ACCEPTED
+-> linked ValidationLog rows are found
+-> AnalysisReviewCommandService resolves the linked queue items
+-> AnalysisReviewEvent(action=APPROVE_SUBMISSION) exists
+-> AnalysisAppliedResult exists
+```
+
+Purpose:
+
+This proves governance approval writes decision trace through the review command boundary instead of relying only on submission status.
+
+### Test 3: request evidence cannot create applied result
+
+Name:
+
+```text
+test_request_evidence_does_not_allow_applied_result
+```
+
+Behavior to lock:
+
+```text
+Review command with action=REQUEST_EVIDENCE
+-> AnalysisReviewEvent exists
+-> resolution_status == RFI_PENDING
+-> AnalysisAppliedResult does not exist
+-> command with applied_result is rejected
+```
+
+Purpose:
+
+This proves review transition rules prevent unresolved decisions from becoming reviewed runtime values.
+
+### Test 4: ValidationLog status is not canonical review state
+
+Name:
+
+```text
+test_validation_log_status_does_not_override_review_event_projection
+```
+
+Behavior to lock:
+
+```text
+ValidationLog.status changes
+-> projected analysis review state still follows latest AnalysisReviewEvent
+```
+
+Purpose:
+
+This prevents bridge state from becoming canonical state again.
+
+### Test 5: review decision does not mutate initial analysis result
+
+Name:
+
+```text
+test_review_decision_does_not_mutate_initial_analysis_result
+```
+
+Behavior to lock:
+
+```text
+InitialAnalysisResult exists
+-> review event and applied result are created
+-> InitialAnalysisResult raw_value / normalized_value remain unchanged
+```
+
+Purpose:
+
+This protects automatic observations from being overwritten by human or policy review.
+
+### Test 6: artifact source does not act as live runtime authority
+
+Name:
+
+```text
+test_artifact_source_does_not_act_as_live_runtime_authority
+```
+
+Behavior to lock:
+
+```text
+Artifact source is enabled for replay/demo access
+-> artifact rows can be read as replay data
+-> live review command authority is not silently redirected to artifact storage
+-> runtime command tests still prove DB-backed command behavior when runtime mode is required
+```
+
+Purpose:
+
+This prevents `ANALYSIS_READ_SOURCE` or future artifact access switches from turning replay state into implicit production authority.
+
+## Later PR Sequence
+
+After the documentation and trace tests exist, migrate in small steps:
+
+1. Add trace tests and negative transition tests.
+2. Tighten reviewer identity so live review actions derive reviewer identity from authenticated user context, not arbitrary payload.
+3. Clarify analysis source policy so runtime DB access and artifact replay access are explicit.
+4. Extract `PcfSubmissionCommandService` while preserving behavior.
+5. Remove or policy-label temporary hardcoded inputs such as `raw_input_data=100.0`.
+6. Limit `ValidationLog` usage to bridge/projection responsibilities.
+7. Design `AcceptedEmission` only after review/applied trace behavior is stable.
+8. Move rollup from `Submission.total_tco2eq` to `AcceptedEmission`.
+9. Fold anomaly artifacts into `QualitySignal` only when there is a concrete import/review path.
+
+## Non-Goals For This Plan
+
+- Do not split the repository into three new packages.
+- Do not rename `ValidationLog` in the first PR.
+- Do not delete `AnalysisArtifactService`.
+- Do not create `AcceptedEmission`, `QualitySignal`, or `RollupSnapshot` tables yet.
+- Do not change `RollupService` before accepted-emission semantics exist.
+- Do not make frontend injection scenarios authoritative.
+- Do not make the generator import backend runtime modules.
+- Do not expand `Submission.total_tco2eq` into a stronger rollup authority before `AcceptedEmission` semantics exist.
+
+## Decision Rule
+
+When reviewing a future PR, ask these questions first:
+
+```text
+1. What policy fact does this PR create, change, or project?
+2. Is that fact claim, observation, decision trace, applied value, bridge state, artifact, or scenario state?
+3. If it is live authority, does it go through the runtime command boundary?
+4. Does it make artifact/demo data look like production authority?
+5. Does it make bridge state look canonical?
+6. Does it move the system toward the architecture spine without forcing deferred objects too early?
+```
+
+If the answer to questions 3, 4, or 5 is wrong, the PR is probably moving in the wrong direction even if the UI still works.
+
+## One-Sentence Summary
+
+```text
+Do not declare a single SSOT yet; identify the policy fact being changed, protect live authority writes through runtime command boundaries, keep artifacts explicit, keep bridges temporary, and implement future policy objects only when tests prove they are needed.
+```

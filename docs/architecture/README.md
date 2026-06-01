@@ -54,6 +54,10 @@ Read in this order:
 
    Known hardcoded/demo values and cleanup targets.
 
+9. [runtime-authority-transition-plan.md](runtime-authority-transition-plan.md)
+
+   The current migration guardrail for live authority writes, artifact/replay state, and legacy bridge state. Read this before changing PCF submission orchestration, analysis review commands, artifact runtime access, `ValidationLog`, or rollup authority.
+
 ## Authority Rules
 
 These rules are the durable design constraints across the docs:
