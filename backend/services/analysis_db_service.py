@@ -82,55 +82,6 @@ class AnalysisDbReadService:
             .all()
         ]
 
-    def append_review_event(
-        self,
-        analysis_run_id: str,
-        queue_item_id: str,
-        event: dict[str, str],
-    ) -> dict[str, str]:
-        self.get_review_queue_item(analysis_run_id, queue_item_id)
-        review_event = AnalysisReviewEvent(
-            synthetic_bundle_id=self._required_bundle_id(),
-            review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
-            analysis_run_id=analysis_run_id,
-            queue_item_id=queue_item_id,
-            reviewer_id=event["reviewer_id"],
-            action=event["action"],
-            review_status=event["review_status"],
-            resolution_status=event["resolution_status"],
-            review_reason=event["review_reason"],
-            comment=event.get("comment", ""),
-            created_at=event["created_at"],
-        )
-        self.db.add(review_event)
-        self.db.commit()
-        self.db.refresh(review_event)
-        return review_event_to_dict(review_event)
-
-    def append_applied_result(
-        self,
-        analysis_run_id: str,
-        queue_item_id: str,
-        result: dict[str, str],
-    ) -> dict[str, str]:
-        queue_item = self.get_review_queue_item(analysis_run_id, queue_item_id)
-        applied_result = AnalysisAppliedResult(
-            synthetic_bundle_id=self._required_bundle_id(),
-            applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
-            analysis_run_id=analysis_run_id,
-            queue_item_id=queue_item_id,
-            initial_result_id=queue_item["initial_result_id"],
-            applied_value=result["applied_value"],
-            applied_unit=result["applied_unit"],
-            applied_policy=result["applied_policy"],
-            applied_by=result["applied_by"],
-            applied_at=result["applied_at"],
-        )
-        self.db.add(applied_result)
-        self.db.commit()
-        self.db.refresh(applied_result)
-        return applied_result_to_dict(applied_result)
-
     def get_review_queue_comparison(self, analysis_run_id: str, queue_item_id: str) -> dict[str, str]:
         queue_item = self.get_review_queue_item(analysis_run_id, queue_item_id)
         initial_result = self._get_initial_result(analysis_run_id, queue_item["initial_result_id"])
@@ -172,23 +123,6 @@ class AnalysisDbReadService:
             return query
         entity = query.column_descriptions[0]["entity"]
         return query.filter(entity.synthetic_bundle_id == self.bundle_id)
-
-    def _required_bundle_id(self) -> str:
-        if self.bundle_id is None:
-            raise ValueError("bundle_id is required for DB-backed analysis writes")
-        return self.bundle_id
-
-    def _next_scoped_sequence(self, entity: type, id_attribute: str, prefix: str) -> int:
-        max_sequence = 0
-        id_prefix = f"{prefix}-"
-        for row in self._scoped(self.db.query(entity)).all():
-            value = str(getattr(row, id_attribute))
-            if not value.startswith(id_prefix):
-                continue
-            sequence_text = value.removeprefix(id_prefix)
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return max_sequence + 1
 
     def _latest_review_events_by_queue_item(self, analysis_run_id: str) -> dict[str, dict[str, str]]:
         latest_events: dict[str, dict[str, str]] = {}

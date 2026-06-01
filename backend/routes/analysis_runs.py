@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from typing import Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database.connection import SessionLocal
@@ -13,6 +12,12 @@ from database.models import User
 from routes.auth import TierChecker
 from services.analysis_artifact_service import AnalysisArtifactService
 from services.analysis_db_service import AnalysisDbReadService
+from services.analysis_review_command_service import (
+    AnalysisReviewCommandService,
+    AppliedResultCommand,
+    InvalidAnalysisReviewTransition,
+    ReviewEventCommand,
+)
 
 router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
 
@@ -29,6 +34,10 @@ class AnalysisService(Protocol):
 
     def list_review_events(self, analysis_run_id: str, queue_item_id: str) -> list[dict[str, str]]: ...
 
+    def get_review_queue_comparison(self, analysis_run_id: str, queue_item_id: str) -> dict[str, str]: ...
+
+
+class AnalysisArtifactWriteService(Protocol):
     def append_review_event(
         self,
         analysis_run_id: str,
@@ -42,26 +51,6 @@ class AnalysisService(Protocol):
         queue_item_id: str,
         result: dict[str, str],
     ) -> dict[str, str]: ...
-
-    def get_review_queue_comparison(self, analysis_run_id: str, queue_item_id: str) -> dict[str, str]: ...
-
-
-class ReviewEventCreate(BaseModel):
-    reviewer_id: str
-    action: str
-    review_status: str
-    resolution_status: str
-    review_reason: str
-    comment: str = ""
-    created_at: str
-
-
-class AppliedResultCreate(BaseModel):
-    applied_value: str
-    applied_unit: str
-    applied_policy: str
-    applied_by: str
-    applied_at: str
 
 
 def get_analysis_artifact_service() -> AnalysisArtifactService:
@@ -85,6 +74,21 @@ def get_analysis_read_service() -> Iterator[AnalysisService]:
             db.close()
         return
     raise ValueError(f"unsupported analysis read source: {read_source}")
+
+
+def get_analysis_write_service() -> Iterator[AnalysisArtifactWriteService | AnalysisReviewCommandService]:
+    read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
+    if read_source in {"artifact", "artifacts"}:
+        yield get_analysis_artifact_service()
+        return
+    if read_source == "db":
+        db = open_analysis_db_session()
+        try:
+            yield AnalysisReviewCommandService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
+        finally:
+            db.close()
+        return
+    raise ValueError(f"unsupported analysis write source: {read_source}")
 
 
 @router.get("")
@@ -148,11 +152,17 @@ def list_review_events(
 def append_review_event(
     analysis_run_id: str,
     queue_item_id: str,
-    payload: ReviewEventCreate,
-    service: AnalysisService = Depends(get_analysis_read_service),
+    payload: ReviewEventCommand,
+    service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
+        if isinstance(service, AnalysisReviewCommandService):
+            return service.append_review_event(
+                analysis_run_id=analysis_run_id,
+                queue_item_id=queue_item_id,
+                event=payload,
+            )
         return service.append_review_event(
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
@@ -171,16 +181,24 @@ def append_review_event(
 def append_applied_result(
     analysis_run_id: str,
     queue_item_id: str,
-    payload: AppliedResultCreate,
-    service: AnalysisService = Depends(get_analysis_read_service),
+    payload: AppliedResultCommand,
+    service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
+        if isinstance(service, AnalysisReviewCommandService):
+            return service.append_applied_result(
+                analysis_run_id=analysis_run_id,
+                queue_item_id=queue_item_id,
+                result=payload,
+            )
         return service.append_applied_result(
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
             result=payload.model_dump(),
         )
+    except InvalidAnalysisReviewTransition as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:

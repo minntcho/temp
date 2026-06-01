@@ -15,9 +15,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
+from database.models import AnalysisAppliedResult
 from routes.auth import get_current_user
 from routes import analysis_runs as analysis_runs_route
-from routes.analysis_runs import get_analysis_artifact_service, get_analysis_read_service, router
+from routes.analysis_runs import get_analysis_artifact_service, get_analysis_read_service, get_analysis_write_service, router
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_artifact_service import AnalysisArtifactService
 from tools.synthetic_data.generator import generate_db_seed_run
@@ -392,6 +393,50 @@ def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
+def test_analysis_run_db_apply_route_rejects_rfi_pending_review_item(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        app.dependency_overrides[get_analysis_artifact_service] = fail_if_artifact_service_is_used
+        client = TestClient(app)
+
+        event_response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "REQUEST_EVIDENCE",
+                "review_status": "NEEDS_EVIDENCE",
+                "resolution_status": "RFI_PENDING",
+                "review_reason": "supplier evidence required",
+                "comment": "need meter backup",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+        assert event_response.status_code == 201
+
+        apply_response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/apply",
+            json={
+                "applied_value": "12300",
+                "applied_unit": "kWh",
+                "applied_policy": "ACCEPT_PROXY",
+                "applied_by": "admin@local",
+                "applied_at": "2026-06-01T10:16:00",
+            },
+        )
+
+        assert apply_response.status_code == 409
+        assert "RESOLVED review state" in apply_response.json()["detail"]
+        assert session.query(AnalysisAppliedResult).count() == 0
+
+
 def test_review_event_routes_append_and_list_events():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_analysis_run(Path(tmpdir))
@@ -499,6 +544,7 @@ def build_test_app(run_dir: Path) -> FastAPI:
     app.include_router(router)
     service = AnalysisArtifactService(run_dir)
     app.dependency_overrides[get_analysis_read_service] = lambda: service
+    app.dependency_overrides[get_analysis_write_service] = lambda: service
     app.dependency_overrides[get_analysis_artifact_service] = lambda: service
     app.dependency_overrides[get_current_user] = fake_tier0_user
     return app

@@ -16,6 +16,12 @@ from database.connection import Base
 from database.models import AnalysisAppliedResult, AnalysisReviewEvent
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_db_service import AnalysisDbReadService
+from services.analysis_review_command_service import (
+    AnalysisReviewCommandService,
+    AppliedResultCommand,
+    InvalidAnalysisReviewTransition,
+    ReviewEventCommand,
+)
 from tools.synthetic_data.schema import ANALYSIS_HEADERS
 
 
@@ -74,26 +80,27 @@ def test_analysis_db_read_service_scopes_duplicate_run_ids_by_bundle():
         assert {row["artifact_run_id"] for row in second_bundle.list_runs()} == {"bundle_b"}
 
 
-def test_analysis_db_service_appends_review_events_and_projects_queue_status():
+def test_analysis_review_command_service_appends_review_events_and_projects_queue_status():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
-        service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
 
-        assert service.list_review_events("AR-0002", "RQ-0005") == []
+        assert read_service.list_review_events("AR-0002", "RQ-0005") == []
 
-        event = service.append_review_event(
+        event = command_service.append_review_event(
             analysis_run_id="AR-0002",
             queue_item_id="RQ-0005",
-            event={
-                "reviewer_id": "admin@local",
-                "action": "ACCEPT_PROXY",
-                "review_status": "ACCEPTED_EXCEPTION",
-                "resolution_status": "RESOLVED",
-                "review_reason": "proxy_reasonable",
-                "comment": "",
-                "created_at": "2026-06-01T10:15:00",
-            },
+            event=ReviewEventCommand(
+                reviewer_id="admin@local",
+                action="ACCEPT_PROXY",
+                review_status="ACCEPTED_EXCEPTION",
+                resolution_status="RESOLVED",
+                review_reason="proxy_reasonable",
+                comment="",
+                created_at="2026-06-01T10:15:00",
+            ),
         )
 
         assert event == {
@@ -108,42 +115,43 @@ def test_analysis_db_service_appends_review_events_and_projects_queue_status():
             "comment": "",
             "created_at": "2026-06-01T10:15:00",
         }
-        assert service.list_review_events("AR-0002", "RQ-0005") == [event]
+        assert read_service.list_review_events("AR-0002", "RQ-0005") == [event]
 
-        queue_item = service.get_review_queue_item("AR-0002", "RQ-0005")
+        queue_item = read_service.get_review_queue_item("AR-0002", "RQ-0005")
         assert queue_item["review_status"] == "ACCEPTED_EXCEPTION"
         assert queue_item["resolution_status"] == "RESOLVED"
 
 
-def test_analysis_db_service_appends_applied_result_and_builds_comparison():
+def test_analysis_review_command_service_appends_applied_result_and_builds_comparison():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
-        service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
 
-        service.append_review_event(
+        command_service.append_review_event(
             analysis_run_id="AR-0002",
             queue_item_id="RQ-0005",
-            event={
-                "reviewer_id": "admin@local",
-                "action": "ACCEPT_PROXY",
-                "review_status": "ACCEPTED_EXCEPTION",
-                "resolution_status": "RESOLVED",
-                "review_reason": "proxy_reasonable",
-                "created_at": "2026-06-01T10:15:00",
-            },
+            event=ReviewEventCommand(
+                reviewer_id="admin@local",
+                action="ACCEPT_PROXY",
+                review_status="ACCEPTED_EXCEPTION",
+                resolution_status="RESOLVED",
+                review_reason="proxy_reasonable",
+                created_at="2026-06-01T10:15:00",
+            ),
         )
 
-        applied = service.append_applied_result(
+        applied = command_service.append_applied_result(
             analysis_run_id="AR-0002",
             queue_item_id="RQ-0005",
-            result={
-                "applied_value": "12300",
-                "applied_unit": "kWh",
-                "applied_policy": "ACCEPT_PROXY",
-                "applied_by": "admin@local",
-                "applied_at": "2026-06-01T10:16:00",
-            },
+            result=AppliedResultCommand(
+                applied_value="12300",
+                applied_unit="kWh",
+                applied_policy="ACCEPT_PROXY",
+                applied_by="admin@local",
+                applied_at="2026-06-01T10:16:00",
+            ),
         )
 
         assert applied == {
@@ -158,7 +166,7 @@ def test_analysis_db_service_appends_applied_result_and_builds_comparison():
             "applied_at": "2026-06-01T10:16:00",
         }
 
-        comparison = service.get_review_queue_comparison("AR-0002", "RQ-0005")
+        comparison = read_service.get_review_queue_comparison("AR-0002", "RQ-0005")
         assert comparison["raw_value"] == ""
         assert comparison["initial_value"] == "12300"
         assert comparison["initial_policy"] == "PROXY_USED"
@@ -169,7 +177,7 @@ def test_analysis_db_service_appends_applied_result_and_builds_comparison():
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
-def test_analysis_db_service_continues_ids_after_existing_runtime_records():
+def test_analysis_review_command_service_continues_ids_after_existing_runtime_records():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
@@ -203,34 +211,133 @@ def test_analysis_db_service_continues_ids_after_existing_runtime_records():
             )
         )
         session.commit()
-        service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
 
         event = service.append_review_event(
             analysis_run_id="AR-0002",
             queue_item_id="RQ-0005",
-            event={
-                "reviewer_id": "admin@local",
-                "action": "ACCEPT_PROXY",
-                "review_status": "ACCEPTED_EXCEPTION",
-                "resolution_status": "RESOLVED",
-                "review_reason": "proxy_reasonable",
-                "created_at": "2026-06-01T10:15:00",
-            },
+            event=ReviewEventCommand(
+                reviewer_id="admin@local",
+                action="ACCEPT_PROXY",
+                review_status="ACCEPTED_EXCEPTION",
+                resolution_status="RESOLVED",
+                review_reason="proxy_reasonable",
+                created_at="2026-06-01T10:15:00",
+            ),
         )
         applied = service.append_applied_result(
             analysis_run_id="AR-0002",
             queue_item_id="RQ-0005",
-            result={
-                "applied_value": "12300",
-                "applied_unit": "kWh",
-                "applied_policy": "ACCEPT_PROXY",
-                "applied_by": "admin@local",
-                "applied_at": "2026-06-01T10:16:00",
-            },
+            result=AppliedResultCommand(
+                applied_value="12300",
+                applied_unit="kWh",
+                applied_policy="ACCEPT_PROXY",
+                applied_by="admin@local",
+                applied_at="2026-06-01T10:16:00",
+            ),
         )
 
         assert event["review_event_id"] == "REV-0004"
         assert applied["applied_id"] == "APP-0004"
+
+
+def test_analysis_review_command_service_rejects_apply_before_review_resolution():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        with pytest.raises(InvalidAnalysisReviewTransition, match="requires a RESOLVED review state"):
+            service.append_applied_result(
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                result=AppliedResultCommand(
+                    applied_value="12300",
+                    applied_unit="kWh",
+                    applied_policy="ACCEPT_PROXY",
+                    applied_by="admin@local",
+                    applied_at="2026-06-01T10:16:00",
+                ),
+            )
+
+        assert session.query(AnalysisAppliedResult).count() == 0
+
+
+def test_analysis_review_command_service_rejects_apply_while_review_waits_for_evidence():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        service.append_review_event(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            event=ReviewEventCommand(
+                reviewer_id="admin@local",
+                action="REQUEST_EVIDENCE",
+                review_status="NEEDS_EVIDENCE",
+                resolution_status="RFI_PENDING",
+                review_reason="supplier evidence required",
+                comment="need meter backup",
+                created_at="2026-06-01T10:15:00",
+            ),
+        )
+
+        with pytest.raises(InvalidAnalysisReviewTransition, match="requires a RESOLVED review state"):
+            service.append_applied_result(
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                result=AppliedResultCommand(
+                    applied_value="12300",
+                    applied_unit="kWh",
+                    applied_policy="ACCEPT_PROXY",
+                    applied_by="admin@local",
+                    applied_at="2026-06-01T10:16:00",
+                ),
+            )
+
+        assert session.query(AnalysisAppliedResult).count() == 0
+
+
+def test_analysis_review_command_service_applies_after_resolved_review_event():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        event = command_service.append_review_event(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            event=ReviewEventCommand(
+                reviewer_id="admin@local",
+                action="ACCEPT_PROXY",
+                review_status="ACCEPTED_EXCEPTION",
+                resolution_status="RESOLVED",
+                review_reason="proxy_reasonable",
+                comment="accepted baseline proxy",
+                created_at="2026-06-01T10:15:00",
+            ),
+        )
+        applied = command_service.append_applied_result(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            result=AppliedResultCommand(
+                applied_value="12300",
+                applied_unit="kWh",
+                applied_policy="ACCEPT_PROXY",
+                applied_by="admin@local",
+                applied_at="2026-06-01T10:16:00",
+            ),
+        )
+
+        assert event["review_event_id"] == "REV-0001"
+        assert applied["applied_id"] == "APP-0001"
+        read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        comparison = read_service.get_review_queue_comparison("AR-0002", "RQ-0005")
+        assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
+        assert comparison["resolution_status"] == "RESOLVED"
+        assert comparison["final_value"] == "12300"
+        assert comparison["applied_policy"] == "ACCEPT_PROXY"
 
 
 def make_session():
