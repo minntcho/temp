@@ -6,6 +6,7 @@ from pathlib import Path
 from .generator import generate_db_seed_run
 from .injection_analysis import analyze_injection_batch
 from .injection_batches import generate_injection_batch
+from .manifest_validator import ManifestValidationError, validate_manifest_bundle
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,6 +38,10 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_injection.add_argument("--run-dir", type=Path, required=True)
     analyze_injection.add_argument("--batch-id", required=True)
     analyze_injection.set_defaults(handler=handle_analyze_injection)
+
+    validate = subparsers.add_parser("validate", help="Validate a generated artifact bundle manifest")
+    validate.add_argument("--run-dir", type=Path, required=True)
+    validate.set_defaults(handler=handle_validate)
 
     return parser
 
@@ -70,6 +75,22 @@ def handle_analyze_injection(args: argparse.Namespace) -> int:
     result = analyze_injection_batch(run_dir=args.run_dir, batch_id=args.batch_id)
     print(f"[OK] injection analysis generated: {args.run_dir.resolve() / 'analysis'}")
     print(f"[OK] analysis_run_id: {result.analysis_run_id}")
+    return 0
+
+
+def handle_validate(args: argparse.Namespace) -> int:
+    try:
+        result = validate_manifest_bundle(args.run_dir)
+    except ManifestValidationError as exc:
+        print(f"[ERROR] manifest validation failed: {args.run_dir.resolve()}")
+        for error in exc.errors:
+            print(f"[ERROR] {error}")
+        return 1
+
+    print(f"[OK] manifest validated: {args.run_dir.resolve()}")
+    print(f"[OK] bundle_id: {result.bundle_id}")
+    print(f"[OK] artifacts: {result.artifact_count}")
+    print(f"[OK] exports: {result.export_count}")
     return 0
 
 
