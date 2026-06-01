@@ -54,9 +54,10 @@ REVIEW_ACTION_TRANSITIONS: dict[str, tuple[str, str, bool]] = {
 
 
 class AnalysisReviewCommandService:
-    def __init__(self, db: Session, *, bundle_id: str | None = None) -> None:
+    def __init__(self, db: Session, *, bundle_id: str | None = None, autocommit: bool = True) -> None:
         self.db = db
         self.bundle_id = bundle_id
+        self.autocommit = autocommit
 
     def append_review_event(
         self,
@@ -81,8 +82,7 @@ class AnalysisReviewCommandService:
                 created_at=event.created_at,
             )
             self.db.add(review_event)
-            self.db.commit()
-            self.db.refresh(review_event)
+            self._persist(review_event)
             return review_event_to_dict(review_event)
         except Exception:
             self.db.rollback()
@@ -111,8 +111,7 @@ class AnalysisReviewCommandService:
                 applied_at=result.applied_at,
             )
             self.db.add(applied_result)
-            self.db.commit()
-            self.db.refresh(applied_result)
+            self._persist(applied_result)
             return applied_result_to_dict(applied_result)
         except Exception:
             self.db.rollback()
@@ -163,10 +162,7 @@ class AnalysisReviewCommandService:
                 )
                 self.db.add(applied_result)
 
-            self.db.commit()
-            self.db.refresh(review_event)
-            if applied_result is not None:
-                self.db.refresh(applied_result)
+            self._persist(review_event, *([applied_result] if applied_result is not None else []))
             return {
                 "review_event": review_event_to_dict(review_event),
                 "applied_result": applied_result_to_dict(applied_result) if applied_result is not None else None,
@@ -261,6 +257,14 @@ class AnalysisReviewCommandService:
         if self.bundle_id is None:
             raise ValueError("bundle_id is required for DB-backed analysis writes")
         return self.bundle_id
+
+    def _persist(self, *rows: object) -> None:
+        if self.autocommit:
+            self.db.commit()
+            for row in rows:
+                self.db.refresh(row)
+            return
+        self.db.flush()
 
     def _next_scoped_sequence(self, entity: type, id_attribute: str, prefix: str) -> int:
         max_sequence = 0

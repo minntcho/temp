@@ -1,6 +1,9 @@
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from database.connection import Base, engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from database.connection import Base
 from database.models import Product, ProductStructure, Submission, ActivityData, Company
 from services.rollup_service import RollupService
 from services.proxy_service import ProxyService
@@ -10,8 +13,14 @@ from datetime import datetime, timedelta
 # 테스트용 DB 세션 설정 (In-memory SQLite 권장)
 @pytest.fixture
 def db_session():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(bind=engine)
-    session = Session(bind=engine)
+    SessionLocal = sessionmaker(bind=engine)
+    session = SessionLocal()
     yield session
     session.close()
     Base.metadata.drop_all(bind=engine)
@@ -31,9 +40,9 @@ def test_rollup_logic(db_session: Session):
     db_session.add_all([struct1, struct2])
 
     # 탄소 배출량 세팅
-    sub_a = Submission(product_id=prod_a.product_id, total_tco2eq=5.0, workflow_status="ACCEPTED")
-    sub_b = Submission(product_id=prod_b.product_id, total_tco2eq=2.0, workflow_status="ACCEPTED")
-    sub_c = Submission(product_id=prod_c.product_id, total_tco2eq=1.0, workflow_status="ACCEPTED")
+    sub_a = Submission(product_id=prod_a.product_id, reporting_month="2026-06", total_tco2eq=5.0, workflow_status="ACCEPTED")
+    sub_b = Submission(product_id=prod_b.product_id, reporting_month="2026-06", total_tco2eq=2.0, workflow_status="ACCEPTED")
+    sub_c = Submission(product_id=prod_c.product_id, reporting_month="2026-06", total_tco2eq=1.0, workflow_status="ACCEPTED")
     db_session.add_all([sub_a, sub_b, sub_c])
     db_session.commit()
 
@@ -49,7 +58,7 @@ def test_proxy_allocation(db_session: Session):
     db_session.add(prod)
     db_session.flush()
     
-    sub = Submission(product_id=prod.product_id, workflow_status="DRAFT", deadline=past_date)
+    sub = Submission(product_id=prod.product_id, reporting_month="2026-06", workflow_status="DRAFT", deadline=past_date)
     db_session.add(sub)
     db_session.commit()
 
@@ -74,6 +83,7 @@ def test_edc_masking_schema():
 
     class MockSubmission:
         sub_id = 101
+        reporting_month = "2026-06"
         workflow_status = "ACCEPTED"
         dqr_level = "High"
         total_tco2eq = 45.5

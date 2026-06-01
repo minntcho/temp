@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -215,6 +216,27 @@ def test_reject_submission_uses_analysis_resolution_command_without_applied_resu
     assert {call["command"]["resolution_status"] for call in calls} == {"RFI_PENDING"}
     assert {call["command"]["review_reason"] for call in calls} == {"Need supplier evidence"}
     assert {call["command"]["applied_result"] for call in calls} == {None}
+
+
+def test_approve_submission_rolls_back_when_linked_analysis_queue_item_is_missing():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    stale_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0002").one()
+    stale_log.queue_item_id = "RQ-MISSING"
+    session.commit()
+
+    with pytest.raises(KeyError, match="RQ-MISSING"):
+        GovernanceService.approve_submission(
+            session,
+            submission.sub_id,
+            reviewer_id="buyer-admin@local",
+        )
+
+    session.rollback()
+    refreshed_submission = session.get(Submission, submission.sub_id)
+    assert refreshed_submission.workflow_status == "SUBMITTED"
+    assert session.query(AnalysisReviewEvent).count() == 0
+    assert session.query(AnalysisAppliedResult).count() == 0
 
 
 def create_pcf_runtime_submission(session):
