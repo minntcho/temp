@@ -6,13 +6,19 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from database.connection import Base
 from routes.auth import get_current_user
-from routes.analysis_runs import get_analysis_artifact_service, router
+from routes import analysis_runs as analysis_runs_route
+from routes.analysis_runs import get_analysis_artifact_service, get_analysis_read_service, router
+from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_artifact_service import AnalysisArtifactService
 from tools.synthetic_data.generator import generate_db_seed_run
 
@@ -295,6 +301,34 @@ def test_analysis_run_routes_return_404_for_missing_run():
         assert "AR-NOPE" in response.json()["detail"]
 
 
+def test_analysis_run_read_routes_can_select_db_projection(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        client = TestClient(app)
+
+        runs_response = client.get("/api/analysis-runs")
+        assert runs_response.status_code == 200
+        assert [row["analysis_run_id"] for row in runs_response.json()["items"]] == ["AR-0001", "AR-0002"]
+
+        results_response = client.get("/api/analysis-runs/AR-0002/initial-results")
+        assert results_response.status_code == 200
+        proxy_result = next(row for row in results_response.json()["items"] if row["reason_code"] == "missing_amount")
+        assert proxy_result["proxy_used"] == "true"
+        assert proxy_result["raw_value"] == ""
+
+        queue_response = client.get("/api/analysis-runs/AR-0002/review-queue")
+        assert queue_response.status_code == 200
+        assert len(queue_response.json()["items"]) == 3
+
+
 def test_review_event_routes_append_and_list_events():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_analysis_run(Path(tmpdir))
@@ -400,7 +434,9 @@ def test_apply_and_comparison_routes_return_final_result_view():
 def build_test_app(run_dir: Path) -> FastAPI:
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_analysis_artifact_service] = lambda: AnalysisArtifactService(run_dir)
+    service = AnalysisArtifactService(run_dir)
+    app.dependency_overrides[get_analysis_read_service] = lambda: service
+    app.dependency_overrides[get_analysis_artifact_service] = lambda: service
     app.dependency_overrides[get_current_user] = fake_tier0_user
     return app
 
@@ -418,4 +454,30 @@ def fake_tier0_user():
 def generate_analysis_run(base_dir: Path) -> Path:
     run_dir = base_dir / "anomaly_mvp_v1_seed_1"
     generate_db_seed_run(out_dir=run_dir, seed=1, profile_name="anomaly_mvp_v1")
+    return run_dir
+
+
+def make_session():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    return Session()
+
+
+def generate_analyzed_run(tmpdir: Path) -> Path:
+    from tools.synthetic_data.injection_analysis import analyze_injection_batch
+    from tools.synthetic_data.injection_batches import generate_injection_batch
+
+    run_dir = generate_analysis_run(tmpdir)
+    batch = generate_injection_batch(
+        run_dir=run_dir,
+        scenario_name="monthly_variation",
+        period="2026-06",
+        seed=42,
+    )
+    analyze_injection_batch(run_dir=run_dir, batch_id=batch.batch_id)
     return run_dir

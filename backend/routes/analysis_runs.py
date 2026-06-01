@@ -1,13 +1,31 @@
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from typing import Protocol
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from database.connection import SessionLocal
 from database.models import User
 from routes.auth import TierChecker
 from services.analysis_artifact_service import AnalysisArtifactService
+from services.analysis_db_service import AnalysisDbReadService
 
 router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
+
+ANALYSIS_READ_SOURCE_ENV = "ANALYSIS_READ_SOURCE"
+ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
+
+
+class AnalysisReadService(Protocol):
+    def list_runs(self) -> list[dict[str, str]]: ...
+
+    def list_initial_results(self, analysis_run_id: str) -> list[dict[str, str]]: ...
+
+    def list_review_queue_items(self, analysis_run_id: str) -> list[dict[str, str]]: ...
 
 
 class ReviewEventCreate(BaseModel):
@@ -32,9 +50,28 @@ def get_analysis_artifact_service() -> AnalysisArtifactService:
     return AnalysisArtifactService.from_environment()
 
 
+def open_analysis_db_session() -> Session:
+    return SessionLocal()
+
+
+def get_analysis_read_service() -> Iterator[AnalysisReadService]:
+    read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
+    if read_source in {"artifact", "artifacts"}:
+        yield get_analysis_artifact_service()
+        return
+    if read_source == "db":
+        db = open_analysis_db_session()
+        try:
+            yield AnalysisDbReadService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
+        finally:
+            db.close()
+        return
+    raise ValueError(f"unsupported analysis read source: {read_source}")
+
+
 @router.get("")
 def list_analysis_runs(
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisReadService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -46,7 +83,7 @@ def list_analysis_runs(
 @router.get("/{analysis_run_id}/initial-results")
 def list_initial_analysis_results(
     analysis_run_id: str,
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisReadService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
@@ -60,7 +97,7 @@ def list_initial_analysis_results(
 @router.get("/{analysis_run_id}/review-queue")
 def list_review_queue_items(
     analysis_run_id: str,
-    service: AnalysisArtifactService = Depends(get_analysis_artifact_service),
+    service: AnalysisReadService = Depends(get_analysis_read_service),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
