@@ -457,6 +457,38 @@ def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
+def test_analysis_run_db_review_event_route_uses_authenticated_reviewer_identity(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = lambda: fake_tier0_user("authenticated@local")
+        app.dependency_overrides[get_analysis_artifact_service] = fail_if_artifact_service_is_used
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/review-events",
+            json={
+                "reviewer_id": "spoofed@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+
+        assert response.status_code == 201
+        assert response.json()["reviewer_id"] == "authenticated@local"
+        assert session.query(AnalysisReviewEvent).one().reviewer_id == "authenticated@local"
+
+
 def test_analysis_run_db_review_event_route_rejects_mismatched_action_transition(monkeypatch):
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
@@ -580,6 +612,38 @@ def test_analysis_run_db_resolve_route_records_review_and_apply_in_one_request(m
         assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
         assert comparison["final_value"] == "12300"
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+def test_analysis_run_db_resolve_route_uses_authenticated_reviewer_identity(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = lambda: fake_tier0_user("authenticated@local")
+        app.dependency_overrides[get_analysis_artifact_service] = fail_if_artifact_service_is_used
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0002/review-queue/RQ-0005/resolve",
+            json={
+                "reviewer_id": "spoofed@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-06-01T10:15:00",
+            },
+        )
+
+        assert response.status_code == 201
+        assert response.json()["review_event"]["reviewer_id"] == "authenticated@local"
+        assert session.query(AnalysisReviewEvent).one().reviewer_id == "authenticated@local"
 
 
 def test_analysis_run_db_resolve_route_rejects_mismatched_action_transition(monkeypatch):
@@ -728,14 +792,16 @@ def build_test_app(run_dir: Path) -> FastAPI:
     return app
 
 
-def fake_tier0_user():
+def fake_tier0_user(email: str = "admin@local"):
     class Company:
         tier_level = 0
 
     class User:
         company = Company()
 
-    return User()
+    user = User()
+    user.email = email
+    return user
 
 
 def fail_if_artifact_service_is_used():

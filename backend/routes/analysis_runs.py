@@ -166,10 +166,11 @@ def append_review_event(
 ):
     try:
         if isinstance(service, AnalysisReviewCommandService):
+            event = payload.model_copy(update={"reviewer_id": current_user.email})
             return service.append_review_event(
                 analysis_run_id=analysis_run_id,
                 queue_item_id=queue_item_id,
-                event=payload,
+                event=event,
             )
         return service.append_review_event(
             analysis_run_id=analysis_run_id,
@@ -232,10 +233,11 @@ def resolve_review_item(
             detail="Review resolution command requires DB-backed analysis source",
         )
     try:
+        command = payload.model_copy(update={"reviewer_id": current_user.email})
         return service.resolve_review_item(
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
-            command=payload,
+            command=command,
         )
     except InvalidAnalysisReviewTransition as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
