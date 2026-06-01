@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -149,6 +150,55 @@ def test_analysis_review_command_service_rejects_mismatched_review_event_action_
 
         assert session.query(AnalysisReviewEvent).count() == 0
         assert session.query(AnalysisAppliedResult).count() == 0
+
+
+def test_analysis_review_command_service_can_validate_with_custom_rule_catalog():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        run_dir = generate_analyzed_run(Path(tmpdir))
+        import_analysis_artifact_bundle(session, run_dir)
+        rules_path = Path(tmpdir) / "analysis_review_transitions.json"
+        rules_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": "analysis_review_transitions.v1",
+                    "rules": [
+                        {
+                            "action": "ESCALATE_TO_MANAGER",
+                            "review_status": "NEEDS_MANAGER_REVIEW",
+                            "resolution_status": "ESCALATED",
+                            "allows_applied_result": False,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        command_service = AnalysisReviewCommandService(
+            session,
+            bundle_id="anomaly_mvp_v1_seed_1",
+            transition_rules_path=rules_path,
+        )
+
+        with pytest.raises(
+            InvalidAnalysisReviewTransition,
+            match="ESCALATE_TO_MANAGER requires NEEDS_MANAGER_REVIEW/ESCALATED",
+        ):
+            command_service.append_review_event(
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                event=ReviewEventCommand(
+                    reviewer_id="admin@local",
+                    action="ESCALATE_TO_MANAGER",
+                    review_status="NEEDS_MANAGER_REVIEW",
+                    resolution_status="RESOLVED",
+                    review_reason="manager review required",
+                    comment="custom rule catalog applies",
+                    created_at="2026-06-01T10:15:00",
+                ),
+            )
+
+        assert session.query(AnalysisReviewEvent).count() == 0
 
 
 def test_analysis_review_command_service_appends_applied_result_and_builds_comparison():

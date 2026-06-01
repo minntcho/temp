@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import BaseModel
 from sqlalchemy.orm import Query, Session
 
@@ -9,6 +11,10 @@ from database.models import (
     AnalysisReviewQueueItem,
 )
 from services.analysis_db_service import applied_result_to_dict, review_event_to_dict
+from services.analysis_review_transition_rules import (
+    AnalysisReviewTransitionRule,
+    load_analysis_review_transition_rules,
+)
 
 
 class InvalidAnalysisReviewTransition(ValueError):
@@ -44,20 +50,24 @@ class ResolveReviewItemCommand(BaseModel):
     applied_result: AppliedResultCommand | None = None
 
 
-REVIEW_ACTION_TRANSITIONS: dict[str, tuple[str, str, bool]] = {
-    "ACCEPT_PROXY": ("ACCEPTED_EXCEPTION", "RESOLVED", True),
-    "APPROVE_SUBMISSION": ("HUMAN_CONFIRMED", "RESOLVED", True),
-    "CORRECT_VALUE": ("CORRECTED", "RESOLVED", True),
-    "REJECT_SUBMISSION": ("NEEDS_EVIDENCE", "RFI_PENDING", False),
-    "REQUEST_EVIDENCE": ("NEEDS_EVIDENCE", "RFI_PENDING", False),
-}
-
-
 class AnalysisReviewCommandService:
-    def __init__(self, db: Session, *, bundle_id: str | None = None, autocommit: bool = True) -> None:
+    def __init__(
+        self,
+        db: Session,
+        *,
+        bundle_id: str | None = None,
+        autocommit: bool = True,
+        transition_rules_path: str | Path | None = None,
+        transition_rules: dict[str, AnalysisReviewTransitionRule] | None = None,
+    ) -> None:
+        if transition_rules_path is not None and transition_rules is not None:
+            raise ValueError("provide transition_rules_path or transition_rules, not both")
         self.db = db
         self.bundle_id = bundle_id
         self.autocommit = autocommit
+        if transition_rules is None:
+            transition_rules = load_analysis_review_transition_rules(transition_rules_path)
+        self._transition_rules = transition_rules
 
     def append_review_event(
         self,
@@ -231,20 +241,19 @@ class AnalysisReviewCommandService:
         has_applied_result: bool,
     ) -> None:
         action = action.upper()
-        transition = REVIEW_ACTION_TRANSITIONS.get(action)
+        transition = self._transition_rules.get(action)
         if transition is None:
             return
 
-        expected_review_status, expected_resolution_status, allows_applied_result = transition
         if (review_status, resolution_status) != (
-            expected_review_status,
-            expected_resolution_status,
+            transition.review_status,
+            transition.resolution_status,
         ):
             raise InvalidAnalysisReviewTransition(
-                f"{action} requires {expected_review_status}/{expected_resolution_status}; "
+                f"{action} requires {transition.review_status}/{transition.resolution_status}; "
                 f"got {review_status}/{resolution_status}"
             )
-        if has_applied_result and not allows_applied_result:
+        if has_applied_result and not transition.allows_applied_result:
             raise InvalidAnalysisReviewTransition(f"{action} does not allow applied result")
 
     def _scoped(self, query: Query) -> Query:
