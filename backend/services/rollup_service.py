@@ -2,6 +2,21 @@ from sqlalchemy.orm import Session
 from database.models import Product, ProductStructure, Submission
 
 class RollupService:
+    LEGACY_ROLLUP_AUTHORITY = {
+        "rollup_authority": "legacy_fallback",
+        "rollup_source": "legacy_submission_total_tco2eq",
+        "rollup_source_filter": "Submission.workflow_status == ACCEPTED",
+        "target_authority": "AcceptedEmission",
+    }
+
+    @staticmethod
+    def calculate_legacy_submission_rollup(db: Session, product_id: int) -> dict[str, float | int | str]:
+        return {
+            "product_id": product_id,
+            "total_rollup_tco2eq": RollupService.calculate_rollup(db, product_id),
+            **RollupService.LEGACY_ROLLUP_AUTHORITY,
+        }
+
     @staticmethod
     def calculate_rollup(db: Session, product_id: int) -> float:
         """

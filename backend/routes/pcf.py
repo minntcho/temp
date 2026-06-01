@@ -81,8 +81,4 @@ def get_product_rollup(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    total_pcf = RollupService.calculate_rollup(db, product_id)
-    return {
-        "product_id": product_id,
-        "total_rollup_tco2eq": total_pcf,
-    }
+    return RollupService.calculate_legacy_submission_rollup(db, product_id)
