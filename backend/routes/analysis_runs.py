@@ -22,6 +22,7 @@ from services.analysis_review_command_service import (
 
 router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
 
+ANALYSIS_ACCESS_MODE_ENV = "ANALYSIS_ACCESS_MODE"
 ANALYSIS_READ_SOURCE_ENV = "ANALYSIS_READ_SOURCE"
 ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
 ANALYSIS_ARTIFACT_WRITE_MODE_ENV = "ANALYSIS_ARTIFACT_WRITE_MODE"
@@ -63,8 +64,19 @@ def open_analysis_db_session() -> Session:
     return SessionLocal()
 
 
-def get_analysis_read_service() -> Iterator[AnalysisService]:
+def get_analysis_source() -> str:
     read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
+    access_mode = os.getenv(ANALYSIS_ACCESS_MODE_ENV, "legacy").strip().lower()
+    if access_mode == "runtime" and read_source in {"artifact", "artifacts"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Runtime analysis access mode requires ANALYSIS_READ_SOURCE=db",
+        )
+    return read_source
+
+
+def get_analysis_read_service() -> Iterator[AnalysisService]:
+    read_source = get_analysis_source()
     if read_source in {"artifact", "artifacts"}:
         yield get_analysis_artifact_service()
         return
@@ -79,7 +91,7 @@ def get_analysis_read_service() -> Iterator[AnalysisService]:
 
 
 def get_analysis_write_service() -> Iterator[AnalysisArtifactWriteService | AnalysisReviewCommandService]:
-    read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
+    read_source = get_analysis_source()
     if read_source in {"artifact", "artifacts"}:
         write_mode = os.getenv(ANALYSIS_ARTIFACT_WRITE_MODE_ENV, "").strip().lower()
         if write_mode not in {"replay", "test"}:

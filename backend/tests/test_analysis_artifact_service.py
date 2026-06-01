@@ -366,10 +366,59 @@ def test_artifact_source_allows_explicit_test_write_mode(monkeypatch):
         assert [item["review_event_id"] for item in events_response.json()["items"]] == ["REV-0001"]
 
 
+def test_runtime_access_mode_does_not_allow_artifact_read_source(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.setenv("ANALYSIS_ACCESS_MODE", "runtime")
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "artifact")
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_RUN_DIR", str(run_dir))
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        client = TestClient(app)
+
+        response = client.get("/api/analysis-runs")
+
+        assert response.status_code == 409
+        assert "Runtime analysis access mode requires ANALYSIS_READ_SOURCE=db" in response.json()["detail"]
+
+
+def test_runtime_access_mode_does_not_allow_artifact_write_source(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.setenv("ANALYSIS_ACCESS_MODE", "runtime")
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "artifact")
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_RUN_DIR", str(run_dir))
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_WRITE_MODE", "test")
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = fake_tier0_user
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        assert response.status_code == 409
+        assert "Runtime analysis access mode requires ANALYSIS_READ_SOURCE=db" in response.json()["detail"]
+
+
 def test_analysis_run_read_routes_can_select_db_projection(monkeypatch):
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_ACCESS_MODE", "runtime")
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
@@ -398,6 +447,7 @@ def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        monkeypatch.setenv("ANALYSIS_ACCESS_MODE", "runtime")
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)

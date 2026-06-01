@@ -408,8 +408,12 @@ Make runtime analysis APIs DB-backed by default and expose artifact replay/impor
 Current temporary substitute:
 
 ```text
+ANALYSIS_ACCESS_MODE=legacy|runtime
 ANALYSIS_READ_SOURCE=artifact|db
+ANALYSIS_ARTIFACT_WRITE_MODE=replay|test
 ```
+
+`ANALYSIS_ACCESS_MODE=runtime` requires `ANALYSIS_READ_SOURCE=db`. Artifact reads remain available in the legacy transitional mode, and artifact writes require explicit replay or test mode.
 
 Trigger to implement:
 
