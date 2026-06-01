@@ -66,6 +66,7 @@ class AnalysisReviewCommandService:
     ) -> dict[str, str]:
         try:
             self._get_queue_item(analysis_run_id, queue_item_id)
+            self._validate_review_event_command(event)
             review_event = AnalysisReviewEvent(
                 synthetic_bundle_id=self._required_bundle_id(),
                 review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
@@ -209,22 +210,45 @@ class AnalysisReviewCommandService:
             return latest_event.review_status, latest_event.resolution_status
         return queue_item.review_status, queue_item.resolution_status
 
+    def _validate_review_event_command(self, event: ReviewEventCommand) -> None:
+        self._validate_review_transition(
+            action=event.action,
+            review_status=event.review_status,
+            resolution_status=event.resolution_status,
+            has_applied_result=False,
+        )
+
     def _validate_resolution_command(self, command: ResolveReviewItemCommand) -> None:
-        action = command.action.upper()
+        self._validate_review_transition(
+            action=command.action,
+            review_status=command.review_status,
+            resolution_status=command.resolution_status,
+            has_applied_result=command.applied_result is not None,
+        )
+
+    def _validate_review_transition(
+        self,
+        *,
+        action: str,
+        review_status: str,
+        resolution_status: str,
+        has_applied_result: bool,
+    ) -> None:
+        action = action.upper()
         transition = REVIEW_ACTION_TRANSITIONS.get(action)
         if transition is None:
             return
 
         expected_review_status, expected_resolution_status, allows_applied_result = transition
-        if (command.review_status, command.resolution_status) != (
+        if (review_status, resolution_status) != (
             expected_review_status,
             expected_resolution_status,
         ):
             raise InvalidAnalysisReviewTransition(
                 f"{action} requires {expected_review_status}/{expected_resolution_status}; "
-                f"got {command.review_status}/{command.resolution_status}"
+                f"got {review_status}/{resolution_status}"
             )
-        if command.applied_result is not None and not allows_applied_result:
+        if has_applied_result and not allows_applied_result:
             raise InvalidAnalysisReviewTransition(f"{action} does not allow applied result")
 
     def _scoped(self, query: Query) -> Query:

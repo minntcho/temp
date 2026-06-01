@@ -123,6 +123,34 @@ def test_analysis_review_command_service_appends_review_events_and_projects_queu
         assert queue_item["resolution_status"] == "RESOLVED"
 
 
+def test_analysis_review_command_service_rejects_mismatched_review_event_action_transition():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+
+        with pytest.raises(
+            InvalidAnalysisReviewTransition,
+            match="REQUEST_EVIDENCE requires NEEDS_EVIDENCE/RFI_PENDING",
+        ):
+            command_service.append_review_event(
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                event=ReviewEventCommand(
+                    reviewer_id="admin@local",
+                    action="REQUEST_EVIDENCE",
+                    review_status="NEEDS_EVIDENCE",
+                    resolution_status="RESOLVED",
+                    review_reason="supplier evidence required",
+                    comment="need meter backup",
+                    created_at="2026-06-01T10:15:00",
+                ),
+            )
+
+        assert session.query(AnalysisReviewEvent).count() == 0
+        assert session.query(AnalysisAppliedResult).count() == 0
+
+
 def test_analysis_review_command_service_appends_applied_result_and_builds_comparison():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()

@@ -169,6 +169,8 @@ def append_review_event(
             queue_item_id=queue_item_id,
             event=payload.model_dump(),
         )
+    except InvalidAnalysisReviewTransition as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
