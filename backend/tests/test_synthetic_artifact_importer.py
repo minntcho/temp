@@ -14,7 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import ActivityData, Company, Submission, ValidationLog
+from database.models import ActivityData, Company, Submission, SyntheticImportBatch, ValidationLog
 from services.synthetic_artifact_importer import import_synthetic_artifact_bundle
 
 
@@ -31,6 +31,7 @@ def test_import_synthetic_artifact_bundle_validates_manifest_before_seed_import(
         assert session.query(Submission).count() == 0
         assert session.query(ActivityData).count() == 0
         assert session.query(ValidationLog).count() == 0
+        assert session.query(SyntheticImportBatch).count() == 0
 
 
 def test_import_synthetic_artifact_bundle_imports_db_seed_and_returns_audit_context():
@@ -47,15 +48,39 @@ def test_import_synthetic_artifact_bundle_imports_db_seed_and_returns_audit_cont
         assert result.record_counts["companies"] == 3
         assert result.record_counts["submissions"] == 6
         assert result.validated_artifact_count == 7
+        assert result.imported_at is not None
         assert result.audit_record == {
             "bundle_id": "review_smoke_seed_1",
             "manifest_hash": result.manifest_hash,
             "import_policy": "replace_bundle",
             "import_status": "IMPORTED",
+            "imported_at": result.imported_at.isoformat(),
             "row_counts": result.record_counts,
             "error_summary": None,
         }
         assert session.query(Company).filter_by(company_id=9001).one().company_name == "LG Energy Solution Synthetic"
+        audit = session.query(SyntheticImportBatch).filter_by(bundle_id="review_smoke_seed_1").one()
+        assert audit.manifest_hash == result.manifest_hash
+        assert audit.import_policy == "replace_bundle"
+        assert audit.import_status == "IMPORTED"
+        assert audit.row_counts == result.record_counts
+        assert audit.error_summary is None
+        assert audit.imported_at == result.imported_at
+
+
+def test_import_synthetic_artifact_bundle_upserts_audit_row_for_same_bundle():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        session = make_session()
+
+        first = import_synthetic_artifact_bundle(session, run_dir)
+        second = import_synthetic_artifact_bundle(session, run_dir)
+
+        assert first.manifest_hash == second.manifest_hash
+        assert session.query(SyntheticImportBatch).count() == 1
+        audit = session.query(SyntheticImportBatch).filter_by(bundle_id="review_smoke_seed_1").one()
+        assert audit.row_counts == second.record_counts
+        assert audit.imported_at == second.imported_at
 
 
 def test_import_synthetic_artifact_bundle_rejects_missing_required_db_seed_artifact():

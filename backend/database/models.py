@@ -237,3 +237,15 @@ class AuditLog(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     
     submission = relationship("Submission", back_populates="audit_log")
+
+
+class SyntheticImportBatch(Base):
+    __tablename__ = "synthetic_import_batches"
+
+    bundle_id = Column(String(100), primary_key=True, index=True)
+    manifest_hash = Column(String(64), nullable=False)
+    import_policy = Column(String(50), nullable=False)
+    import_status = Column(String(20), nullable=False)
+    imported_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    row_counts = Column(JSON, nullable=False)
+    error_summary = Column(Text, nullable=True)
