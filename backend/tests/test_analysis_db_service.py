@@ -14,7 +14,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import AnalysisAppliedResult, AnalysisReviewEvent
+from database.models import AnalysisAppliedResult, AnalysisReviewEvent, InitialAnalysisResult
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_review_command_service import (
@@ -419,6 +419,69 @@ def test_analysis_review_command_service_applies_after_resolved_review_event():
         assert comparison["applied_policy"] == "ACCEPT_PROXY"
 
 
+def test_review_decision_does_not_mutate_initial_analysis_result():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
+        initial_result = (
+            session.query(InitialAnalysisResult)
+            .filter_by(
+                synthetic_bundle_id="anomaly_mvp_v1_seed_1",
+                analysis_run_id="AR-0002",
+                initial_result_id="IAR-0006",
+            )
+            .one()
+        )
+        initial_snapshot = (
+            initial_result.raw_value,
+            initial_result.normalized_value,
+            initial_result.auto_status,
+            initial_result.score,
+            initial_result.severity,
+            initial_result.reason_code,
+            initial_result.proxy_used,
+            initial_result.proxy_value,
+            initial_result.proxy_reason,
+        )
+
+        result = command_service.resolve_review_item(
+            analysis_run_id="AR-0002",
+            queue_item_id="RQ-0005",
+            command=ResolveReviewItemCommand(
+                reviewer_id="admin@local",
+                action="CORRECT_VALUE",
+                review_status="CORRECTED",
+                resolution_status="RESOLVED",
+                review_reason="manual_correction",
+                comment="corrected reviewed value",
+                created_at="2026-06-01T10:15:00",
+                applied_result=AppliedResultCommand(
+                    applied_value="99999",
+                    applied_unit="kWh",
+                    applied_policy="CORRECT_VALUE",
+                    applied_by="admin@local",
+                    applied_at="2026-06-01T10:16:00",
+                ),
+            ),
+        )
+        session.refresh(initial_result)
+
+        assert result["applied_result"]["initial_result_id"] == "IAR-0006"
+        assert result["applied_result"]["applied_value"] == "99999"
+        assert (
+            initial_result.raw_value,
+            initial_result.normalized_value,
+            initial_result.auto_status,
+            initial_result.score,
+            initial_result.severity,
+            initial_result.reason_code,
+            initial_result.proxy_used,
+            initial_result.proxy_value,
+            initial_result.proxy_reason,
+        ) == initial_snapshot
+
+
 def test_analysis_review_command_service_resolves_review_item_with_single_command():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
@@ -458,7 +521,7 @@ def test_analysis_review_command_service_resolves_review_item_with_single_comman
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
-def test_analysis_review_command_service_rolls_back_resolution_when_apply_is_invalid():
+def test_request_evidence_does_not_allow_applied_result():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
