@@ -8,6 +8,7 @@
     "test:api-client": "node scripts/api-client.test.cjs",
     "test:auth-model": "node scripts/auth-model.test.cjs",
     "test:compose-inspection-build-arg": "node scripts/compose-inspection-build-arg.test.cjs",
+    "test:console-shell": "node scripts/console-shell.test.cjs",
     "test:dashboard-mode": "node scripts/dashboard-mode.test.cjs",
     "test:dashboard-page-env": "node scripts/dashboard-page-env.test.cjs",
     "test:emission-comparison": "node scripts/emission-comparison-model.test.cjs",
@@ -22,6 +23,7 @@
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-dialog": "^1.1.15",
+    "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-label": "^2.0.2",
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-slot": "^1.2.4",
