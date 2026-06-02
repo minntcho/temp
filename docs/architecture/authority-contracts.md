@@ -317,8 +317,8 @@ This section is a placeholder commitment, not a v1 design.
 
 - **WORM DB triggers.** The installed trigger source is `backend/database/worm_triggers.py`.
   It covers accepted `submissions`, accepted `activity_data` rows, and append-only
-  `audit_trail` records. `backend/database/triggers.sql` is no longer the installed
-  source and is tracked as a deletion candidate.
+  `audit_trail` records. The legacy `backend/database/triggers.sql` reference has
+  been retired; startup trigger installation uses the Python definitions.
 - **IdP / invite-based provisioning.** §1.5 only fixes the *contract* (register =
   unprivileged). Whether authority is granted via IdP, invite, or admin console is a
   later decision.
