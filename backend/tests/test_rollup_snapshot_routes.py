@@ -16,6 +16,7 @@ from database.connection import Base, get_db
 from database.models import AcceptedEmission, Product, ProductStructure, RollupSnapshot, RollupSnapshotItem, Submission
 from main import app
 from routes.auth import get_current_user
+from services.rollup_snapshot_command_service import RollupSnapshotCommandService
 
 
 def test_create_rollup_snapshot_route_uses_authenticated_user_and_command_boundary():
@@ -98,6 +99,76 @@ def test_create_rollup_snapshot_route_rejects_supplier_tier_user():
     assert response.status_code == 403
     assert session.query(RollupSnapshot).count() == 0
     assert session.query(RollupSnapshotItem).count() == 0
+
+
+def test_mark_ready_for_review_route_uses_authenticated_user():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/ready-for-review",
+            json={
+                "changed_at": "2026-06-02T11:00:00",
+                "changed_by": "payload-spoof@local",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["status"] == "READY_FOR_REVIEW"
+    assert payload["data"]["status_changed_by"] == "buyer-admin@local"
+    assert payload["data"]["status_changed_at"] == "2026-06-02T11:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "READY_FOR_REVIEW"
+    assert row.status_changed_by == "buyer-admin@local"
+
+
+def test_mark_ready_for_review_route_rejects_invalid_transition():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/ready-for-review",
+            json={"changed_at": "2026-06-02T11:05:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "READY_FOR_REVIEW" in response.json()["detail"]
 
 
 def create_product_tree_with_accepted_emissions(session):

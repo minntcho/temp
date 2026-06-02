@@ -15,6 +15,10 @@ class RollupSnapshotCreationError(ValueError):
     pass
 
 
+class InvalidRollupSnapshotTransition(ValueError):
+    pass
+
+
 class RollupSnapshotCommandService:
     @staticmethod
     def create_for_product(
@@ -53,6 +57,8 @@ class RollupSnapshotCommandService:
                 status="DRAFT",
                 created_by=created_by,
                 created_at=created_at,
+                status_changed_by=created_by,
+                status_changed_at=created_at,
             )
             db.add(snapshot)
             db.flush()
@@ -78,6 +84,38 @@ class RollupSnapshotCommandService:
             db.commit()
             db.refresh(snapshot)
             return rollup_snapshot_to_dict(snapshot, item_count=len(included_items))
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def mark_ready_for_review(
+        db: Session,
+        snapshot_id: str,
+        *,
+        changed_by: str,
+        changed_at: str,
+    ) -> dict[str, int | float | str | None]:
+        try:
+            snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
+            if snapshot is None:
+                raise KeyError(f"rollup snapshot not found: {snapshot_id}")
+            if snapshot.status != "DRAFT":
+                raise InvalidRollupSnapshotTransition(
+                    f"rollup snapshot {snapshot_id} cannot transition from {snapshot.status} to READY_FOR_REVIEW"
+                )
+
+            item_count = (
+                db.query(RollupSnapshotItem)
+                .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
+                .count()
+            )
+            snapshot.status = "READY_FOR_REVIEW"
+            snapshot.status_changed_by = changed_by
+            snapshot.status_changed_at = changed_at
+            db.commit()
+            db.refresh(snapshot)
+            return rollup_snapshot_to_dict(snapshot, item_count=item_count)
         except Exception:
             db.rollback()
             raise
@@ -173,7 +211,7 @@ class RollupSnapshotCommandService:
         return max_sequence + 1
 
 
-def rollup_snapshot_to_dict(snapshot: RollupSnapshot, *, item_count: int) -> dict[str, int | float | str]:
+def rollup_snapshot_to_dict(snapshot: RollupSnapshot, *, item_count: int) -> dict[str, int | float | str | None]:
     return {
         "snapshot_id": snapshot.snapshot_id,
         "product_id": snapshot.product_id,
@@ -183,5 +221,7 @@ def rollup_snapshot_to_dict(snapshot: RollupSnapshot, *, item_count: int) -> dic
         "status": snapshot.status,
         "created_by": snapshot.created_by,
         "created_at": snapshot.created_at,
+        "status_changed_by": snapshot.status_changed_by,
+        "status_changed_at": snapshot.status_changed_at,
         "item_count": item_count,
     }

@@ -374,6 +374,8 @@ class RollupSnapshot(Base):
     status = Column(String(40), default="DRAFT", nullable=False)
     created_by = Column(String(100), nullable=False)
     created_at = Column(String(32), nullable=False)
+    status_changed_by = Column(String(100), nullable=True)
+    status_changed_at = Column(String(32), nullable=True)
 
 
 class RollupSnapshotItem(Base):

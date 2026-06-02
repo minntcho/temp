@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -117,6 +118,61 @@ def test_rollup_snapshot_items_freeze_values_after_source_emission_changes():
     snapshot = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == result["snapshot_id"]).one()
     assert child_item.scaled_value_tco2eq == 20.0
     assert snapshot.total_tco2eq == 25.0
+
+
+def test_marks_draft_rollup_snapshot_ready_for_review():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+
+    result = RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+
+    assert result["snapshot_id"] == "RS-0001"
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["status_changed_by"] == "buyer-admin@local"
+    assert result["status_changed_at"] == "2026-06-02T11:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "READY_FOR_REVIEW"
+    assert row.status_changed_by == "buyer-admin@local"
+    assert row.status_changed_at == "2026-06-02T11:00:00"
+
+
+def test_rejects_ready_for_review_transition_from_non_draft_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+
+    with pytest.raises(ValueError, match="READY_FOR_REVIEW"):
+        RollupSnapshotCommandService.mark_ready_for_review(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T11:05:00",
+        )
 
 
 def create_product_tree_with_accepted_emissions(session):
