@@ -194,7 +194,7 @@ ValidationLog.status must not override review state projected from runtime revie
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` | Creates accepted-emission records from eligible reviewed submissions | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
-| `RollupSnapshot` / `RollupSnapshotItem` / `backend/services/rollup_snapshot_command_service.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation is behind a command service; API exposure and approval/publish transitions remain deferred. |
+| `RollupSnapshot` / `RollupSnapshotItem` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation is exposed through a Tier 0 route and remains behind the command service; approval/publish transitions remain deferred. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
 
 ## Policy Invariants
@@ -402,7 +402,7 @@ RollupSnapshotCommandService
 
 Remaining trigger:
 
-Rollup snapshots need API exposure, review/approval transitions, and publish semantics.
+Rollup snapshots need review/approval transitions and publish semantics.
 
 ### Artifact API split
 
