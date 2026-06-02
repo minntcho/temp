@@ -13,7 +13,6 @@ This registry tracks old paths that remain after runtime authority cutover. A ro
 
 | Candidate | Current role | Keep reason | Delete condition | Protecting tests |
 |---|---|---|---|---|
-| `backend/database/triggers.sql` | Legacy SQL trigger reference file. | Useful as comparison material during PR8a review. | Delete after `backend/database/worm_triggers.py` is merged and deployment docs point to Python trigger bootstrap. | `backend/tests/test_worm_trigger_service.py` |
 | `backend/database/connection.py:init_triggers` | Startup compatibility wrapper around installed WORM triggers. | `schema_bootstrap_service` still calls this wrapper. | Inline wrapper can shrink only after trigger bootstrap moves to a deployment-owned migration or explicit startup service. | `backend/tests/test_schema_bootstrap_service.py`, `backend/tests/test_worm_trigger_service.py` |
 | `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact` | Explicit legacy/replay analysis access switch. | Needed for generator artifact replay and tests that prove replay state is not live authority. | Delete or move behind a dedicated replay route after runtime DB routes have no artifact fallback consumers. | `backend/tests/test_analysis_artifact_service.py` |
 | `backend/services/analysis_artifact_service.py` | Artifact replay reader/writer service. | Preserves generator contract and replay workflows. | Move out of runtime routes when dedicated replay/import/export routes exist. | `backend/tests/test_analysis_artifact_service.py` |
@@ -22,3 +21,9 @@ This registry tracks old paths that remain after runtime authority cutover. A ro
 | `database.models.ValidationLog` | Legacy bridge model between submissions and analysis runtime queue items. | Holds submission-to-analysis references during transition. | Delete or rename after `Submission` and analysis runtime objects have direct stable associations and X-resolution no longer depends on bridge payloads. | `backend/tests/test_pcf_analysis_runtime.py`, `backend/tests/test_governance_analysis_events.py` |
 | `database.models.AuditLog` | Legacy integrity compatibility log. | Existing code still writes compatibility hash while `AuditTrail` is canonical. | Delete after all integrity verify/read paths and seed data use `AuditTrail` only. | `backend/tests/test_governance_analysis_events.py` |
 | `SCHEMA_BOOTSTRAP_MODE=legacy` | Explicit opt-in for startup `create_all()` and `sync_schema()`. | Local or transitional deployments may still need legacy bootstrap while Alembic coverage is audited. | Delete after deployment scripts and CI run migrations out of process or default migrations startup consistently. | `backend/tests/test_schema_bootstrap_service.py` |
+
+## Retired Candidates
+
+| Candidate | Retired in | Reason | Protecting tests |
+|---|---|---|---|
+| `backend/database/triggers.sql` | PR10 | `backend/database/worm_triggers.py` is the installed trigger source, deployment-facing docs point to Python trigger bootstrap, and no startup path loads the SQL reference file. | `backend/tests/test_worm_trigger_service.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |

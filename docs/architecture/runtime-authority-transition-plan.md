@@ -251,10 +251,9 @@ Startup schema bootstrap is selected by `SCHEMA_BOOTSTRAP_MODE`:
 
 WORM trigger bootstrap source:
 
-| Source | Role |
-|---|---|
-| `backend/database/worm_triggers.py` | Installed startup trigger definitions. |
-| `backend/database/triggers.sql` | Legacy reference file; not loaded by startup. |
+`backend/database/worm_triggers.py` is the installed startup trigger source.
+The legacy `backend/database/triggers.sql` reference file has been retired and is
+not loaded by startup.
 
 `SCHEMA_BOOTSTRAP_MODE=migrations` fails closed when trigger installation fails.
 This avoids silently continuing after a replacement failure leaves trigger
