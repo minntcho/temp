@@ -1,9 +1,12 @@
 import os
 import re
 from pathlib import Path
+
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+from database.worm_triggers import install_worm_triggers
 
 load_dotenv()
 
@@ -19,7 +22,7 @@ engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
-# DB 세션 의존성
+
 def get_db():
     db = SessionLocal()
     try:
@@ -28,40 +31,17 @@ def get_db():
         db.close()
 
 
-def init_triggers():
+def init_triggers(*, fail_on_error: bool = False) -> bool:
     """
-    [WORM 2차 방어선] MySQL 트리거를 생성하여 ACCEPTED 상태의 데이터 수정을 원천 차단.
+    Install WORM trigger defense for accepted submissions, accepted activity rows,
+    and audit trail append-only records.
     """
-    trigger_sql_update = """
-    CREATE TRIGGER IF NOT EXISTS before_submission_update
-    BEFORE UPDATE ON submissions
-    FOR EACH ROW
-    BEGIN
-        IF OLD.workflow_status = 'ACCEPTED' THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'WORM Compliance: ACCEPTED records cannot be modified or deleted';
-        END IF;
-    END;
-    """
-    
-    trigger_sql_delete = """
-    CREATE TRIGGER IF NOT EXISTS before_submission_delete
-    BEFORE DELETE ON submissions
-    FOR EACH ROW
-    BEGIN
-        IF OLD.workflow_status = 'ACCEPTED' THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'WORM Compliance: ACCEPTED records cannot be modified or deleted';
-        END IF;
-    END;
-    """
-    
-    with engine.begin() as conn:
-        try:
-            conn.execute(text("DROP TRIGGER IF EXISTS before_submission_update;"))
-            conn.execute(text("DROP TRIGGER IF EXISTS before_submission_delete;"))
-            conn.execute(text(trigger_sql_update))
-            conn.execute(text(trigger_sql_delete))
-            print("[INFO] WORM Triggers initialized.")
-        except Exception as e:
-            print(f"[ERROR] Trigger initialization failed: {e}")
+    try:
+        install_worm_triggers(engine)
+        print("[INFO] WORM triggers initialized.")
+        return True
+    except Exception as exc:
+        print(f"[ERROR] Trigger initialization failed: {exc}")
+        if fail_on_error:
+            raise
+        return False

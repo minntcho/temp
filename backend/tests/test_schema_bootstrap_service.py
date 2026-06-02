@@ -6,6 +6,14 @@ from sqlalchemy.exc import OperationalError
 from services import schema_bootstrap_service as service
 
 
+def record_trigger_call(calls):
+    def record(*, fail_on_error=False):
+        calls.append(f"triggers:{fail_on_error}")
+        return True
+
+    return record
+
+
 def test_backend_app_root_matches_container_layout():
     assert service.get_backend_app_root(Path("/app/services/schema_bootstrap_service.py")) == Path("/app")
 
@@ -49,27 +57,27 @@ def test_legacy_mode_preserves_create_all_sync_schema_and_triggers(monkeypatch):
     calls = []
     monkeypatch.setattr(service, "run_legacy_schema_bootstrap", lambda: calls.append("legacy"))
     monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
-    monkeypatch.setattr(service, "init_triggers", lambda: calls.append("triggers"))
+    monkeypatch.setattr(service, "init_triggers", record_trigger_call(calls))
 
     assert service.run_schema_bootstrap(mode="legacy", retries=1, retry_delay_seconds=0) is True
-    assert calls == ["legacy", "triggers"]
+    assert calls == ["legacy", "triggers:False"]
 
 
 def test_migrations_mode_runs_alembic_then_triggers(monkeypatch):
     calls = []
     monkeypatch.setattr(service, "run_legacy_schema_bootstrap", lambda: calls.append("legacy"))
     monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
-    monkeypatch.setattr(service, "init_triggers", lambda: calls.append("triggers"))
+    monkeypatch.setattr(service, "init_triggers", record_trigger_call(calls))
 
     assert service.run_schema_bootstrap(mode="migrations", retries=1, retry_delay_seconds=0) is True
-    assert calls == ["migrations", "triggers"]
+    assert calls == ["migrations", "triggers:True"]
 
 
 def test_skip_mode_does_not_touch_schema_or_triggers(monkeypatch):
     calls = []
     monkeypatch.setattr(service, "run_legacy_schema_bootstrap", lambda: calls.append("legacy"))
     monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
-    monkeypatch.setattr(service, "init_triggers", lambda: calls.append("triggers"))
+    monkeypatch.setattr(service, "init_triggers", record_trigger_call(calls))
 
     assert service.run_schema_bootstrap(mode="skip", retries=1, retry_delay_seconds=0) is True
     assert calls == []
@@ -80,10 +88,10 @@ def test_env_mode_is_normalized(monkeypatch):
     monkeypatch.setenv("SCHEMA_BOOTSTRAP_MODE", " migration ")
     monkeypatch.setattr(service, "run_legacy_schema_bootstrap", lambda: calls.append("legacy"))
     monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
-    monkeypatch.setattr(service, "init_triggers", lambda: calls.append("triggers"))
+    monkeypatch.setattr(service, "init_triggers", record_trigger_call(calls))
 
     assert service.run_schema_bootstrap(retries=1, retry_delay_seconds=0) is True
-    assert calls == ["migrations", "triggers"]
+    assert calls == ["migrations", "triggers:True"]
 
 
 def test_invalid_mode_is_rejected():
@@ -99,8 +107,41 @@ def test_operational_errors_retry_then_report_failure(monkeypatch):
         raise OperationalError("statement", {}, Exception("database unavailable"))
 
     monkeypatch.setattr(service, "run_legacy_schema_bootstrap", fail_legacy)
-    monkeypatch.setattr(service, "init_triggers", lambda: calls.append("triggers"))
+    monkeypatch.setattr(service, "init_triggers", record_trigger_call(calls))
     monkeypatch.setattr(service.time, "sleep", lambda seconds: calls.append(f"sleep:{seconds}"))
 
     assert service.run_schema_bootstrap(mode="legacy", retries=2, retry_delay_seconds=0) is False
     assert calls == ["legacy", "sleep:0", "legacy"]
+
+
+def test_migrations_mode_fails_when_trigger_initialization_fails(monkeypatch):
+    calls = []
+
+    def fail_triggers(*, fail_on_error=False):
+        calls.append(f"triggers:{fail_on_error}")
+        if fail_on_error:
+            raise RuntimeError("trigger install failed")
+        return False
+
+    monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
+    monkeypatch.setattr(service, "init_triggers", fail_triggers)
+
+    with pytest.raises(RuntimeError, match="trigger install failed"):
+        service.run_schema_bootstrap(mode="migrations", retries=1, retry_delay_seconds=0)
+
+    assert calls == ["migrations", "triggers:True"]
+
+
+def test_legacy_mode_continues_when_trigger_initialization_warns(monkeypatch):
+    calls = []
+
+    def warn_triggers(*, fail_on_error=False):
+        calls.append(f"triggers:{fail_on_error}")
+        return False
+
+    monkeypatch.setattr(service, "run_legacy_schema_bootstrap", lambda: calls.append("legacy"))
+    monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
+    monkeypatch.setattr(service, "init_triggers", warn_triggers)
+
+    assert service.run_schema_bootstrap(mode="legacy", retries=1, retry_delay_seconds=0) is True
+    assert calls == ["legacy", "triggers:False"]

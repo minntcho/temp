@@ -72,7 +72,7 @@ def run_schema_bootstrap(
             elif selected_mode == "migrations":
                 run_alembic_upgrade_head()
 
-            init_triggers()
+            init_triggers(fail_on_error=selected_mode == "migrations")
             print(f"[INFO] Schema bootstrap completed with mode={selected_mode}.")
             return True
         except OperationalError as exc:

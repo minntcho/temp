@@ -233,6 +233,20 @@ Startup schema bootstrap is selected by `SCHEMA_BOOTSTRAP_MODE`:
 - `migrations` runs `alembic upgrade head` and then trigger initialization. This is the opt-in path for migration-driven startup.
 - `skip` performs no schema or trigger writes. Use it only when migrations and trigger setup are handled outside the app process.
 
+WORM trigger bootstrap source:
+
+| Source | Role |
+|---|---|
+| `backend/database/worm_triggers.py` | Installed startup trigger definitions. |
+| `backend/database/triggers.sql` | Legacy reference file; not loaded by startup. |
+
+`SCHEMA_BOOTSTRAP_MODE=migrations` fails closed when trigger installation fails.
+This avoids silently continuing after a replacement failure leaves trigger
+defense partially installed.
+`SCHEMA_BOOTSTRAP_MODE=legacy` is warning-compatible and returns startup control
+to the app. Because MySQL trigger DDL is not transactionally rolled back, legacy
+mode can continue after an existing trigger has been dropped but not recreated.
+
 The backend Docker image uses the backend directory as its build context, so migration startup resolves Alembic from the backend app root. `backend/alembic.ini` is copied into that image, while the repository-root `alembic.ini` remains available for root-level local tooling.
 
 ## Policy Invariants

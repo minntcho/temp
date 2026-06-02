@@ -315,10 +315,10 @@ This section is a placeholder commitment, not a v1 design.
 
 ## Out of scope for phase 1 (deliberate)
 
-- **WORM DB triggers.** `backend/database/triggers.sql` is orphaned (not loaded; the
-  installed `init_triggers()` covers only `submissions`). Defense-in-depth, not core:
-  without the §2 commit contract, triggers protect bytes whose meaning is undefined.
-  Revisit after §2 lands.
+- **WORM DB triggers.** The installed trigger source is `backend/database/worm_triggers.py`.
+  It covers accepted `submissions`, accepted `activity_data` rows, and append-only
+  `audit_trail` records. `backend/database/triggers.sql` is no longer the installed
+  source and is tracked as a deletion candidate.
 - **IdP / invite-based provisioning.** §1.5 only fixes the *contract* (register =
   unprivileged). Whether authority is granted via IdP, invite, or admin console is a
   later decision.
