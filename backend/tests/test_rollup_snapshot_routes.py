@@ -393,6 +393,102 @@ def test_revoke_approval_route_rejects_supplier_tier_user():
     assert row.status == "APPROVED"
 
 
+def test_publish_route_uses_authenticated_user_and_records_event():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            json={
+                "changed_at": "2026-06-02T13:00:00",
+                "changed_by": "payload-spoof@local",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["status"] == "PUBLISHED"
+    assert payload["data"]["status_changed_by"] == "buyer-admin@local"
+    assert payload["data"]["status_changed_at"] == "2026-06-02T13:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "PUBLISHED"
+    assert row.status_changed_by == "buyer-admin@local"
+    assert session.query(RollupSnapshotItem).count() == 2
+
+    events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "PUBLISHED"),
+    ]
+    publish_event = events[-1]
+    assert publish_event.snapshot_id == "RS-0001"
+    assert publish_event.actor == "buyer-admin@local"
+    assert publish_event.reason is None
+    assert publish_event.created_at == "2026-06-02T13:00:00"
+
+
+def test_publish_route_rejects_invalid_transition():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            json={"changed_at": "2026-06-02T13:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "PUBLISHED" in response.json()["detail"]
+
+
+def test_publish_route_rejects_supplier_tier_user():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            json={"changed_at": "2026-06-02T13:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "APPROVED"
+
+
 def create_approved_rollup_snapshot(session, product_id: int):
     snapshot = RollupSnapshotCommandService.create_for_product(
         session,

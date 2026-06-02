@@ -115,7 +115,7 @@ Small PRs should move the code toward the spine in this order:
 
 6. Rollup snapshot item
 
-   Keep `RollupSnapshotItem`, `RollupSnapshot` creation, `READY_FOR_REVIEW` transition, `APPROVED` transition, and pre-publication approval revocation behind the snapshot command service and Tier 0 snapshot route so each snapshot records the accepted emissions and BOM quantities used to produce the result.
+   Keep `RollupSnapshotItem`, `RollupSnapshot` creation, `READY_FOR_REVIEW` transition, `APPROVED` transition, pre-publication approval revocation, and `PUBLISHED` transition behind the snapshot command service and Tier 0 snapshot route so each snapshot records the accepted emissions and BOM quantities used to produce the result.
 
 7. Core navigation
 

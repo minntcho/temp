@@ -129,3 +129,25 @@ def approve_rollup_snapshot(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"status": "success", "data": snapshot}
+
+
+@router.post("/{snapshot_id}/publish")
+def publish_rollup_snapshot(
+    snapshot_id: str,
+    request: RollupSnapshotStatusChange,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    try:
+        snapshot = RollupSnapshotCommandService.mark_published(
+            db,
+            snapshot_id,
+            changed_by=current_user.email,
+            changed_at=request.changed_at or datetime.utcnow().replace(microsecond=0).isoformat(),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InvalidRollupSnapshotTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return {"status": "success", "data": snapshot}

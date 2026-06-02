@@ -366,6 +366,133 @@ def test_rejects_revoke_approval_without_reason():
         )
 
 
+def test_publishes_approved_rollup_snapshot_and_records_event():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+
+    result = RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T13:00:00",
+    )
+
+    assert result["snapshot_id"] == "RS-0001"
+    assert result["status"] == "PUBLISHED"
+    assert result["status_changed_by"] == "buyer-admin@local"
+    assert result["status_changed_at"] == "2026-06-02T13:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "PUBLISHED"
+    assert session.query(RollupSnapshotItem).count() == 2
+
+    events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "PUBLISHED"),
+    ]
+    publish_event = events[-1]
+    assert publish_event.snapshot_id == "RS-0001"
+    assert publish_event.actor == "buyer-admin@local"
+    assert publish_event.reason is None
+    assert publish_event.created_at == "2026-06-02T13:00:00"
+
+
+def test_rejects_publish_from_draft_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+
+    with pytest.raises(ValueError, match="PUBLISHED"):
+        RollupSnapshotCommandService.mark_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T13:00:00",
+        )
+
+
+def test_rejects_publish_from_ready_for_review_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+
+    with pytest.raises(ValueError, match="PUBLISHED"):
+        RollupSnapshotCommandService.mark_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T13:00:00",
+        )
+
+
+def test_rejects_revoke_approval_after_publish():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T13:00:00",
+    )
+
+    with pytest.raises(ValueError, match="READY_FOR_REVIEW"):
+        RollupSnapshotCommandService.revoke_approval(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T13:30:00",
+            reason="Published value cannot be reverted",
+        )
+
+
+def create_approved_rollup_snapshot(session, product_id: int):
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    return RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T12:00:00",
+    )
+
+
 def create_product_tree_with_accepted_emissions(session):
     product = Product(product_name="Battery Pack", company_id=1)
     child = Product(product_name="Cell", company_id=2)

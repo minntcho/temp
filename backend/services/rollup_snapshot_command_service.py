@@ -147,6 +147,23 @@ class RollupSnapshotCommandService:
         )
 
     @staticmethod
+    def mark_published(
+        db: Session,
+        snapshot_id: str,
+        *,
+        changed_by: str,
+        changed_at: str,
+    ) -> dict[str, int | float | str | None]:
+        return RollupSnapshotCommandService._mark_status(
+            db,
+            snapshot_id,
+            from_status="APPROVED",
+            to_status="PUBLISHED",
+            changed_by=changed_by,
+            changed_at=changed_at,
+        )
+
+    @staticmethod
     def _mark_status(
         db: Session,
         snapshot_id: str,
