@@ -245,6 +245,36 @@ def test_governance_review_queue_labels_validation_log_status_as_bridge_state():
     assert item["runtime_status_source"] == "analysis_review_event_projection"
 
 
+def test_governance_review_queue_keeps_closed_bridge_status_separate_from_runtime_review_status():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0001").one()
+    validation_log.status = "CLOSED"
+    session.commit()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get("/api/governance/review-queue")
+
+    assert response.status_code == 200
+    item = next(row for row in response.json()["items"] if row["queue_item_id"] == "RQ-0001")
+    assert item["queue_status"] == "CLOSED"
+    assert item["bridge_status"] == "CLOSED"
+    assert item["bridge_status_source"] == "validation_log"
+    assert item["review_status"] == "HUMAN_CONFIRMED"
+    assert item["resolution_status"] == "RESOLVED"
+    assert item["runtime_status_source"] == "analysis_review_event_projection"
+
+
 def test_reject_submission_records_rfi_review_events_for_linked_validation_logs():
     session = make_session()
     submission = create_pcf_runtime_submission(session)

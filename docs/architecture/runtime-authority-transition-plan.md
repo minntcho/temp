@@ -177,6 +177,20 @@ ValidationLog may connect objects, but AnalysisReviewEvent owns review decisions
 ValidationLog.status must not override review state projected from runtime review events.
 ```
 
+Current bridge projection owner:
+
+| Surface | Reason | Delete condition |
+|---|---|---|
+| `backend/services/review_queue_service.py` | Owns the bridge-to-route projection and labels `bridge_status_source=validation_log`. | Delete when governance review queue reads direct runtime associations. |
+
+Current allowed external direct bridge projection consumer:
+
+| Consumer | Reason | Delete condition |
+|---|---|---|
+| `backend/services/x_resolution_service.py` | Legacy X-resolution packet still derives raw candidate context from `ValidationLog.rfi_template_draft`. | Delete when X-resolution task creation reads runtime queue item snapshots directly. |
+
+New runtime authority consumers must not call `ReviewQueueService.from_validation_log()` directly.
+
 ## Current Code Mapping
 
 | Surface | Current role | Target direction | Near-term treatment |
