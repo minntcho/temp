@@ -14,26 +14,12 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-
-const tierOptions = [
-  { value: '0', label: 'Tier 0 - 원청사' },
-  { value: '1', label: 'Tier 1 - 1차 협력사' },
-  { value: '2', label: 'Tier 2 - 2차 협력사' },
-];
 
 export default function RegisterForm() {
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [tierLevel, setTierLevel] = useState('1');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -47,7 +33,6 @@ export default function RegisterForm() {
         email,
         password,
         company_name: companyName,
-        tier_level: Number(tierLevel),
       });
 
       const formData = new FormData();
@@ -63,6 +48,8 @@ export default function RegisterForm() {
       const detail = error?.response?.data?.detail;
       if (detail === 'Email already registered') {
         setErrorMessage('이미 등록된 이메일입니다.');
+      } else if (typeof detail === 'string' && detail.startsWith('Company already exists')) {
+        setErrorMessage('이미 등록된 회사입니다. 관리자에게 합류를 요청해 주세요.');
       } else {
         setErrorMessage('회원가입에 실패했습니다. 입력값을 확인해 주세요.');
       }
@@ -130,22 +117,6 @@ export default function RegisterForm() {
               autoComplete="organization"
               required
             />
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">공급망 단계</label>
-            <Select value={tierLevel} onValueChange={setTierLevel}>
-              <SelectTrigger>
-                <SelectValue placeholder="공급망 단계를 선택하세요" />
-              </SelectTrigger>
-              <SelectContent>
-                {tierOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           {errorMessage && (

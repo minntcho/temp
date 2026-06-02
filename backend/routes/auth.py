@@ -14,12 +14,16 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
+# Self-registered companies are created without authority. Tier (supply-chain
+# position) and any role/permission are assigned later by an administrator/seeder,
+# never by the registering client. See authority-contracts.md §1.5.
+SELF_REGISTERED_DEFAULT_TIER = 2  # least-privilege supplier (submit-only)
+
 # Pydantic 모델
 class UserRegister(BaseModel):
     email: str
     password: str
     company_name: str
-    tier_level: int # 0, 1, 2
 
 class Token(BaseModel):
     access_token: str
@@ -51,27 +55,37 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
 
 @router.post("/register")
 def register(user_in: UserRegister, db: Session = Depends(get_db)):
-    # 1. 기업 확인 또는 생성
-    company = db.query(Company).filter(Company.company_name == user_in.company_name).first()
-    if not company:
-        company = Company(company_name=user_in.company_name, tier_level=user_in.tier_level)
-        db.add(company)
-        db.flush()
+    # 1. 기존 회사 합류 금지: public register는 기존 회사의 권한을 승계할 수 없다.
+    #    (기존 회사명으로 가입해 그 회사의 tier 권한을 획득하는 경로 차단.)
+    #    기존 회사에 사람을 추가하는 것은 admin/seeder의 권한 부여 경로로만 가능.
+    if db.query(Company).filter(Company.company_name == user_in.company_name).first():
+        raise HTTPException(
+            status_code=409,
+            detail="Company already exists; ask an administrator to add you to it",
+        )
 
     # 2. 중복 유저 체크
     if db.query(User).filter(User.email == user_in.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    # 3. 유저 생성 (비밀번호 해싱)
+    # 3. 무권한 회사 생성: 클라이언트는 tier를 고를 수 없고, 최소권한으로 고정된다.
+    company = Company(
+        company_name=user_in.company_name,
+        tier_level=SELF_REGISTERED_DEFAULT_TIER,
+    )
+    db.add(company)
+    db.flush()
+
+    # 4. 유저 생성 (비밀번호 해싱). role_id는 미할당(무권한).
     new_user = User(
         email=user_in.email,
         hashed_password=AuthService.get_password_hash(user_in.password),
         company_id=company.company_id,
-        is_active=True
+        is_active=True,
     )
     db.add(new_user)
     db.commit()
-    
+
     return {"status": "success", "message": "User registered successfully"}
 
 @router.post("/login", response_model=Token)
