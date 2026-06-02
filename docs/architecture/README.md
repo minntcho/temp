@@ -80,6 +80,7 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 
 - `backend/routes/analysis_runs.py`: analysis run and review queue APIs.
 - `backend/routes/accepted_emissions.py`: Tier-0 eligibility preview and explicit promotion from reviewed submissions into rollup-eligible `AcceptedEmission` rows.
+- `alembic.ini` and `backend/alembic/`: schema migration control plane for the current backend metadata baseline.
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
 - `backend/services/review_queue_service.py`: current governance review queue projection.
 - `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, and emerging analysis/review models.

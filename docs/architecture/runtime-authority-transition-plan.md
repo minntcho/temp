@@ -195,7 +195,23 @@ ValidationLog.status must not override review state projected from runtime revie
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` / `backend/routes/accepted_emissions.py` | Creates accepted-emission records from eligible reviewed submissions and exposes Tier-0 eligibility preview plus explicit promotion | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. Promotion remains an explicit Tier-0 command, not an automatic governance side effect. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
 | `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` / `PUBLISHED -> SUPERSEDED` are exposed through Tier 0 routes and remain behind the command service. Supersede events record `replacement_snapshot_id`. |
+| `alembic.ini` / `backend/alembic` | Schema migration control plane for current backend metadata | Explicit migration path for deployment schema changes | Treat the metadata baseline as a starting point. Future schema changes should be represented as Alembic revisions before removing startup compatibility. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
+
+## Schema Migration Control Plane
+
+Alembic now owns the explicit migration control plane for backend schema changes.
+
+The current baseline revision creates the SQLAlchemy metadata tables used by the backend, including the emerging runtime authority objects such as `AnalysisRun`, `AcceptedEmission`, and `RollupSnapshot`.
+
+This is not yet a production startup behavior change. The backend startup path still calls `Base.metadata.create_all()`, `sync_schema()`, and trigger initialization as transitional compatibility while the repository moves toward migration-driven deployment.
+
+Near-term rules:
+
+- new schema changes should be added as explicit Alembic revisions;
+- startup `create_all()` and `sync_schema()` should not grow new schema authority;
+- removing startup compatibility should be a separate PR with deployment/runtime verification;
+- trigger initialization remains outside the baseline revision until the migration path for database-specific trigger behavior is decided.
 
 ## Policy Invariants
 
@@ -664,6 +680,7 @@ After the documentation and trace tests exist, migrate in small steps:
 - Do not make frontend injection scenarios authoritative.
 - Do not make the generator import backend runtime modules.
 - Do not expand `Submission.total_tco2eq` into a stronger rollup authority.
+- Do not remove startup `create_all()` / `sync_schema()` in the same PR that introduces the Alembic baseline.
 
 ## Decision Rule
 
