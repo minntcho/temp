@@ -1,0 +1,24 @@
+# Runtime Authority Deletion Candidates
+
+This registry tracks old paths that remain after runtime authority cutover. A row in this file is not a delete command. It is a named retirement condition with tests that must stay green before deletion.
+
+## Rules
+
+- Keep generator artifact production unless a separate generator contract replaces it.
+- Keep replay/demo readers only behind explicit legacy or replay modes.
+- Keep bridge objects only while a named consumer still needs them.
+- Delete only after the protecting tests listed in the row are green.
+
+## Candidates
+
+| Candidate | Current role | Keep reason | Delete condition | Protecting tests |
+|---|---|---|---|---|
+| `backend/database/triggers.sql` | Legacy SQL trigger reference file. | Useful as comparison material during PR8a review. | Delete after `backend/database/worm_triggers.py` is merged and deployment docs point to Python trigger bootstrap. | `backend/tests/test_worm_trigger_service.py` |
+| `backend/database/connection.py:init_triggers` | Startup compatibility wrapper around installed WORM triggers. | `schema_bootstrap_service` still calls this wrapper. | Inline wrapper can shrink only after trigger bootstrap moves to a deployment-owned migration or explicit startup service. | `backend/tests/test_schema_bootstrap_service.py`, `backend/tests/test_worm_trigger_service.py` |
+| `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact` | Explicit legacy/replay analysis access switch. | Needed for generator artifact replay and tests that prove replay state is not live authority. | Delete or move behind a dedicated replay route after runtime DB routes have no artifact fallback consumers. | `backend/tests/test_analysis_artifact_service.py` |
+| `backend/services/analysis_artifact_service.py` | Artifact replay reader/writer service. | Preserves generator contract and replay workflows. | Move out of runtime routes when dedicated replay/import/export routes exist. | `backend/tests/test_analysis_artifact_service.py` |
+| `backend/services/review_queue_service.py:ValidationLog bridge projection` | Labels bridge state and projects runtime review state for governance review queue. | Governance route still exposes bridge metadata for transition visibility. | Delete bridge projection after governance review queue reads direct runtime associations without `ValidationLog`. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py` |
+| `backend/services/x_resolution_service.py:ValidationLog bridge consumer` | Legacy X-resolution packet reads raw candidate context from `ValidationLog.rfi_template_draft`. | X-resolution task creation has not been rewired to runtime queue snapshots. | Delete direct bridge call after X-resolution tasks use runtime queue item snapshots. | `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_x_resolution_routes.py` |
+| `database.models.ValidationLog` | Legacy bridge model between submissions and analysis runtime queue items. | Holds submission-to-analysis references during transition. | Delete or rename after `Submission` and analysis runtime objects have direct stable associations and X-resolution no longer depends on bridge payloads. | `backend/tests/test_pcf_analysis_runtime.py`, `backend/tests/test_governance_analysis_events.py` |
+| `database.models.AuditLog` | Legacy integrity compatibility log. | Existing code still writes compatibility hash while `AuditTrail` is canonical. | Delete after all integrity verify/read paths and seed data use `AuditTrail` only. | `backend/tests/test_governance_analysis_events.py` |
+| `SCHEMA_BOOTSTRAP_MODE=legacy` | Explicit opt-in for startup `create_all()` and `sync_schema()`. | Local or transitional deployments may still need legacy bootstrap while Alembic coverage is audited. | Delete after deployment scripts and CI run migrations out of process or default migrations startup consistently. | `backend/tests/test_schema_bootstrap_service.py` |
