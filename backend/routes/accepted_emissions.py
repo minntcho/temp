@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import User
-from routes.auth import TierChecker
+from security.authz import Action, require_action
 from services.accepted_emission_command_service import (
     AcceptedEmissionCommandService,
     AcceptedEmissionPromotionError,
@@ -28,7 +28,7 @@ class AcceptedEmissionPromotionRequest(BaseModel):
 def get_accepted_emission_eligibility(
     submission_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ACCEPTED_EMISSION_ELIGIBILITY_READ)),
 ):
     try:
         result = AcceptedEmissionEligibilityService.evaluate_submission(db, submission_id)
@@ -43,7 +43,7 @@ def promote_submission_to_accepted_emission(
     submission_id: int,
     request: AcceptedEmissionPromotionRequest | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ACCEPTED_EMISSION_PROMOTE)),
 ):
     try:
         accepted_at = request.accepted_at if request and request.accepted_at else utc_timestamp()

@@ -45,18 +45,9 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
         raise credentials_exception
     return user
 
-# 계층형 권한 체크 가드 클래스
-class TierChecker:
-    def __init__(self, allowed_tiers: list):
-        self.allowed_tiers = allowed_tiers
-
-    def __call__(self, current_user: User = Depends(get_current_user)):
-        if current_user.company.tier_level not in self.allowed_tiers:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="권한 수준(Tier)이 부족하여 이 작업에 접근할 수 없습니다."
-            )
-        return current_user
+# NOTE: tier-based authorization moved to the action seam in security/authz.py
+# (require_action). routes/auth.py now only owns authentication (get_current_user)
+# and the auth endpoints. See docs/architecture/authority-contracts.md §1.
 
 @router.post("/register")
 def register(user_in: UserRegister, db: Session = Depends(get_db)):

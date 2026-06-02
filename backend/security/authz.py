@@ -1,0 +1,110 @@
+"""Action-based authorization seam.
+
+Routes depend on an :class:`Action`, never on a tier number. ``require_action``
+resolves the current principal and decides allow/deny. In v1 the decision is a
+behavior-preserving snapshot of the per-route tier gates that existed before this
+seam (see ``docs/architecture/authority-contracts.md`` §1). The phase-2 policy
+catalog plugs in at ``_allowed_for`` without touching any route.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from fastapi import Depends, HTTPException, status
+
+from database.models import User
+from routes.auth import get_current_user
+
+
+class Action(str, Enum):
+    """Canonical action identity = the dotted lowercase value.
+
+    ``class Action(str, Enum)`` (not ``enum.StrEnum``, which is 3.11+) so members
+    are real ``str`` instances and serialize to the dotted string on the wire.
+    Emit ``.value`` explicitly when crossing the wire / catalog: on Python 3.9
+    ``str(Action.X)`` returns ``"Action.X"``, not the value.
+    """
+
+    # pcf
+    PCF_SUBMISSION_SUBMIT = "pcf_submission.submit"
+    PCF_STATUS_READ = "pcf.status.read"
+    PCF_DASHBOARD_READ = "pcf.dashboard.read"
+    PCF_ROLLUP_READ = "pcf.rollup.read"
+    # accepted emission
+    ACCEPTED_EMISSION_ELIGIBILITY_READ = "accepted_emission.eligibility.read"
+    ACCEPTED_EMISSION_PROMOTE = "accepted_emission.promote"
+    # analysis run / review
+    ANALYSIS_RUN_LIST = "analysis_run.list"
+    ANALYSIS_RUN_INITIAL_RESULTS_READ = "analysis_run.initial_results.read"
+    ANALYSIS_REVIEW_QUEUE_READ = "analysis_review.queue.read"
+    ANALYSIS_REVIEW_EVENTS_READ = "analysis_review.events.read"
+    ANALYSIS_REVIEW_APPEND_EVENT = "analysis_review.append_event"
+    ANALYSIS_REVIEW_APPLY = "analysis_review.apply"
+    ANALYSIS_REVIEW_RESOLVE = "analysis_review.resolve"
+    ANALYSIS_REVIEW_COMPARISON_READ = "analysis_review.comparison.read"
+    # anomaly
+    ANOMALY_CANDIDATE_LIST = "anomaly.candidate.list"
+    ANOMALY_CANDIDATE_READ = "anomaly.candidate.read"
+    ANOMALY_CANDIDATE_EVIDENCE_READ = "anomaly.candidate.evidence.read"
+    # x resolution
+    X_RESOLUTION_TASK_LIST = "x_resolution.task.list"
+    X_RESOLUTION_TASK_PACKET_READ = "x_resolution.task.packet.read"
+    X_RESOLUTION_AI_ASSIST_REQUEST = "x_resolution.ai_assist.request"
+    X_RESOLUTION_AI_ASSIST_RESULT = "x_resolution.ai_assist.result"
+    # governance
+    GOVERNANCE_SUBMISSION_APPROVE = "governance.submission.approve"
+    GOVERNANCE_SUBMISSION_REJECT = "governance.submission.reject"
+    GOVERNANCE_INTEGRITY_VERIFY = "governance.integrity.verify"
+    GOVERNANCE_REVIEW_QUEUE_READ = "governance.review_queue.read"
+    GOVERNANCE_REVIEW_COMPARISON_READ = "governance.review_comparison.read"
+    # rollup snapshot
+    ROLLUP_SNAPSHOT_CREATE = "rollup_snapshot.create"
+    ROLLUP_SNAPSHOT_READY_FOR_REVIEW = "rollup_snapshot.ready_for_review"
+    ROLLUP_SNAPSHOT_APPROVE = "rollup_snapshot.approve"
+    ROLLUP_SNAPSHOT_REVOKE_APPROVAL = "rollup_snapshot.revoke_approval"
+    ROLLUP_SNAPSHOT_PUBLISH = "rollup_snapshot.publish"
+    ROLLUP_SNAPSHOT_RETRACT = "rollup_snapshot.retract"
+    ROLLUP_SNAPSHOT_SUPERSEDE = "rollup_snapshot.supersede"
+
+
+# Sentinel: action requires authentication but no specific tier.
+ANY_AUTHENTICATED = "any_authenticated"
+
+# v1 policy — a behavior-preserving snapshot of the gates that existed before the
+# seam. Actions absent from this map were Tier-0-only. Phase 2 replaces this dict
+# with the policy catalog; until then policy lives here, not inlined in routes.
+_TIER_POLICY: dict[Action, "set[int] | str"] = {
+    Action.PCF_SUBMISSION_SUBMIT: {1, 2},
+    Action.PCF_STATUS_READ: ANY_AUTHENTICATED,
+    Action.PCF_DASHBOARD_READ: ANY_AUTHENTICATED,
+    Action.PCF_ROLLUP_READ: ANY_AUTHENTICATED,
+    # The single intentional behavior change in PR2: GET /verify was
+    # unauthenticated; it now requires authentication (any tier).
+    # See authority-contracts.md §1.6.
+    Action.GOVERNANCE_INTEGRITY_VERIFY: ANY_AUTHENTICATED,
+}
+_DEFAULT_ALLOWED_TIERS = {0}
+
+_INSUFFICIENT_TIER_DETAIL = "권한 수준(Tier)이 부족하여 이 작업에 접근할 수 없습니다."
+
+
+def _allowed_for(action: Action) -> "set[int] | str":
+    return _TIER_POLICY.get(action, _DEFAULT_ALLOWED_TIERS)
+
+
+def require_action(action: Action):
+    """FastAPI dependency factory authorizing the current principal for ``action``."""
+
+    def dependency(current_user: User = Depends(get_current_user)) -> User:
+        allowed = _allowed_for(action)
+        if allowed == ANY_AUTHENTICATED:
+            return current_user
+        if current_user.company.tier_level not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=_INSUFFICIENT_TIER_DETAIL,
+            )
+        return current_user
+
+    return dependency

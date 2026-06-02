@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import SessionLocal
 from database.models import User
-from routes.auth import TierChecker
+from security.authz import Action, require_action
 from services.analysis_artifact_service import AnalysisArtifactService
 from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_review_command_service import (
@@ -114,7 +114,7 @@ def get_analysis_write_service() -> Iterator[AnalysisArtifactWriteService | Anal
 @router.get("")
 def list_analysis_runs(
     service: AnalysisService = Depends(get_analysis_read_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_RUN_LIST)),
 ):
     try:
         return {"items": service.list_runs()}
@@ -126,7 +126,7 @@ def list_analysis_runs(
 def list_initial_analysis_results(
     analysis_run_id: str,
     service: AnalysisService = Depends(get_analysis_read_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_RUN_INITIAL_RESULTS_READ)),
 ):
     try:
         return {"items": service.list_initial_results(analysis_run_id)}
@@ -140,7 +140,7 @@ def list_initial_analysis_results(
 def list_review_queue_items(
     analysis_run_id: str,
     service: AnalysisService = Depends(get_analysis_read_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_QUEUE_READ)),
 ):
     try:
         return {"items": service.list_review_queue_items(analysis_run_id)}
@@ -155,7 +155,7 @@ def list_review_events(
     analysis_run_id: str,
     queue_item_id: str,
     service: AnalysisService = Depends(get_analysis_read_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_EVENTS_READ)),
 ):
     try:
         return {"items": service.list_review_events(analysis_run_id, queue_item_id)}
@@ -174,7 +174,7 @@ def append_review_event(
     queue_item_id: str,
     payload: ReviewEventCommand,
     service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_APPEND_EVENT)),
 ):
     try:
         if isinstance(service, AnalysisReviewCommandService):
@@ -206,7 +206,7 @@ def append_applied_result(
     queue_item_id: str,
     payload: AppliedResultCommand,
     service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_APPLY)),
 ):
     try:
         if isinstance(service, AnalysisReviewCommandService):
@@ -238,7 +238,7 @@ def resolve_review_item(
     queue_item_id: str,
     payload: ResolveReviewItemCommand,
     service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_RESOLVE)),
 ):
     if not isinstance(service, AnalysisReviewCommandService):
         raise HTTPException(
@@ -273,7 +273,7 @@ def get_review_queue_comparison(
     analysis_run_id: str,
     queue_item_id: str,
     service: AnalysisService = Depends(get_analysis_read_service),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_COMPARISON_READ)),
 ):
     try:
         return service.get_review_queue_comparison(analysis_run_id, queue_item_id)

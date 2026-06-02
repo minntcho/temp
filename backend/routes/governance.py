@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import User, ValidationLog
-from routes.auth import TierChecker
+from security.authz import Action, require_action
 from services.analysis_db_service import AnalysisDbReadService
 from services.governance_service import GovernanceService
 from services.review_queue_service import ReviewQueueService
@@ -20,7 +20,7 @@ class RejectSubmissionRequest(BaseModel):
 def approve_submission(
     submission_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.GOVERNANCE_SUBMISSION_APPROVE)),
 ):
     result = GovernanceService.approve_submission(db, submission_id, reviewer_id=current_user.email)
     return {
@@ -35,7 +35,7 @@ def reject_submission(
     submission_id: int,
     request: RejectSubmissionRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.GOVERNANCE_SUBMISSION_REJECT)),
 ):
     result = GovernanceService.reject_submission(db, submission_id, request.reason, reviewer_id=current_user.email)
     return {
@@ -47,14 +47,18 @@ def reject_submission(
 
 
 @router.get("/verify/{submission_id}")
-def verify_integrity(submission_id: int, db: Session = Depends(get_db)):
+def verify_integrity(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_action(Action.GOVERNANCE_INTEGRITY_VERIFY)),
+):
     return GovernanceService.verify_integrity(db, submission_id)
 
 
 @router.get("/review-queue")
 def get_review_queue(
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_QUEUE_READ)),
 ):
     return {"items": ReviewQueueService.list_review_items(db)}
 
@@ -63,7 +67,7 @@ def get_review_queue(
 def get_review_queue_comparison(
     review_item_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_COMPARISON_READ)),
 ):
     validation_log = db.query(ValidationLog).filter(ValidationLog.log_id == review_item_id).first()
     if validation_log is None:

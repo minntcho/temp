@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import User
-from routes.auth import TierChecker
+from security.authz import Action, require_action
 from services.rollup_snapshot_command_service import (
     InvalidRollupSnapshotTransition,
     RollupSnapshotCommandService,
@@ -76,7 +76,7 @@ class RollupSnapshotSupersede(BaseModel):
 def create_rollup_snapshot(
     request: RollupSnapshotCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_CREATE)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.create_for_product(
@@ -99,7 +99,7 @@ def revoke_rollup_snapshot_approval(
     snapshot_id: str,
     request: RollupSnapshotApprovalRevocation,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_REVOKE_APPROVAL)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.revoke_approval(
@@ -124,7 +124,7 @@ def mark_rollup_snapshot_ready_for_review(
     snapshot_id: str,
     request: RollupSnapshotStatusChange,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_READY_FOR_REVIEW)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.mark_ready_for_review(
@@ -146,7 +146,7 @@ def approve_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotStatusChange,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_APPROVE)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.mark_approved(
@@ -168,7 +168,7 @@ def publish_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotStatusChange,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_PUBLISH)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.mark_published(
@@ -190,7 +190,7 @@ def retract_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotRetraction,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_RETRACT)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.retract_published(
@@ -215,7 +215,7 @@ def supersede_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotSupersede,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_SUPERSEDE)),
 ):
     try:
         snapshot = RollupSnapshotCommandService.supersede_published(

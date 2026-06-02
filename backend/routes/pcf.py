@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from database import schemas
 from database.connection import get_db
 from database.models import Submission, User
-from routes.auth import TierChecker, get_current_user
+from security.authz import Action, require_action
 from services.pcf_submission_command_service import (
     PcfSubmissionCommandService,
     PcfSubmissionConflict,
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/pcf", tags=["PCF Calculation"])
 def calculate_pcf(
     request: dict,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[1, 2])),
+    current_user: User = Depends(require_action(Action.PCF_SUBMISSION_SUBMIT)),
 ):
     try:
         result = PcfSubmissionCommandService.submit(
@@ -39,7 +39,7 @@ def calculate_pcf(
 def get_monthly_status(
     month: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_action(Action.PCF_STATUS_READ)),
 ):
     submission = (
         db.query(Submission)
@@ -63,7 +63,7 @@ def get_monthly_status(
 @router.get("/dashboard", response_model=List[schemas.SubmissionResponse])
 def get_pcf_dashboard(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_action(Action.PCF_DASHBOARD_READ)),
 ):
     submissions = db.query(Submission).all()
     return [
@@ -79,6 +79,6 @@ def get_pcf_dashboard(
 def get_product_rollup(
     product_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_action(Action.PCF_ROLLUP_READ)),
 ):
     return RollupService.calculate_accepted_emission_rollup(db, product_id)

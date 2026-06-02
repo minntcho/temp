@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import User
-from routes.auth import TierChecker
+from security.authz import Action, require_action
 from services.x_resolution_service import XResolutionService
 
 router = APIRouter(prefix="/api/x-resolution", tags=["X Resolution"])
@@ -34,7 +34,7 @@ def list_x_resolution_tasks(
     review_status: str | None = None,
     bundle_id: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.X_RESOLUTION_TASK_LIST)),
 ):
     return {
         "items": XResolutionService.list_tasks(
@@ -51,7 +51,7 @@ def get_x_resolution_packet(
     task_id: str,
     bundle_id: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.X_RESOLUTION_TASK_PACKET_READ)),
 ):
     try:
         return XResolutionService.get_task_packet(
@@ -69,7 +69,7 @@ def create_ai_assist_request(
     request: AiAssistRequestCreate,
     bundle_id: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.X_RESOLUTION_AI_ASSIST_REQUEST)),
 ):
     try:
         return XResolutionService.create_ai_assist_request(
@@ -91,7 +91,7 @@ def create_ai_assist_result(
     result: AiAssistResultCreate,
     bundle_id: str | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+    current_user: User = Depends(require_action(Action.X_RESOLUTION_AI_ASSIST_RESULT)),
 ):
     try:
         return XResolutionService.create_ai_assist_result(
