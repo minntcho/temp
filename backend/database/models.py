@@ -341,6 +341,24 @@ class AnalysisAppliedResult(Base):
     applied_at = Column(String(32), nullable=False)
 
 
+class AcceptedEmission(Base):
+    __tablename__ = "accepted_emissions"
+
+    accepted_emission_id = Column(String(32), primary_key=True, index=True)
+    sub_id = Column(Integer, ForeignKey("submissions.sub_id"), index=True, nullable=False)
+    product_id = Column(Integer, ForeignKey("products.product_id"), index=True, nullable=True)
+    company_id = Column(Integer, ForeignKey("companies.company_id"), index=True, nullable=True)
+    reporting_month = Column(String(7), index=True, nullable=False)
+    value_tco2eq = Column(Float, nullable=False)
+    value_source = Column(String(80), nullable=False)
+    source_authority = Column(String(120), nullable=False)
+    accepted_by = Column(String(100), nullable=False)
+    accepted_at = Column(String(32), nullable=False)
+    acceptance_basis = Column(JSON, nullable=False)
+    lifecycle_status = Column(String(40), default="CREATED", nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+
+
 class XResolutionTask(Base):
     __tablename__ = "x_resolution_tasks"
 
