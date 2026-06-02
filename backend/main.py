@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from database.connection import Base, engine, init_triggers
 from routes import accepted_emissions, analysis_runs, anomalies, auth, governance, pcf, rollup_snapshots, x_resolution
+from services.schema_bootstrap_service import run_schema_bootstrap
 
 app = FastAPI(
     title="L-Energy PCF Governance SaaS",
@@ -21,26 +21,7 @@ app.add_middleware(
 # DB 테이블 생성 + WORM 트리거 설치 (Startup 시점)
 @app.on_event("startup")
 def on_startup():
-    import time
-    from sqlalchemy.exc import OperationalError
-    
-    # DB가 준비될 때까지 최대 5번 재시도 (WORM 원칙 및 시스템 안정성 확보)
-    retries = 5
-    while retries > 0:
-        try:
-            Base.metadata.create_all(bind=engine)
-            from services.seeder import sync_schema
-            sync_schema()
-            init_triggers()
-            print("[INFO] Database tables and WORM triggers initialized successfully.")
-            break
-        except OperationalError as e:
-            retries -= 1
-            print(f"[WARN] Database not ready yet... retrying ({5-retries}/5). Error: {e}")
-            time.sleep(5)
-    
-    if retries == 0:
-        print("[ERROR] Database connection failed after multiple retries. Service might be unstable.")
+    run_schema_bootstrap()
 
 # 라우터 등록
 app.include_router(auth.router)

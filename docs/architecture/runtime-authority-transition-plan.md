@@ -213,6 +213,12 @@ Near-term rules:
 - removing startup compatibility should be a separate PR with deployment/runtime verification;
 - trigger initialization remains outside the baseline revision until the migration path for database-specific trigger behavior is decided.
 
+Startup schema bootstrap is selected by `SCHEMA_BOOTSTRAP_MODE`:
+
+- `legacy` preserves the existing startup path: `Base.metadata.create_all()`, `sync_schema()`, then trigger initialization. This is the default during the transition.
+- `migrations` runs `alembic upgrade head` and then trigger initialization. This is the opt-in path for migration-driven startup.
+- `skip` performs no schema or trigger writes. Use it only when migrations and trigger setup are handled outside the app process.
+
 ## Policy Invariants
 
 These invariants should remain true during the migration.
