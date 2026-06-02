@@ -359,6 +359,40 @@ class AcceptedEmission(Base):
     version = Column(Integer, default=1, nullable=False)
 
 
+class RollupSnapshot(Base):
+    __tablename__ = "rollup_snapshots"
+
+    snapshot_id = Column(String(32), primary_key=True, index=True)
+    product_id = Column(Integer, ForeignKey("products.product_id"), index=True, nullable=False)
+    owner_org_id = Column(Integer, ForeignKey("companies.company_id"), index=True, nullable=True)
+    reporting_period = Column(String(7), index=True, nullable=False)
+    total_tco2eq = Column(Float, nullable=False)
+    direct_combustion_tco2eq = Column(Float, default=0.0, nullable=False)
+    purchased_energy_tco2eq = Column(Float, default=0.0, nullable=False)
+    upstream_embodied_tco2eq = Column(Float, default=0.0, nullable=False)
+    proxy_estimated_tco2eq = Column(Float, default=0.0, nullable=False)
+    status = Column(String(40), default="DRAFT", nullable=False)
+    created_by = Column(String(100), nullable=False)
+    created_at = Column(String(32), nullable=False)
+
+
+class RollupSnapshotItem(Base):
+    __tablename__ = "rollup_snapshot_items"
+
+    snapshot_item_id = Column(String(32), primary_key=True, index=True)
+    snapshot_id = Column(String(32), ForeignKey("rollup_snapshots.snapshot_id"), index=True, nullable=False)
+    accepted_emission_id = Column(String(32), ForeignKey("accepted_emissions.accepted_emission_id"), index=True, nullable=False)
+    product_id = Column(Integer, ForeignKey("products.product_id"), index=True, nullable=False)
+    source_org_id = Column(Integer, ForeignKey("companies.company_id"), index=True, nullable=True)
+    bom_edge_id = Column(String(32), nullable=True)
+    bom_quantity = Column(Float, nullable=False)
+    bom_unit = Column(String(40), nullable=False)
+    scaled_value_tco2eq = Column(Float, nullable=False)
+    bucket = Column(String(80), nullable=False)
+    included_by = Column(String(100), nullable=False)
+    included_at = Column(String(32), nullable=False)
+
+
 class XResolutionTask(Base):
     __tablename__ = "x_resolution_tasks"
 

@@ -193,7 +193,8 @@ ValidationLog.status must not override review state projected from runtime revie
 | `backend/services/governance_service.py` | Mutates `Submission.workflow_status` and resolves linked analysis review items | Governance command orchestration | Keep compatibility behavior, but avoid bypassing `AnalysisReviewCommandService`. |
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` | Creates accepted-emission records from eligible reviewed submissions | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. |
-| `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Future `RollupSnapshot` writer | Do not reintroduce `Submission.total_tco2eq` fallback; snapshot persistence remains deferred. |
+| `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
+| `RollupSnapshot` / `RollupSnapshotItem` / `backend/services/rollup_snapshot_command_service.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation is behind a command service; API exposure and approval/publish transitions remain deferred. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
 
 ## Policy Invariants
@@ -391,15 +392,17 @@ Future purpose:
 Immutable record of which accepted emissions and BOM quantities produced a rollup result.
 ```
 
-Current temporary substitute:
+Current implementation:
 
 ```text
-RollupService.calculate_rollup(product_id)
+RollupSnapshotCommandService
+-> RollupSnapshotItem
+-> RollupSnapshot
 ```
 
-Trigger to implement:
+Remaining trigger:
 
-`AcceptedEmission` exists and rollup needs reproducible historical outputs.
+Rollup snapshots need API exposure, review/approval transitions, and publish semantics.
 
 ### Artifact API split
 
@@ -625,7 +628,7 @@ After the documentation and trace tests exist, migrate in small steps:
 5. Remove or policy-label temporary hardcoded inputs such as `raw_input_data=100.0`.
 6. Limit `ValidationLog` usage to bridge/projection responsibilities.
 7. Keep `AcceptedEmission` creation behind the command service and eligibility guard.
-8. Keep rollup on `AcceptedEmission`; move from live calculation to `RollupSnapshot` when reproducibility is required.
+8. Keep rollup on `AcceptedEmission` and create reproducible `RollupSnapshot` records through the snapshot command service.
 9. Fold anomaly artifacts into `QualitySignal` only when there is a concrete import/review path.
 
 ## Non-Goals For This Plan
@@ -633,7 +636,8 @@ After the documentation and trace tests exist, migrate in small steps:
 - Do not split the repository into three new packages.
 - Do not rename `ValidationLog` in the first PR.
 - Do not delete `AnalysisArtifactService`.
-- Do not create `QualitySignal` or `RollupSnapshot` tables yet.
+- Do not create `QualitySignal` tables yet.
+- Do not bypass `RollupSnapshotCommandService` for snapshot writes.
 - Do not reintroduce a `Submission.total_tco2eq` fallback into `RollupService`.
 - Do not make frontend injection scenarios authoritative.
 - Do not make the generator import backend runtime modules.

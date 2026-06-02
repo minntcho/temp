@@ -114,7 +114,7 @@ Small PRs should move the code toward the spine in this order:
 
 6. Rollup snapshot item
 
-   Add `RollupSnapshotItem` so each snapshot records the accepted emissions and BOM quantities used to produce the result.
+   Keep `RollupSnapshotItem` and `RollupSnapshot` creation behind the snapshot command service so each snapshot records the accepted emissions and BOM quantities used to produce the result.
 
 7. Core navigation
 

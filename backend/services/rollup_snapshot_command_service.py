@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from database.models import (
+    AcceptedEmission,
+    Product,
+    ProductStructure,
+    RollupSnapshot,
+    RollupSnapshotItem,
+)
+
+
+class RollupSnapshotCreationError(ValueError):
+    pass
+
+
+class RollupSnapshotCommandService:
+    @staticmethod
+    def create_for_product(
+        db: Session,
+        product_id: int,
+        *,
+        reporting_period: str,
+        created_by: str,
+        created_at: str,
+    ) -> dict[str, int | float | str]:
+        try:
+            product = db.query(Product).filter(Product.product_id == product_id).first()
+            if product is None:
+                raise KeyError(f"product not found: {product_id}")
+
+            snapshot_id = RollupSnapshotCommandService._next_snapshot_id(db)
+            included_items = RollupSnapshotCommandService._collect_items(
+                db,
+                product_id,
+                reporting_period=reporting_period,
+                bom_quantity=1.0,
+                bom_edge_id=None,
+                visited_product_ids=set(),
+            )
+            total_tco2eq = round(sum(item["scaled_value_tco2eq"] for item in included_items), 4)
+            snapshot = RollupSnapshot(
+                snapshot_id=snapshot_id,
+                product_id=product.product_id,
+                owner_org_id=product.company_id,
+                reporting_period=reporting_period,
+                total_tco2eq=total_tco2eq,
+                direct_combustion_tco2eq=0.0,
+                purchased_energy_tco2eq=0.0,
+                upstream_embodied_tco2eq=total_tco2eq,
+                proxy_estimated_tco2eq=0.0,
+                status="DRAFT",
+                created_by=created_by,
+                created_at=created_at,
+            )
+            db.add(snapshot)
+            db.flush()
+
+            next_item_sequence = RollupSnapshotCommandService._next_item_sequence(db)
+            for offset, item in enumerate(included_items):
+                db.add(
+                    RollupSnapshotItem(
+                        snapshot_item_id=f"RSI-{next_item_sequence + offset:04d}",
+                        snapshot_id=snapshot.snapshot_id,
+                        accepted_emission_id=str(item["accepted_emission_id"]),
+                        product_id=int(item["product_id"]),
+                        source_org_id=item["source_org_id"],
+                        bom_edge_id=item["bom_edge_id"],
+                        bom_quantity=float(item["bom_quantity"]),
+                        bom_unit="unit",
+                        scaled_value_tco2eq=float(item["scaled_value_tco2eq"]),
+                        bucket="accepted_emission",
+                        included_by=created_by,
+                        included_at=created_at,
+                    )
+                )
+            db.commit()
+            db.refresh(snapshot)
+            return rollup_snapshot_to_dict(snapshot, item_count=len(included_items))
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def _collect_items(
+        db: Session,
+        product_id: int,
+        *,
+        reporting_period: str,
+        bom_quantity: float,
+        bom_edge_id: str | None,
+        visited_product_ids: set[int],
+    ) -> list[dict[str, int | float | str | None]]:
+        if product_id in visited_product_ids:
+            raise RollupSnapshotCreationError(f"cycle detected in product structure at product {product_id}")
+
+        next_visited_product_ids = {*visited_product_ids, product_id}
+        items: list[dict[str, int | float | str | None]] = []
+        accepted_emission = RollupSnapshotCommandService._latest_accepted_emission(
+            db,
+            product_id,
+            reporting_period=reporting_period,
+        )
+        if accepted_emission is not None:
+            items.append(
+                {
+                    "accepted_emission_id": accepted_emission.accepted_emission_id,
+                    "product_id": accepted_emission.product_id,
+                    "source_org_id": accepted_emission.company_id,
+                    "bom_edge_id": bom_edge_id,
+                    "bom_quantity": bom_quantity,
+                    "scaled_value_tco2eq": round(accepted_emission.value_tco2eq * bom_quantity, 4),
+                }
+            )
+
+        child_structures = (
+            db.query(ProductStructure)
+            .filter(ProductStructure.parent_product_id == product_id)
+            .order_by(ProductStructure.struct_id)
+            .all()
+        )
+        for struct in child_structures:
+            items.extend(
+                RollupSnapshotCommandService._collect_items(
+                    db,
+                    struct.child_product_id,
+                    reporting_period=reporting_period,
+                    bom_quantity=bom_quantity * struct.quantity,
+                    bom_edge_id=str(struct.struct_id),
+                    visited_product_ids=next_visited_product_ids,
+                )
+            )
+        return items
+
+    @staticmethod
+    def _latest_accepted_emission(
+        db: Session,
+        product_id: int,
+        *,
+        reporting_period: str,
+    ) -> AcceptedEmission | None:
+        return (
+            db.query(AcceptedEmission)
+            .filter(
+                AcceptedEmission.product_id == product_id,
+                AcceptedEmission.reporting_month == reporting_period,
+                AcceptedEmission.lifecycle_status == "CREATED",
+            )
+            .order_by(
+                AcceptedEmission.accepted_at.desc(),
+                AcceptedEmission.accepted_emission_id.desc(),
+            )
+            .first()
+        )
+
+    @staticmethod
+    def _next_snapshot_id(db: Session) -> str:
+        max_sequence = 0
+        for row in db.query(RollupSnapshot).all():
+            value = str(row.snapshot_id)
+            if value.startswith("RS-") and value.removeprefix("RS-").isdigit():
+                max_sequence = max(max_sequence, int(value.removeprefix("RS-")))
+        return f"RS-{max_sequence + 1:04d}"
+
+    @staticmethod
+    def _next_item_sequence(db: Session) -> int:
+        max_sequence = 0
+        for row in db.query(RollupSnapshotItem).all():
+            value = str(row.snapshot_item_id)
+            if value.startswith("RSI-") and value.removeprefix("RSI-").isdigit():
+                max_sequence = max(max_sequence, int(value.removeprefix("RSI-")))
+        return max_sequence + 1
+
+
+def rollup_snapshot_to_dict(snapshot: RollupSnapshot, *, item_count: int) -> dict[str, int | float | str]:
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "product_id": snapshot.product_id,
+        "owner_org_id": snapshot.owner_org_id,
+        "reporting_period": snapshot.reporting_period,
+        "total_tco2eq": snapshot.total_tco2eq,
+        "status": snapshot.status,
+        "created_by": snapshot.created_by,
+        "created_at": snapshot.created_at,
+        "item_count": item_count,
+    }
