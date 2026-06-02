@@ -24,6 +24,7 @@ services:
       - DB_USER=root
       - DB_PASSWORD=1111
       - DB_NAME=esg_schema
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev_jwt_secret_change_me}
     ports:
       - "8080:8000"
     depends_on:

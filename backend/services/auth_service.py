@@ -8,7 +8,14 @@ import bcrypt
 load_dotenv()
 
 # 보안 설정 로드
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "l_energy_default_secret")
+def _required_env(name: str) -> str:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        raise RuntimeError(f"{name} must be set")
+    return value
+
+
+SECRET_KEY = _required_env("JWT_SECRET_KEY")
 ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
