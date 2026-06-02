@@ -172,6 +172,39 @@ class RollupSnapshotCommandService:
         )
 
     @staticmethod
+    def supersede_published(
+        db: Session,
+        snapshot_id: str,
+        *,
+        replacement_snapshot_id: str,
+        changed_by: str,
+        changed_at: str,
+        reason: str,
+    ) -> dict[str, int | float | str | None]:
+        normalized_replacement_snapshot_id = replacement_snapshot_id.strip()
+        if not normalized_replacement_snapshot_id:
+            raise ValueError("replacement_snapshot_id is required for published snapshot supersede")
+        normalized_reason = reason.strip()
+        if not normalized_reason:
+            raise ValueError("reason is required for published snapshot supersede")
+
+        return RollupSnapshotCommandService._mark_status(
+            db,
+            snapshot_id,
+            from_status="PUBLISHED",
+            to_status="SUPERSEDED",
+            changed_by=changed_by,
+            changed_at=changed_at,
+            reason=normalized_reason,
+            replacement_snapshot_id=normalized_replacement_snapshot_id,
+            before_transition=lambda session, snapshot: RollupSnapshotCommandService._assert_replacement_snapshot_published(
+                session,
+                snapshot,
+                replacement_snapshot_id=normalized_replacement_snapshot_id,
+            ),
+        )
+
+    @staticmethod
     def mark_published(
         db: Session,
         snapshot_id: str,
@@ -199,6 +232,7 @@ class RollupSnapshotCommandService:
         changed_by: str,
         changed_at: str,
         reason: str | None = None,
+        replacement_snapshot_id: str | None = None,
         before_transition: Callable[[Session, RollupSnapshot], None] | None = None,
     ) -> dict[str, int | float | str | None]:
         try:
@@ -225,6 +259,7 @@ class RollupSnapshotCommandService:
                     to_status=to_status,
                     actor=changed_by,
                     reason=reason,
+                    replacement_snapshot_id=replacement_snapshot_id,
                     created_at=changed_at,
                 )
             )
@@ -237,6 +272,28 @@ class RollupSnapshotCommandService:
         except Exception:
             db.rollback()
             raise
+
+    @staticmethod
+    def _assert_replacement_snapshot_published(
+        db: Session,
+        snapshot: RollupSnapshot,
+        *,
+        replacement_snapshot_id: str,
+    ) -> None:
+        if snapshot.snapshot_id == replacement_snapshot_id:
+            raise InvalidRollupSnapshotTransition("replacement rollup snapshot must be different from source snapshot")
+
+        replacement = (
+            db.query(RollupSnapshot)
+            .filter(RollupSnapshot.snapshot_id == replacement_snapshot_id)
+            .first()
+        )
+        if replacement is None:
+            raise KeyError(f"replacement rollup snapshot not found: {replacement_snapshot_id}")
+        if replacement.status != "PUBLISHED":
+            raise InvalidRollupSnapshotTransition(
+                f"replacement rollup snapshot {replacement_snapshot_id} must be PUBLISHED"
+            )
 
     @staticmethod
     def _assert_snapshot_items_publishable(db: Session, snapshot: RollupSnapshot) -> None:

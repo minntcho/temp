@@ -52,6 +52,26 @@ class RollupSnapshotRetraction(BaseModel):
         return value.strip()
 
 
+class RollupSnapshotSupersede(BaseModel):
+    changed_at: str | None = None
+    replacement_snapshot_id: str
+    reason: str
+
+    @field_validator("replacement_snapshot_id")
+    @classmethod
+    def replacement_snapshot_id_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("replacement_snapshot_id is required")
+        return value.strip()
+
+    @field_validator("reason")
+    @classmethod
+    def reason_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("reason is required")
+        return value.strip()
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_rollup_snapshot(
     request: RollupSnapshotCreate,
@@ -176,6 +196,32 @@ def retract_rollup_snapshot(
         snapshot = RollupSnapshotCommandService.retract_published(
             db,
             snapshot_id,
+            changed_by=current_user.email,
+            changed_at=request.changed_at or datetime.utcnow().replace(microsecond=0).isoformat(),
+            reason=request.reason,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InvalidRollupSnapshotTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {"status": "success", "data": snapshot}
+
+
+@router.post("/{snapshot_id}/supersede")
+def supersede_rollup_snapshot(
+    snapshot_id: str,
+    request: RollupSnapshotSupersede,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    try:
+        snapshot = RollupSnapshotCommandService.supersede_published(
+            db,
+            snapshot_id,
+            replacement_snapshot_id=request.replacement_snapshot_id,
             changed_by=current_user.email,
             changed_at=request.changed_at or datetime.utcnow().replace(microsecond=0).isoformat(),
             reason=request.reason,

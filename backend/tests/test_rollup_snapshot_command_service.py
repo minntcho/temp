@@ -582,6 +582,133 @@ def test_retracted_snapshot_cannot_be_republished():
         )
 
 
+def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+
+    result = RollupSnapshotCommandService.supersede_published(
+        session,
+        original["snapshot_id"],
+        replacement_snapshot_id=replacement["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T15:00:00",
+        reason="Replacement package corrects supplier activity data",
+    )
+
+    assert result["snapshot_id"] == "RS-0001"
+    assert result["status"] == "SUPERSEDED"
+    assert result["status_changed_by"] == "buyer-admin@local"
+    assert result["status_changed_at"] == "2026-06-02T15:00:00"
+    assert result["item_count"] == 2
+
+    original_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    replacement_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0002").one()
+    assert original_row.status == "SUPERSEDED"
+    assert replacement_row.status == "PUBLISHED"
+    assert session.query(RollupSnapshotItem).count() == 4
+
+    original_events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .filter(db_models.RollupSnapshotStatusEvent.snapshot_id == "RS-0001")
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in original_events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "PUBLISHED"),
+        ("PUBLISHED", "SUPERSEDED"),
+    ]
+    supersede_event = original_events[-1]
+    assert supersede_event.replacement_snapshot_id == "RS-0002"
+    assert supersede_event.actor == "buyer-admin@local"
+    assert supersede_event.reason == "Replacement package corrects supplier activity data"
+    assert supersede_event.created_at == "2026-06-02T15:00:00"
+
+
+def test_rejects_supersede_with_missing_replacement_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+
+    with pytest.raises(KeyError, match="replacement rollup snapshot not found"):
+        RollupSnapshotCommandService.supersede_published(
+            session,
+            original["snapshot_id"],
+            replacement_snapshot_id="RS-9999",
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T15:00:00",
+            reason="Replacement package corrects supplier activity data",
+        )
+
+
+def test_rejects_supersede_with_non_published_replacement_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_approved_rollup_snapshot(session, product.product_id)
+
+    with pytest.raises(ValueError, match="replacement rollup snapshot"):
+        RollupSnapshotCommandService.supersede_published(
+            session,
+            original["snapshot_id"],
+            replacement_snapshot_id=replacement["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T15:00:00",
+            reason="Replacement package corrects supplier activity data",
+        )
+
+
+def test_rejects_supersede_without_reason():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+
+    with pytest.raises(ValueError, match="reason"):
+        RollupSnapshotCommandService.supersede_published(
+            session,
+            original["snapshot_id"],
+            replacement_snapshot_id=replacement["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T15:00:00",
+            reason=" ",
+        )
+
+
+def test_superseded_snapshot_cannot_be_retracted_or_republished():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.supersede_published(
+        session,
+        original["snapshot_id"],
+        replacement_snapshot_id=replacement["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T15:00:00",
+        reason="Replacement package corrects supplier activity data",
+    )
+
+    with pytest.raises(ValueError, match="RETRACTED"):
+        RollupSnapshotCommandService.retract_published(
+            session,
+            original["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T15:30:00",
+            reason="Superseded package cannot be retracted again",
+        )
+    with pytest.raises(ValueError, match="PUBLISHED"):
+        RollupSnapshotCommandService.mark_published(
+            session,
+            original["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T15:40:00",
+        )
+
+
 def create_approved_rollup_snapshot(session, product_id: int):
     snapshot = RollupSnapshotCommandService.create_for_product(
         session,

@@ -404,6 +404,7 @@ class RollupSnapshotStatusEvent(Base):
     to_status = Column(String(40), nullable=False)
     actor = Column(String(100), nullable=False)
     reason = Column(Text, nullable=True)
+    replacement_snapshot_id = Column(String(32), ForeignKey("rollup_snapshots.snapshot_id"), index=True, nullable=True)
     created_at = Column(String(32), nullable=False)
 
 

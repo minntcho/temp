@@ -635,6 +635,162 @@ def test_retract_route_rejects_supplier_tier_user():
     assert row.status == "PUBLISHED"
 
 
+def test_supersede_route_uses_authenticated_user_and_records_replacement_event():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+            json={
+                "changed_at": "2026-06-02T15:00:00",
+                "changed_by": "payload-spoof@local",
+                "replacement_snapshot_id": replacement["snapshot_id"],
+                "reason": "Replacement package corrects supplier activity data",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["status"] == "SUPERSEDED"
+    assert payload["data"]["status_changed_by"] == "buyer-admin@local"
+    assert payload["data"]["status_changed_at"] == "2026-06-02T15:00:00"
+
+    original_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    replacement_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0002").one()
+    assert original_row.status == "SUPERSEDED"
+    assert original_row.status_changed_by == "buyer-admin@local"
+    assert replacement_row.status == "PUBLISHED"
+
+    original_events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .filter(db_models.RollupSnapshotStatusEvent.snapshot_id == "RS-0001")
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in original_events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "PUBLISHED"),
+        ("PUBLISHED", "SUPERSEDED"),
+    ]
+    supersede_event = original_events[-1]
+    assert supersede_event.replacement_snapshot_id == "RS-0002"
+    assert supersede_event.actor == "buyer-admin@local"
+    assert supersede_event.reason == "Replacement package corrects supplier activity data"
+    assert supersede_event.created_at == "2026-06-02T15:00:00"
+
+
+def test_supersede_route_rejects_non_published_replacement():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+            json={
+                "changed_at": "2026-06-02T15:00:00",
+                "replacement_snapshot_id": replacement["snapshot_id"],
+                "reason": "Replacement package corrects supplier activity data",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "replacement rollup snapshot" in response.json()["detail"]
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "PUBLISHED"
+
+
+def test_supersede_route_rejects_missing_replacement():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+            json={
+                "changed_at": "2026-06-02T15:00:00",
+                "replacement_snapshot_id": "RS-9999",
+                "reason": "Replacement package corrects supplier activity data",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert "replacement rollup snapshot not found" in response.json()["detail"]
+
+
+def test_supersede_route_rejects_blank_reason():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+            json={
+                "changed_at": "2026-06-02T15:00:00",
+                "replacement_snapshot_id": replacement["snapshot_id"],
+                "reason": " ",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_supersede_route_rejects_supplier_tier_user():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    original = create_published_rollup_snapshot(session, product.product_id)
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+            json={
+                "changed_at": "2026-06-02T15:00:00",
+                "replacement_snapshot_id": replacement["snapshot_id"],
+                "reason": "Replacement package corrects supplier activity data",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "PUBLISHED"
+
+
 def create_approved_rollup_snapshot(session, product_id: int):
     snapshot = RollupSnapshotCommandService.create_for_product(
         session,
