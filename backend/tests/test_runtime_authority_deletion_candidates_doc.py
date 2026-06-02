@@ -21,6 +21,28 @@ RETIRED_ENTRIES = {
     "backend/database/triggers.sql": REPO_ROOT / "backend" / "database" / "triggers.sql",
 }
 
+RETIREMENT_WAVES = {
+    "### Wave 1: Orphan/reference cleanup": {
+        "backend/database/triggers.sql",
+    },
+    "### Wave 2: Decision receipt and audit mirror preparation": {
+        "database.models.AuditLog",
+    },
+    "### Wave 3: Replay/artifact route split": {
+        "backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact",
+        "backend/services/analysis_artifact_service.py",
+    },
+    "### Wave 4: ValidationLog bridge retirement": {
+        "database.models.ValidationLog",
+        "backend/services/review_queue_service.py:ValidationLog bridge projection",
+        "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
+    },
+    "### Wave 5: Legacy schema bootstrap removal": {
+        "backend/database/connection.py:init_triggers",
+        "SCHEMA_BOOTSTRAP_MODE=legacy",
+    },
+}
+
 
 def test_runtime_authority_deletion_candidate_registry_covers_known_legacy_paths():
     text = DOC_PATH.read_text(encoding="utf-8")
@@ -44,3 +66,15 @@ def test_retired_deletion_candidates_are_documented_and_removed_from_repo():
 
     assert missing_retired_entries == []
     assert remaining_files == []
+
+
+def test_runtime_authority_deletion_registry_documents_retirement_waves():
+    text = DOC_PATH.read_text(encoding="utf-8")
+    assert "## Retirement Waves" in text
+    waves_section = text.split("## Retirement Waves", maxsplit=1)[1]
+
+    assert "A wave is not a blanket deletion PR" in waves_section
+    for wave_title, expected_entries in RETIREMENT_WAVES.items():
+        assert wave_title in waves_section
+        for entry in expected_entries:
+            assert entry in waves_section

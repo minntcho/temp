@@ -9,6 +9,58 @@ This registry tracks old paths that remain after runtime authority cutover. A ro
 - Keep bridge objects only while a named consumer still needs them.
 - Delete only after the protecting tests listed in the row are green.
 
+## Retirement Waves
+
+This section records deletion order, not permission to delete. A wave can start
+only when each row's delete condition is satisfied and protecting tests are
+green. A wave is not a blanket deletion PR; only satisfied candidates move to
+retired.
+
+### Wave 1: Orphan/reference cleanup
+
+Status: started.
+
+- `backend/database/triggers.sql` -> retired in PR10.
+
+### Wave 2: Decision receipt and audit mirror preparation
+
+Status: do not delete yet.
+
+- `database.models.AuditLog` remains until integrity verify/read paths and seed
+  data use `AuditTrail` or DecisionReceipt-backed records only.
+
+### Wave 3: Replay/artifact route split
+
+Status: do not delete yet.
+
+- `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact`
+- `backend/services/analysis_artifact_service.py`
+
+Delete only after runtime analysis routes are DB-only and replay/import/export
+has a dedicated API surface.
+
+### Wave 4: ValidationLog bridge retirement
+
+Status: do not delete yet.
+
+- `database.models.ValidationLog`
+- `backend/services/review_queue_service.py:ValidationLog bridge projection`
+- `backend/services/x_resolution_service.py:ValidationLog bridge consumer`
+
+Delete only after review queue and X-resolution read direct runtime
+associations.
+
+### Wave 5: Legacy schema bootstrap removal
+
+Status: do not delete yet.
+
+- `backend/database/connection.py:init_triggers`
+- `SCHEMA_BOOTSTRAP_MODE=legacy`
+
+Remove only after CI, deployment, and local development prove migrations or
+out-of-process bootstrap are stable. Shrink `init_triggers` only after trigger
+bootstrap moves to a deployment-owned migration or explicit startup service.
+
 ## Candidates
 
 | Candidate | Current role | Keep reason | Delete condition | Protecting tests |
