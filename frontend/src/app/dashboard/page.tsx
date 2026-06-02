@@ -48,7 +48,9 @@ import {
 export default function DashboardPage() {
   const { user, logout, isReady } = useAuth();
   const router = useRouter();
-  const inspectionMode = isDashboardInspectionModeEnabled();
+  const inspectionMode = isDashboardInspectionModeEnabled({
+    NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE: process.env.NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE,
+  });
   const [activeTab, setActiveTab] = useState(inspectionMode ? 'reviewQueue' : 'governance');
   const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
   const [agentDraftsByItemKey, setAgentDraftsByItemKey] = useState<Record<string, AgentDraft>>({});
