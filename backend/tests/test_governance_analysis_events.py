@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,13 +16,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base, get_db
-from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewEvent, Submission, ValidationLog
+from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewEvent, AuditLog, AuditTrail, Submission, ValidationLog
 from routes.auth import get_current_user
 from routes.governance import router
 from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_review_command_service import AnalysisReviewCommandService
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
+from services.integrity_commit_service import COMMIT_PAYLOAD_SCHEMA_VERSION, canonical_hash
 from services.review_queue_service import ReviewQueueService
 
 
@@ -76,6 +78,123 @@ def test_governance_approve_resolves_linked_analysis_review_items():
     assert power_comparison["final_value"] == "12000.0"
     assert power_comparison["applied_policy"] == "ACCEPT_INITIAL"
     assert power_comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+def test_approve_submission_writes_audit_trail_commit_payload():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+
+    audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
+    payload = json.loads(audit_trail.snapshot_json)
+    assert payload["schema_version"] == COMMIT_PAYLOAD_SCHEMA_VERSION
+    assert payload["submission"] == {
+        "sub_id": submission.sub_id,
+        "company_id": 101,
+        "product_id": None,
+        "reporting_month": "2026-06",
+        "submission_type": "ACTIVITY",
+        "workflow_status": "ACCEPTED",
+        "total_tco2eq": 42.0,
+    }
+    assert payload["activity_data"] == [
+        {
+            "act_id": 1,
+            "raw_input": "mystery laminate",
+            "normalized_material": "UNKNOWN",
+            "raw_input_data": 100.0,
+            "total_power": 12000.0,
+            "total_lng": None,
+            "allocated_ratio": None,
+        }
+    ]
+    assert payload["applied_factors"]["electricity_kr"] == 0.45
+    assert payload["review_trace"] == {
+        "validation_log_ids": [1, 2],
+        "analysis_run_ids": ["AR-0001"],
+        "queue_item_ids": ["RQ-0001", "RQ-0002"],
+        "applied_result_ids": ["APP-0001", "APP-0002"],
+    }
+    assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
+    assert json.loads(audit_trail.applied_ef) == payload["applied_factors"]
+    legacy_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
+    assert legacy_log.snapshot_hash == audit_trail.payload_hash_sha256
+
+
+def test_verify_integrity_uses_audit_trail_commit_payload_without_mutation():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert result["is_tampered"] is False
+    assert result["integrity_source"] == "audit_trail"
+    assert result["stored_hash"] == result["computed_hash"]
+
+
+def test_verify_integrity_detects_submission_total_tco2eq_tamper():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    submission.total_tco2eq = 99.0
+    session.commit()
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert result["is_tampered"] is True
+    assert result["stored_hash"] != result["computed_hash"]
+
+
+def test_verify_integrity_detects_activity_data_tamper():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    activity = session.query(ActivityData).filter(ActivityData.sub_id == submission.sub_id).one()
+    activity.raw_input_data = 999.0
+    session.commit()
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert result["is_tampered"] is True
+    assert result["stored_hash"] != result["computed_hash"]
+
+
+def test_verify_integrity_detects_factor_snapshot_tamper():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    submission.factor_snapshot = {
+        **submission.factor_snapshot,
+        "electricity_kr": 0.9999,
+    }
+    session.commit()
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert result["is_tampered"] is True
+    assert result["stored_hash"] != result["computed_hash"]
 
 
 def test_validation_log_status_does_not_override_review_event_projection():

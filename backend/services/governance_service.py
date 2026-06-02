@@ -1,5 +1,3 @@
-import hashlib
-import json
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -8,6 +6,7 @@ from sqlalchemy.orm import Session
 from database.models import (
     AnalysisReviewQueueItem,
     AuditLog,
+    AuditTrail,
     InitialAnalysisResult,
     Submission,
     ValidationLog,
@@ -17,14 +16,10 @@ from services.analysis_review_command_service import (
     AppliedResultCommand,
     ResolveReviewItemCommand,
 )
+from services.integrity_commit_service import build_committed_payload, canonical_hash, canonical_json
 
 
 class GovernanceService:
-    @staticmethod
-    def _generate_hash(data: dict) -> str:
-        json_str = json.dumps(data, sort_keys=True, ensure_ascii=False)
-        return hashlib.sha256(json_str.encode("utf-8")).hexdigest()
-
     @staticmethod
     def approve_submission(db: Session, submission_id: int, reviewer_id: str = "system"):
         try:
@@ -45,13 +40,6 @@ class GovernanceService:
             submission.factor_snapshot = current_factor
             submission.workflow_status = "ACCEPTED"
 
-            snapshot_hash = GovernanceService._generate_hash(current_factor)
-            existing_log = db.query(AuditLog).filter(AuditLog.sub_id == submission_id).first()
-            if existing_log:
-                existing_log.snapshot_hash = snapshot_hash
-            else:
-                db.add(AuditLog(sub_id=submission_id, snapshot_hash=snapshot_hash))
-
             GovernanceService._resolve_analysis_review_items(
                 db,
                 submission_id=submission_id,
@@ -63,6 +51,16 @@ class GovernanceService:
                 comment="",
                 applied_by=reviewer_id,
                 applied_policy="ACCEPT_INITIAL",
+            )
+            db.flush()
+
+            payload = build_committed_payload(db, submission_id)
+            snapshot_hash = canonical_hash(payload)
+            GovernanceService._write_audit_trail(
+                db,
+                submission_id=submission_id,
+                payload=payload,
+                snapshot_hash=snapshot_hash,
             )
 
             db.commit()
@@ -111,24 +109,55 @@ class GovernanceService:
     @staticmethod
     def verify_integrity(db: Session, submission_id: int):
         submission = db.query(Submission).filter(Submission.sub_id == submission_id).first()
-        audit_log = db.query(AuditLog).filter(AuditLog.sub_id == submission_id).first()
+        audit_trail = db.query(AuditTrail).filter(AuditTrail.sub_id == submission_id).first()
 
-        if not submission or not audit_log:
-            raise HTTPException(status_code=404, detail="Submission or Audit Log missing")
+        if not submission or not audit_trail:
+            raise HTTPException(status_code=404, detail="Submission or Audit Trail missing")
 
-        if not submission.factor_snapshot:
-            return {"is_tampered": True, "detail": "No snapshot data to verify"}
-
-        current_hash = GovernanceService._generate_hash(submission.factor_snapshot)
-        is_tampered = current_hash != audit_log.snapshot_hash
+        current_payload = build_committed_payload(db, submission_id)
+        current_hash = canonical_hash(current_payload)
+        is_tampered = current_hash != audit_trail.payload_hash_sha256
 
         return {
             "sub_id": submission_id,
             "is_tampered": is_tampered,
-            "stored_hash": audit_log.snapshot_hash,
+            "stored_hash": audit_trail.payload_hash_sha256,
             "computed_hash": current_hash,
             "status": submission.workflow_status,
+            "integrity_source": "audit_trail",
         }
+
+    @staticmethod
+    def _write_audit_trail(
+        db: Session,
+        *,
+        submission_id: int,
+        payload: dict,
+        snapshot_hash: str,
+    ) -> None:
+        applied_factors_json = canonical_json(payload["applied_factors"])
+        payload_json = canonical_json(payload)
+
+        existing_trail = db.query(AuditTrail).filter(AuditTrail.sub_id == submission_id).first()
+        if existing_trail:
+            existing_trail.snapshot_json = payload_json
+            existing_trail.applied_ef = applied_factors_json
+            existing_trail.payload_hash_sha256 = snapshot_hash
+        else:
+            db.add(
+                AuditTrail(
+                    sub_id=submission_id,
+                    snapshot_json=payload_json,
+                    applied_ef=applied_factors_json,
+                    payload_hash_sha256=snapshot_hash,
+                )
+            )
+
+        existing_log = db.query(AuditLog).filter(AuditLog.sub_id == submission_id).first()
+        if existing_log:
+            existing_log.snapshot_hash = snapshot_hash
+        else:
+            db.add(AuditLog(sub_id=submission_id, snapshot_hash=snapshot_hash))
 
     @staticmethod
     def _resolve_analysis_review_items(
