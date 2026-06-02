@@ -210,10 +210,11 @@ def append_applied_result(
 ):
     try:
         if isinstance(service, AnalysisReviewCommandService):
+            result = payload.model_copy(update={"applied_by": current_user.email})
             return service.append_applied_result(
                 analysis_run_id=analysis_run_id,
                 queue_item_id=queue_item_id,
-                result=payload,
+                result=result,
             )
         return service.append_applied_result(
             analysis_run_id=analysis_run_id,
@@ -245,7 +246,17 @@ def resolve_review_item(
             detail="Review resolution command requires DB-backed analysis source",
         )
     try:
-        command = payload.model_copy(update={"reviewer_id": current_user.email})
+        applied_result = (
+            payload.applied_result.model_copy(update={"applied_by": current_user.email})
+            if payload.applied_result is not None
+            else None
+        )
+        command = payload.model_copy(
+            update={
+                "reviewer_id": current_user.email,
+                "applied_result": applied_result,
+            }
+        )
         return service.resolve_review_item(
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,

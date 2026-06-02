@@ -311,6 +311,7 @@ A wrapping service is acceptable only if it preserves the same command boundary:
 - it does not insert `AnalysisReviewEvent` directly,
 - it does not bypass transition validation,
 - it derives reviewer identity from authenticated runtime context when possible,
+- it derives live applied-result `applied_by` identity from authenticated runtime context,
 - it keeps review decisions append-only.
 
 Do not directly insert `AnalysisReviewEvent` from:
