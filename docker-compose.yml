@@ -36,6 +36,7 @@ services:
       context: ./frontend
       args:
         - NEXT_PUBLIC_API_URL=http://localhost:8080
+        - NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE=${NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE:-false}
     container_name: esg_frontend
     restart: always
     ports:

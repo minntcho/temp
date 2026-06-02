@@ -7,6 +7,7 @@
     "build": "next build",
     "test:api-client": "node scripts/api-client.test.cjs",
     "test:auth-model": "node scripts/auth-model.test.cjs",
+    "test:compose-inspection-build-arg": "node scripts/compose-inspection-build-arg.test.cjs",
     "test:dashboard-mode": "node scripts/dashboard-mode.test.cjs",
     "test:dashboard-page-env": "node scripts/dashboard-page-env.test.cjs",
     "test:emission-comparison": "node scripts/emission-comparison-model.test.cjs",
