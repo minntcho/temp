@@ -25,6 +25,7 @@ import { EmissionChart } from '@/components/dashboard/EmissionChart';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import apiClient from '@/lib/api';
+import { isDashboardInspectionModeEnabled } from '@/components/dashboard/dashboardMode';
 import { AgentDraft, ReviewQueueItem, getReviewItemKey } from '@/components/dashboard/reviewQueueModel';
 import {
   INITIAL_INJECTION_WORKFLOW_STATE,
@@ -44,7 +45,7 @@ import {
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
-  const inspectionMode = true;
+  const inspectionMode = isDashboardInspectionModeEnabled();
   const [activeTab, setActiveTab] = useState(inspectionMode ? 'reviewQueue' : 'governance');
   const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
   const [agentDraftsByItemKey, setAgentDraftsByItemKey] = useState<Record<string, AgentDraft>>({});

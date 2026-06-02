@@ -335,6 +335,8 @@ Artifact data is useful and should remain useful. But artifact data is not live 
 
 During the transition, `ANALYSIS_READ_SOURCE` is a deployment-level compatibility switch, not a per-request authority decision. A runtime command path must not silently change its authority model because a replay source is enabled.
 
+Dashboard inspection/demo mode is also explicit. `NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE=true` enables inspection fallback data; the default dashboard mode is live so demo rows do not silently mask missing backend wiring.
+
 ### Guardrail 4: keep bridge authority limited
 
 `ValidationLog` may carry links and compatibility payloads. It must not become the canonical source for:
