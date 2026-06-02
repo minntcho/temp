@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from database.models import (
+    AcceptedEmission,
+    DecisionReceipt,
+    RollupSnapshot,
+    RollupSnapshotItem,
+    RollupSnapshotStatusEvent,
+)
+from services.integrity_commit_service import canonical_hash
+
+
+ROLLUP_PUBLISH_ACTION = "rollup_snapshot.publish"
+ROLLUP_PUBLISH_INPUT_SCHEMA_VERSION = "rollup_publish_input_payload.v1"
+ROLLUP_PUBLISH_RESULT_SCHEMA_VERSION = "rollup_publish_result_payload.v1"
+IMPLEMENTATION_BOUND_REPRODUCIBILITY = "implementation_bound"
+
+
+class DecisionReceiptService:
+    @staticmethod
+    def create_rollup_publish_receipt(
+        db: Session,
+        *,
+        snapshot: RollupSnapshot,
+        status_event: RollupSnapshotStatusEvent,
+        actor_user_id: str,
+        actor_company_id: int | None,
+        decided_at: str,
+        input_payload: dict[str, Any],
+    ) -> DecisionReceipt:
+        result_payload = DecisionReceiptService.build_rollup_publish_result_payload(
+            snapshot,
+            status_event=status_event,
+        )
+        receipt = DecisionReceipt(
+            decision_receipt_id=DecisionReceiptService._next_id(db),
+            status_event_id=status_event.event_id,
+            action=ROLLUP_PUBLISH_ACTION,
+            subject_type="RollupSnapshot",
+            subject_id=snapshot.snapshot_id,
+            actor_user_id=actor_user_id,
+            actor_company_id=actor_company_id,
+            outcome="ALLOW",
+            input_payload_schema_version=ROLLUP_PUBLISH_INPUT_SCHEMA_VERSION,
+            input_payload_hash=canonical_hash(input_payload),
+            result_payload_schema_version=ROLLUP_PUBLISH_RESULT_SCHEMA_VERSION,
+            result_payload_hash=canonical_hash(result_payload),
+            reproducibility_level=IMPLEMENTATION_BOUND_REPRODUCIBILITY,
+            created_at=decided_at,
+        )
+        db.add(receipt)
+        return receipt
+
+    @staticmethod
+    def build_rollup_publish_input_payload(
+        db: Session,
+        snapshot: RollupSnapshot,
+    ) -> dict[str, Any]:
+        rows = (
+            db.query(RollupSnapshotItem, AcceptedEmission.lifecycle_status)
+            .outerjoin(
+                AcceptedEmission,
+                RollupSnapshotItem.accepted_emission_id == AcceptedEmission.accepted_emission_id,
+            )
+            .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
+            .order_by(RollupSnapshotItem.snapshot_item_id)
+            .all()
+        )
+        return {
+            "schema_version": ROLLUP_PUBLISH_INPUT_SCHEMA_VERSION,
+            "snapshot": {
+                "snapshot_id": snapshot.snapshot_id,
+                "status": snapshot.status,
+            },
+            "items": [
+                {
+                    "snapshot_item_id": item.snapshot_item_id,
+                    "accepted_emission_id": item.accepted_emission_id,
+                    "accepted_emission_lifecycle_status": lifecycle_status or "MISSING",
+                    "scaled_value_tco2eq": item.scaled_value_tco2eq,
+                    "bom_quantity": item.bom_quantity,
+                }
+                for item, lifecycle_status in rows
+            ],
+        }
+
+    @staticmethod
+    def build_rollup_publish_result_payload(
+        snapshot: RollupSnapshot,
+        *,
+        status_event: RollupSnapshotStatusEvent,
+    ) -> dict[str, Any]:
+        return {
+            "schema_version": ROLLUP_PUBLISH_RESULT_SCHEMA_VERSION,
+            "snapshot": {
+                "snapshot_id": snapshot.snapshot_id,
+                "status": snapshot.status,
+                "status_changed_by": snapshot.status_changed_by,
+                "status_changed_at": snapshot.status_changed_at,
+            },
+            "status_event_id": status_event.event_id,
+        }
+
+    @staticmethod
+    def _next_id(db: Session) -> str:
+        max_sequence = 0
+        for row in db.query(DecisionReceipt).all():
+            value = str(row.decision_receipt_id)
+            if value.startswith("DR-") and value.removeprefix("DR-").isdigit():
+                max_sequence = max(max_sequence, int(value.removeprefix("DR-")))
+        return f"DR-{max_sequence + 1:04d}"

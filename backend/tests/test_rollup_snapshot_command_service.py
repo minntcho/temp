@@ -22,6 +22,8 @@ from database.models import (
     RollupSnapshotItem,
     Submission,
 )
+from services.integrity_commit_service import canonical_hash
+from services import rollup_snapshot_command_service as rollup_service_module
 from services.rollup_snapshot_command_service import RollupSnapshotCommandService
 
 
@@ -404,6 +406,44 @@ def test_publishes_approved_rollup_snapshot_and_records_event():
     assert publish_event.created_at == "2026-06-02T13:00:00"
 
 
+def test_publish_creates_decision_receipt_for_publish_event_with_canonical_hashes():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+
+    RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T13:00:00",
+    )
+
+    publish_event = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .filter(db_models.RollupSnapshotStatusEvent.to_status == "PUBLISHED")
+        .one()
+    )
+    receipt = session.query(db_models.DecisionReceipt).one()
+
+    assert receipt.decision_receipt_id == "DR-0001"
+    assert receipt.status_event_id == publish_event.event_id
+    assert receipt.action == "rollup_snapshot.publish"
+    assert receipt.subject_type == "RollupSnapshot"
+    assert receipt.subject_id == "RS-0001"
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+    assert receipt.outcome == "ALLOW"
+    assert receipt.input_payload_schema_version == "rollup_publish_input_payload.v1"
+    assert receipt.result_payload_schema_version == "rollup_publish_result_payload.v1"
+    assert receipt.reproducibility_level == "implementation_bound"
+    assert receipt.created_at == "2026-06-02T13:00:00"
+    assert receipt.input_payload_hash == canonical_hash(expected_rollup_publish_input_payload())
+    assert receipt.result_payload_hash == canonical_hash(
+        expected_rollup_publish_result_payload(status_event_id=publish_event.event_id)
+    )
+
+
 def test_rejects_publish_when_snapshot_item_source_emission_is_not_created():
     session = make_session()
     product, _child, _parent_emission, child_emission = create_product_tree_with_accepted_emissions(session)
@@ -416,12 +456,45 @@ def test_rejects_publish_when_snapshot_item_source_emission_is_not_created():
             session,
             snapshot["snapshot_id"],
             changed_by="buyer-admin@local",
+            changed_by_company_id=1,
             changed_at="2026-06-02T13:00:00",
         )
 
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
     assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
+    assert session.query(db_models.DecisionReceipt).count() == 0
+
+
+def test_publish_rolls_back_status_event_and_snapshot_status_when_receipt_creation_fails(monkeypatch):
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+
+    def fail_receipt_creation(*args, **kwargs):
+        raise RuntimeError("receipt insert failed")
+
+    monkeypatch.setattr(
+        rollup_service_module.DecisionReceiptService,
+        "create_rollup_publish_receipt",
+        fail_receipt_creation,
+    )
+
+    with pytest.raises(RuntimeError, match="receipt insert failed"):
+        RollupSnapshotCommandService.mark_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_by_company_id=1,
+            changed_at="2026-06-02T13:00:00",
+        )
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "APPROVED"
+    assert row.status_changed_by == "buyer-admin@local"
+    assert row.status_changed_at == "2026-06-02T12:00:00"
+    assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
+    assert session.query(db_models.DecisionReceipt).count() == 0
 
 
 def test_rejects_publish_from_draft_snapshot():
@@ -707,6 +780,45 @@ def test_superseded_snapshot_cannot_be_retracted_or_republished():
             changed_by="buyer-admin@local",
             changed_at="2026-06-02T15:40:00",
         )
+
+
+def expected_rollup_publish_input_payload():
+    return {
+        "schema_version": "rollup_publish_input_payload.v1",
+        "snapshot": {
+            "snapshot_id": "RS-0001",
+            "status": "APPROVED",
+        },
+        "items": [
+            {
+                "snapshot_item_id": "RSI-0001",
+                "accepted_emission_id": "AE-0001",
+                "accepted_emission_lifecycle_status": "CREATED",
+                "scaled_value_tco2eq": 5.0,
+                "bom_quantity": 1.0,
+            },
+            {
+                "snapshot_item_id": "RSI-0002",
+                "accepted_emission_id": "AE-0002",
+                "accepted_emission_lifecycle_status": "CREATED",
+                "scaled_value_tco2eq": 20.0,
+                "bom_quantity": 10.0,
+            },
+        ],
+    }
+
+
+def expected_rollup_publish_result_payload(*, status_event_id: str):
+    return {
+        "schema_version": "rollup_publish_result_payload.v1",
+        "snapshot": {
+            "snapshot_id": "RS-0001",
+            "status": "PUBLISHED",
+            "status_changed_by": "buyer-admin@local",
+            "status_changed_at": "2026-06-02T13:00:00",
+        },
+        "status_event_id": status_event_id,
+    }
 
 
 def create_approved_rollup_snapshot(session, product_id: int):

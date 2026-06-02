@@ -441,6 +441,16 @@ def test_publish_route_uses_authenticated_user_and_records_event():
     assert publish_event.reason is None
     assert publish_event.created_at == "2026-06-02T13:00:00"
 
+    receipt = session.query(db_models.DecisionReceipt).one()
+    assert receipt.status_event_id == publish_event.event_id
+    assert receipt.action == "rollup_snapshot.publish"
+    assert receipt.subject_type == "RollupSnapshot"
+    assert receipt.subject_id == "RS-0001"
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+    assert receipt.outcome == "ALLOW"
+    assert receipt.reproducibility_level == "implementation_bound"
+
 
 def test_publish_route_rejects_snapshot_with_non_created_source_emission():
     session = make_session()
