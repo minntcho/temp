@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from sqlalchemy.orm import Session
 
 from database.models import (
@@ -161,6 +163,7 @@ class RollupSnapshotCommandService:
             to_status="PUBLISHED",
             changed_by=changed_by,
             changed_at=changed_at,
+            before_transition=RollupSnapshotCommandService._assert_snapshot_items_publishable,
         )
 
     @staticmethod
@@ -173,6 +176,7 @@ class RollupSnapshotCommandService:
         changed_by: str,
         changed_at: str,
         reason: str | None = None,
+        before_transition: Callable[[Session, RollupSnapshot], None] | None = None,
     ) -> dict[str, int | float | str | None]:
         try:
             snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
@@ -188,6 +192,8 @@ class RollupSnapshotCommandService:
                 .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
                 .count()
             )
+            if before_transition is not None:
+                before_transition(db, snapshot)
             db.add(
                 RollupSnapshotStatusEvent(
                     event_id=RollupSnapshotCommandService._next_status_event_id(db),
@@ -208,6 +214,28 @@ class RollupSnapshotCommandService:
         except Exception:
             db.rollback()
             raise
+
+    @staticmethod
+    def _assert_snapshot_items_publishable(db: Session, snapshot: RollupSnapshot) -> None:
+        rows = (
+            db.query(RollupSnapshotItem.accepted_emission_id, AcceptedEmission.lifecycle_status)
+            .outerjoin(
+                AcceptedEmission,
+                RollupSnapshotItem.accepted_emission_id == AcceptedEmission.accepted_emission_id,
+            )
+            .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
+            .order_by(RollupSnapshotItem.snapshot_item_id)
+            .all()
+        )
+        blocked_items = [
+            f"{accepted_emission_id}:{lifecycle_status or 'MISSING'}"
+            for accepted_emission_id, lifecycle_status in rows
+            if lifecycle_status != "CREATED"
+        ]
+        if blocked_items:
+            raise InvalidRollupSnapshotTransition(
+                "accepted emissions are no longer publishable: " + ", ".join(blocked_items)
+            )
 
     @staticmethod
     def _collect_items(

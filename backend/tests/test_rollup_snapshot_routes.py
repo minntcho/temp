@@ -442,6 +442,32 @@ def test_publish_route_uses_authenticated_user_and_records_event():
     assert publish_event.created_at == "2026-06-02T13:00:00"
 
 
+def test_publish_route_rejects_snapshot_with_non_created_source_emission():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    child_emission = session.query(AcceptedEmission).filter(AcceptedEmission.accepted_emission_id == "AE-0002").one()
+    child_emission.lifecycle_status = "REVOKED"
+    session.commit()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            json={"changed_at": "2026-06-02T13:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "accepted emissions are no longer publishable" in response.json()["detail"]
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "APPROVED"
+    assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
+
+
 def test_publish_route_rejects_invalid_transition():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)

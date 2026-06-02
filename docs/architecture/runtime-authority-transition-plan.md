@@ -414,7 +414,7 @@ Publication policy:
 ```text
 APPROVED is an internal approval state and may be revoked before publication.
 PUBLISHED is an official reference state and must not transition back to APPROVED or READY_FOR_REVIEW.
-The current publish guard is status == APPROVED; unresolved issue checks, factor/rule pin checks, export package creation, and external submission metadata remain future guards.
+The current publish guard is status == APPROVED and every snapshot item source AcceptedEmission still has lifecycle_status == CREATED; unresolved issue checks, factor/rule pin checks, export package creation, and external submission metadata remain future guards.
 Corrections after publication should use a future supersede, retract, or revision flow.
 ```
 

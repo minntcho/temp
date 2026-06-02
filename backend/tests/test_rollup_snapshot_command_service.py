@@ -404,6 +404,26 @@ def test_publishes_approved_rollup_snapshot_and_records_event():
     assert publish_event.created_at == "2026-06-02T13:00:00"
 
 
+def test_rejects_publish_when_snapshot_item_source_emission_is_not_created():
+    session = make_session()
+    product, _child, _parent_emission, child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    child_emission.lifecycle_status = "REVOKED"
+    session.commit()
+
+    with pytest.raises(ValueError, match="accepted emissions are no longer publishable"):
+        RollupSnapshotCommandService.mark_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T13:00:00",
+        )
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "APPROVED"
+    assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
+
+
 def test_rejects_publish_from_draft_snapshot():
     session = make_session()
     product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
