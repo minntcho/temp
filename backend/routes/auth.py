@@ -1,12 +1,14 @@
+from __future__ import annotations
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from datetime import timedelta
+from typing import Optional
 from jose import JWTError, jwt
-import os
 
 from database.connection import get_db
-from database.models import User, Company, Role
+from database.models import User, Company
 from security.principal import PENDING_PRINCIPAL_TIER
 from services.auth_service import AuthService, SECRET_KEY, ALGORITHM
 from pydantic import BaseModel
@@ -19,6 +21,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 # position) and any role/permission are assigned later by an administrator/seeder,
 # never by the registering client. See authority-contracts.md §1.5.
 SELF_REGISTERED_DEFAULT_TIER = PENDING_PRINCIPAL_TIER
+PRINCIPAL_VERSION = 1
 
 # Pydantic 모델
 class UserRegister(BaseModel):
@@ -29,6 +32,24 @@ class UserRegister(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str
+
+
+class PrincipalUser(BaseModel):
+    user_id: int
+    email: str
+
+
+class PrincipalCompany(BaseModel):
+    company_id: int
+    name: str
+
+
+class RuntimePrincipal(BaseModel):
+    user: PrincipalUser
+    company: PrincipalCompany
+    supply_chain_tier: Optional[int]
+    roles: list[str]
+    capabilities: list[str]
 
 # 의존성: 현재 사용자 가져오기 및 토큰 검증
 async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
@@ -53,6 +74,34 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
 # NOTE: tier-based authorization moved to the action seam in security/authz.py
 # (require_action). routes/auth.py now only owns authentication (get_current_user)
 # and the auth endpoints. See docs/architecture/authority-contracts.md §1.
+
+@router.get("/me", response_model=RuntimePrincipal)
+def get_me(current_user: User = Depends(get_current_user)):
+    from security.authz import resolve_capabilities
+
+    company = current_user.company
+    if company is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    roles = [current_user.role.role_name] if current_user.role else []
+    return {
+        "user": {
+            "user_id": current_user.user_id,
+            "email": current_user.email,
+        },
+        "company": {
+            "company_id": company.company_id,
+            "name": company.company_name,
+        },
+        "supply_chain_tier": company.tier_level,
+        "roles": roles,
+        "capabilities": [action.value for action in resolve_capabilities(current_user)],
+    }
+
 
 @router.post("/register")
 def register(user_in: UserRegister, db: Session = Depends(get_db)):
@@ -105,7 +154,7 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
         data={
             "sub": user.email,
             "company_id": user.company_id,
-            "tier_level": user.company.tier_level
+            "principal_version": PRINCIPAL_VERSION,
         },
         expires_delta=access_token_expires
     )

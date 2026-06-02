@@ -31,7 +31,13 @@ const context = {
 };
 vm.runInNewContext(transpiled.outputText, context, { filename: sourcePath });
 
-const { decodeAuthToken, resolveRootRedirect, resolveDashboardRedirect } = moduleRef.exports;
+const {
+  decodeAuthToken,
+  normalizeRuntimePrincipal,
+  resolveRootRedirect,
+  resolveDashboardRedirect,
+  userHasCapability,
+} = moduleRef.exports;
 
 function buildToken(payload) {
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8')
@@ -42,14 +48,33 @@ function buildToken(payload) {
   return `ignored.${encodedPayload}.ignored`;
 }
 
-const user = { email: 'admin@lges.com', tier_level: 0, company_id: 1 };
-const decodedUser = decodeAuthToken(buildToken({ sub: 'admin@lges.com', tier_level: 0, company_id: 1 }));
-
-assert.equal(decodedUser.email, user.email);
-assert.equal(decodedUser.tier_level, user.tier_level);
-assert.equal(decodedUser.company_id, user.company_id);
+const tokenPrincipal = decodeAuthToken(buildToken({
+  sub: 'admin@lges.com',
+  company_id: 1,
+  principal_version: 1,
+}));
+assert.equal(tokenPrincipal.email, 'admin@lges.com');
 assert.equal(decodeAuthToken('not-a-token'), null);
-assert.equal(decodeAuthToken(buildToken({ sub: 'admin@lges.com', tier_level: '0', company_id: 1 })), null);
+assert.equal(decodeAuthToken(buildToken({ sub: 'admin@lges.com', tier_level: 0, company_id: 1 })), null);
+
+const user = normalizeRuntimePrincipal({
+  user: { user_id: 7, email: 'admin@lges.com' },
+  company: { company_id: 1, name: 'LG Energy Solution' },
+  supply_chain_tier: 0,
+  roles: ['buyer_admin'],
+  capabilities: ['governance.submission.approve', 'pcf.dashboard.read'],
+});
+
+assert.equal(user.user_id, 7);
+assert.equal(user.email, 'admin@lges.com');
+assert.equal(user.tier_level, 0);
+assert.equal(user.company_id, 1);
+assert.equal(user.company_name, 'LG Energy Solution');
+assert.deepEqual([...user.roles], ['buyer_admin']);
+assert.deepEqual([...user.capabilities], ['governance.submission.approve', 'pcf.dashboard.read']);
+assert.equal(userHasCapability(user, 'governance.submission.approve'), true);
+assert.equal(userHasCapability(user, 'pcf_submission.submit'), false);
+assert.equal(normalizeRuntimePrincipal({ user: { email: 'broken' }, capabilities: [] }), null);
 
 assert.equal(resolveRootRedirect(null, false), null);
 assert.equal(resolveRootRedirect(null, true), '/login');

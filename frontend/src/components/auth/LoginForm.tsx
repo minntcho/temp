@@ -36,7 +36,7 @@ export default function LoginForm() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      login(response.data.access_token);
+      await login(response.data.access_token);
     } catch (error) {
       setErrorMessage('이메일 또는 비밀번호를 확인해 주세요.');
     } finally {

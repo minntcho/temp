@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { resolveDashboardRedirect } from '@/components/auth/authModel';
+import { resolveDashboardRedirect, userHasCapability } from '@/components/auth/authModel';
 import PcfForm from '@/components/dashboard/PcfForm';
 import GovernanceDashboard from '@/components/dashboard/GovernanceDashboard';
 import ReviewQueuePanel from '@/components/dashboard/ReviewQueuePanel';
@@ -82,6 +82,11 @@ export default function DashboardPage() {
   const displayUser = user ?? (inspectionMode
     ? { email: 'inspection@local', tier_level: 0, company_id: 0 }
     : null);
+  const canReadGovernance = inspectionMode || userHasCapability(user, 'pcf.dashboard.read');
+  const canReadReviewQueue = inspectionMode || userHasCapability(user, 'analysis_review.queue.read');
+  const canReadTransformation = inspectionMode || userHasCapability(user, 'analysis_review.comparison.read');
+  const canReadAnomalies = inspectionMode || userHasCapability(user, 'anomaly.candidate.list');
+  const canSubmitPcf = inspectionMode || userHasCapability(user, 'pcf_submission.submit');
 
   useEffect(() => {
     const target = resolveDashboardRedirect({ user, isReady, inspectionMode });
@@ -89,6 +94,27 @@ export default function DashboardPage() {
       router.replace(target);
     }
   }, [user, isReady, inspectionMode, router]);
+
+  useEffect(() => {
+    const availableTabs = [
+      canReadGovernance ? 'governance' : null,
+      canReadReviewQueue ? 'reviewQueue' : null,
+      canReadTransformation ? 'transformation' : null,
+      canReadAnomalies ? 'anomalyReview' : null,
+      canSubmitPcf ? 'submission' : null,
+    ].filter((tab): tab is string => !!tab);
+
+    if (availableTabs.length > 0 && !availableTabs.includes(activeTab)) {
+      setActiveTab(availableTabs[0]);
+    }
+  }, [
+    activeTab,
+    canReadAnomalies,
+    canReadGovernance,
+    canReadReviewQueue,
+    canReadTransformation,
+    canSubmitPcf,
+  ]);
 
   const openRevisionForm = (month: string) => {
     setRevisionMonth(month);
@@ -152,7 +178,7 @@ export default function DashboardPage() {
       const response = await apiClient.get('/api/pcf/rollup/1');
       return response.data;
     },
-    enabled: !!displayUser,
+    enabled: !!displayUser && canReadGovernance,
   });
 
   if (!displayUser) {
@@ -186,44 +212,58 @@ export default function DashboardPage() {
         </header>
 
         <div className="space-y-10">
-          <ReviewQueueSummaryPanel
-            showInspectionData={inspectionMode}
-            agentDraftsByItemKey={agentDraftsByItemKey}
-            extraItems={injectedReviewItems}
-          />
+          {canReadReviewQueue && (
+            <ReviewQueueSummaryPanel
+              showInspectionData={inspectionMode}
+              agentDraftsByItemKey={agentDraftsByItemKey}
+              extraItems={injectedReviewItems}
+            />
+          )}
 
-          <InjectionWorkflowPanel
-            state={injectionWorkflow}
-            retentionCount={injectionRetentionCount}
-            onInjectBatch={handleInjectBatch}
-            onRetentionCountChange={setInjectionRetentionCount}
-            onApplyRetention={handleApplyInjectionRetention}
-            onResetWorkflow={handleResetInjectionWorkflow}
-            onOpenReviewQueue={handleOpenInjectedReviewQueue}
-            onOpenAnomalyReview={handleOpenInjectedAnomalyReview}
-          />
+          {canReadReviewQueue && (
+            <InjectionWorkflowPanel
+              state={injectionWorkflow}
+              retentionCount={injectionRetentionCount}
+              onInjectBatch={handleInjectBatch}
+              onRetentionCountChange={setInjectionRetentionCount}
+              onApplyRetention={handleApplyInjectionRetention}
+              onResetWorkflow={handleResetInjectionWorkflow}
+              onOpenReviewQueue={handleOpenInjectedReviewQueue}
+              onOpenAnomalyReview={handleOpenInjectedAnomalyReview}
+            />
+          )}
 
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
             <div className="mb-8 flex items-center justify-between gap-6">
               <TabsList className="rounded-[20px] border border-slate-200/50 bg-slate-200/40 p-1.5 backdrop-blur-sm">
-                <TabsTrigger value="governance" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
+                {canReadGovernance && (
+                  <TabsTrigger value="governance" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   거버넌스 원장
-                </TabsTrigger>
-                <TabsTrigger value="reviewQueue" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
+                  </TabsTrigger>
+                )}
+                {canReadReviewQueue && (
+                  <TabsTrigger value="reviewQueue" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   <Table2 className="mr-2 h-3.5 w-3.5" />
                   검토 큐
-                </TabsTrigger>
-                <TabsTrigger value="transformation" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
+                  </TabsTrigger>
+                )}
+                {canReadTransformation && (
+                  <TabsTrigger value="transformation" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   <GitCompareArrows className="mr-2 h-3.5 w-3.5" />
                   변환 대시보드
-                </TabsTrigger>
-                <TabsTrigger value="anomalyReview" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
+                  </TabsTrigger>
+                )}
+                {canReadAnomalies && (
+                  <TabsTrigger value="anomalyReview" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   <LineChart className="mr-2 h-3.5 w-3.5" />
                   이상치 검토
-                </TabsTrigger>
-                <TabsTrigger value="submission" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
+                  </TabsTrigger>
+                )}
+                {canSubmitPcf && (
+                  <TabsTrigger value="submission" className="rounded-[14px] px-8 py-3 text-[11px] font-black uppercase tracking-widest transition-all data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-lg">
                   데이터 제출
-                </TabsTrigger>
+                  </TabsTrigger>
+                )}
               </TabsList>
 
               <div className="flex items-center gap-2 rounded-full border border-blue-100/50 bg-blue-50/50 px-4 py-2">
@@ -234,47 +274,57 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <TabsContent value="governance" className="mt-0 outline-none ring-0 focus-visible:outline-none">
-              <GovernanceDashboard onOpenRevision={openRevisionForm} showInspectionData={inspectionMode} />
-            </TabsContent>
+            {canReadGovernance && (
+              <TabsContent value="governance" className="mt-0 outline-none ring-0 focus-visible:outline-none">
+                <GovernanceDashboard onOpenRevision={openRevisionForm} showInspectionData={inspectionMode} />
+              </TabsContent>
+            )}
 
-            <TabsContent value="reviewQueue" className="mt-0 outline-none ring-0 focus-visible:outline-none">
-              <ReviewQueuePanel
-                showInspectionData={inspectionMode}
-                agentDraftsByItemKey={agentDraftsByItemKey}
-                extraItems={injectedReviewItems}
-                focusItemKey={focusedReviewItemKey}
-                reviewEventsByItemKey={injectedReviewEventsByQueueItemId}
-                onAgentDraftCreated={handleAgentDraftCreated}
-                onInjectedReviewAction={handleInjectedReviewAction}
-                onOpenTransformation={() => setActiveTab('transformation')}
-              />
-            </TabsContent>
+            {canReadReviewQueue && (
+              <TabsContent value="reviewQueue" className="mt-0 outline-none ring-0 focus-visible:outline-none">
+                <ReviewQueuePanel
+                  showInspectionData={inspectionMode}
+                  agentDraftsByItemKey={agentDraftsByItemKey}
+                  extraItems={injectedReviewItems}
+                  focusItemKey={focusedReviewItemKey}
+                  reviewEventsByItemKey={injectedReviewEventsByQueueItemId}
+                  onAgentDraftCreated={handleAgentDraftCreated}
+                  onInjectedReviewAction={handleInjectedReviewAction}
+                  onOpenTransformation={() => setActiveTab('transformation')}
+                />
+              </TabsContent>
+            )}
 
-            <TabsContent value="transformation" className="mt-0 outline-none ring-0 focus-visible:outline-none">
-              <TransformationDashboard
-                showInspectionData={inspectionMode}
-                agentDraftsByItemKey={agentDraftsByItemKey}
-                extraItems={injectedReviewItems}
-                extraComparisons={injectedAnalysisComparisons}
-                reviewEvents={injectedReviewEvents}
-                onBackToQueue={() => setActiveTab('reviewQueue')}
-              />
-            </TabsContent>
+            {canReadTransformation && (
+              <TabsContent value="transformation" className="mt-0 outline-none ring-0 focus-visible:outline-none">
+                <TransformationDashboard
+                  showInspectionData={inspectionMode}
+                  agentDraftsByItemKey={agentDraftsByItemKey}
+                  extraItems={injectedReviewItems}
+                  extraComparisons={injectedAnalysisComparisons}
+                  reviewEvents={injectedReviewEvents}
+                  onBackToQueue={() => setActiveTab('reviewQueue')}
+                />
+              </TabsContent>
+            )}
 
-            <TabsContent value="anomalyReview" className="mt-0 outline-none ring-0 focus-visible:outline-none">
-              <AnomalyReviewQueuePanel
-                showInspectionData={inspectionMode}
-                extraCandidates={injectedAnomalyCandidates}
-                focusCandidateId={focusedAnomalyCandidateId}
-                reviewEventsByQueueItemId={injectedReviewEventsByQueueItemId}
-                onInjectedReviewAction={handleInjectedReviewAction}
-              />
-            </TabsContent>
+            {canReadAnomalies && (
+              <TabsContent value="anomalyReview" className="mt-0 outline-none ring-0 focus-visible:outline-none">
+                <AnomalyReviewQueuePanel
+                  showInspectionData={inspectionMode}
+                  extraCandidates={injectedAnomalyCandidates}
+                  focusCandidateId={focusedAnomalyCandidateId}
+                  reviewEventsByQueueItemId={injectedReviewEventsByQueueItemId}
+                  onInjectedReviewAction={handleInjectedReviewAction}
+                />
+              </TabsContent>
+            )}
 
-            <TabsContent value="submission" className="mt-0 outline-none ring-0 focus-visible:outline-none">
-              <PcfForm initialMonth={revisionMonth} />
-            </TabsContent>
+            {canSubmitPcf && (
+              <TabsContent value="submission" className="mt-0 outline-none ring-0 focus-visible:outline-none">
+                <PcfForm initialMonth={revisionMonth} />
+              </TabsContent>
+            )}
           </Tabs>
 
           <section className="space-y-4">

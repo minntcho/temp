@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import apiClient from '@/lib/api';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { userHasCapability } from '@/components/auth/authModel';
 import { resolveVisibleGovernanceSubmissions } from '@/components/dashboard/governanceDashboardModel';
 import {
   Table,
@@ -174,8 +175,11 @@ export default function GovernanceDashboard({ onOpenRevision, showInspectionData
     demoSubmissions: DEMO_SUBMISSIONS,
     showInspectionData,
   });
-  const canActAsBuyer = user?.tier_level === 0 || showInspectionData;
-  const canActAsSupplier = user?.tier_level !== 0 || showInspectionData;
+  const canActAsBuyer =
+    showInspectionData ||
+    userHasCapability(user, 'governance.submission.approve') ||
+    userHasCapability(user, 'governance.submission.reject');
+  const canActAsSupplier = showInspectionData || userHasCapability(user, 'pcf_submission.submit');
 
   const approveSubmission = (sub: any) => {
     if (sub.__demo) {

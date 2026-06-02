@@ -2,12 +2,13 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { User, decodeAuthToken } from './authModel';
+import apiClient from '@/lib/api';
+import { User, decodeAuthToken, normalizeRuntimePrincipal } from './authModel';
 
 interface AuthContextType {
   user: User | null;
   isReady: boolean;
-  login: (token: string) => void;
+  login: (token: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -19,22 +20,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
-    if (token) {
-      const decodedUser = decodeAuthToken(token);
-      if (decodedUser) {
-        setUser(decodedUser);
-      } else {
-        localStorage.removeItem('access_token');
+    let isMounted = true;
+
+    const hydrateUser = async () => {
+      const token = localStorage.getItem('access_token');
+      if (!token) {
+        if (isMounted) setIsReady(true);
+        return;
       }
-    }
-    setIsReady(true);
+
+      if (!decodeAuthToken(token)) {
+        localStorage.removeItem('access_token');
+        if (isMounted) {
+          setUser(null);
+          setIsReady(true);
+        }
+        return;
+      }
+
+      try {
+        const response = await apiClient.get('/api/auth/me');
+        const runtimeUser = normalizeRuntimePrincipal(response.data);
+        if (!runtimeUser) throw new Error('Invalid runtime principal');
+        if (isMounted) setUser(runtimeUser);
+      } catch {
+        localStorage.removeItem('access_token');
+        if (isMounted) setUser(null);
+      } finally {
+        if (isMounted) setIsReady(true);
+      }
+    };
+
+    hydrateUser();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const login = (token: string) => {
+  const login = async (token: string) => {
     localStorage.setItem('access_token', token);
-    const decodedUser = decodeAuthToken(token);
-    if (!decodedUser) {
+    if (!decodeAuthToken(token)) {
       localStorage.removeItem('access_token');
       setUser(null);
       setIsReady(true);
@@ -42,9 +67,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setUser(decodedUser);
-    setIsReady(true);
-    router.push('/dashboard');
+    try {
+      const response = await apiClient.get('/api/auth/me');
+      const runtimeUser = normalizeRuntimePrincipal(response.data);
+      if (!runtimeUser) throw new Error('Invalid runtime principal');
+      setUser(runtimeUser);
+      setIsReady(true);
+      router.push('/dashboard');
+    } catch {
+      localStorage.removeItem('access_token');
+      setUser(null);
+      setIsReady(true);
+      router.push('/login');
+    }
   };
 
   const logout = () => {

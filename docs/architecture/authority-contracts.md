@@ -49,10 +49,8 @@ principal_version : int   # bump to invalidate issued tokens
 iat / exp         : int
 ```
 
-> Migration note: `tier_level` stays in the token for now because the frontend
-> (`frontend/src/components/auth/authModel.ts`) currently *requires* it. It is
-> removed only after `/api/auth/me` ships and the frontend reads capabilities from
-> there (see PR order). Slimming the token before that breaks login/decode.
+> Implementation note: PR5 removes `tier_level` from the token after
+> `/api/auth/me` ships and the frontend reads the runtime principal from there.
 
 **Runtime principal — `GET /api/auth/me` (authoritative, resolved server-side):**
 

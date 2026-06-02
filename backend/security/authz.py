@@ -99,17 +99,7 @@ def require_action(action: Action):
     """FastAPI dependency factory authorizing the current principal for ``action``."""
 
     def dependency(current_user: User = Depends(get_current_user)) -> User:
-        allowed = _allowed_for(action)
-        if allowed == ANY_AUTHENTICATED:
-            return current_user
-        if allowed == ANY_ASSIGNED_PRINCIPAL:
-            if not is_assigned_principal_tier(_principal_tier(current_user)):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=_INSUFFICIENT_TIER_DETAIL,
-                )
-            return current_user
-        if current_user.company.tier_level not in allowed:
+        if not _is_action_allowed(action, current_user):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=_INSUFFICIENT_TIER_DETAIL,
@@ -117,6 +107,25 @@ def require_action(action: Action):
         return current_user
 
     return dependency
+
+
+def resolve_capabilities(current_user: User) -> list[Action]:
+    """Return the v1 action hints allowed for the resolved runtime principal."""
+
+    return [
+        action
+        for action in Action
+        if _is_action_allowed(action, current_user)
+    ]
+
+
+def _is_action_allowed(action: Action, current_user: User) -> bool:
+    allowed = _allowed_for(action)
+    if allowed == ANY_AUTHENTICATED:
+        return True
+    if allowed == ANY_ASSIGNED_PRINCIPAL:
+        return is_assigned_principal_tier(_principal_tier(current_user))
+    return _principal_tier(current_user) in allowed
 
 
 def _principal_tier(current_user: User) -> int | None:

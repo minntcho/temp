@@ -43,7 +43,7 @@ export default function RegisterForm() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      login(response.data.access_token);
+      await login(response.data.access_token);
     } catch (error: any) {
       const detail = error?.response?.data?.detail;
       if (detail === 'Email already registered') {
