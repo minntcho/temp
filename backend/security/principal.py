@@ -1,5 +1,7 @@
 """Principal assignment vocabulary shared by auth and authorization."""
 
+from __future__ import annotations
+
 PENDING_PRINCIPAL_TIER = -1
 ASSIGNED_PRINCIPAL_TIERS = {0, 1, 2}
 
