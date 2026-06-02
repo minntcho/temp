@@ -35,10 +35,22 @@ def run_legacy_schema_bootstrap() -> None:
     sync_schema()
 
 
+def get_backend_app_root(current_file: Path | None = None) -> Path:
+    service_file = Path(__file__).resolve() if current_file is None else Path(current_file)
+    return service_file.parents[1]
+
+
+def build_alembic_config(*, app_root: Path | None = None) -> Config:
+    root = (app_root or get_backend_app_root()).resolve()
+    config_path = root / "alembic.ini"
+    config = Config(str(config_path))
+    config.set_main_option("script_location", str(root / "alembic"))
+    config.set_main_option("prepend_sys_path", str(root))
+    return config
+
+
 def run_alembic_upgrade_head() -> None:
-    repo_root = Path(__file__).resolve().parents[2]
-    config = Config(str(repo_root / "alembic.ini"))
-    command.upgrade(config, "head")
+    command.upgrade(build_alembic_config(), "head")
 
 
 def run_schema_bootstrap(

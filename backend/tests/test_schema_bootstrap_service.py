@@ -1,7 +1,48 @@
+from pathlib import Path
+
 import pytest
 from sqlalchemy.exc import OperationalError
 
 from services import schema_bootstrap_service as service
+
+
+def test_backend_app_root_matches_container_layout():
+    assert service.get_backend_app_root(Path("/app/services/schema_bootstrap_service.py")) == Path("/app")
+
+
+def test_build_alembic_config_uses_backend_local_paths(tmp_path):
+    app_root = tmp_path / "app"
+    (app_root / "alembic").mkdir(parents=True)
+    (app_root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n", encoding="utf-8")
+
+    config = service.build_alembic_config(app_root=app_root)
+
+    assert Path(config.config_file_name) == app_root / "alembic.ini"
+    assert config.get_main_option("script_location") == str(app_root / "alembic")
+    assert config.get_main_option("prepend_sys_path") == str(app_root)
+
+
+def test_run_alembic_upgrade_head_uses_backend_local_config(monkeypatch, tmp_path):
+    app_root = tmp_path / "app"
+    (app_root / "alembic").mkdir(parents=True)
+    (app_root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n", encoding="utf-8")
+    captured = {}
+
+    def fake_upgrade(config, revision):
+        captured["config_file_name"] = config.config_file_name
+        captured["script_location"] = config.get_main_option("script_location")
+        captured["prepend_sys_path"] = config.get_main_option("prepend_sys_path")
+        captured["revision"] = revision
+
+    monkeypatch.setattr(service, "get_backend_app_root", lambda: app_root)
+    monkeypatch.setattr(service.command, "upgrade", fake_upgrade)
+
+    service.run_alembic_upgrade_head()
+
+    assert Path(captured["config_file_name"]) == app_root / "alembic.ini"
+    assert captured["script_location"] == str(app_root / "alembic")
+    assert captured["prepend_sys_path"] == str(app_root)
+    assert captured["revision"] == "head"
 
 
 def test_legacy_mode_preserves_create_all_sync_schema_and_triggers(monkeypatch):
