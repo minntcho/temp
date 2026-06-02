@@ -12,6 +12,7 @@ from database.models import (
     RollupSnapshotItem,
     RollupSnapshotStatusEvent,
 )
+from services.decision_receipt_service import DecisionReceiptService
 
 
 class RollupSnapshotCreationError(ValueError):
@@ -210,6 +211,7 @@ class RollupSnapshotCommandService:
         snapshot_id: str,
         *,
         changed_by: str,
+        changed_by_company_id: int | None = None,
         changed_at: str,
     ) -> dict[str, int | float | str | None]:
         return RollupSnapshotCommandService._mark_status(
@@ -218,8 +220,10 @@ class RollupSnapshotCommandService:
             from_status="APPROVED",
             to_status="PUBLISHED",
             changed_by=changed_by,
+            changed_by_company_id=changed_by_company_id,
             changed_at=changed_at,
             before_transition=RollupSnapshotCommandService._assert_snapshot_items_publishable,
+            create_decision_receipt=True,
         )
 
     @staticmethod
@@ -230,10 +234,12 @@ class RollupSnapshotCommandService:
         from_status: str,
         to_status: str,
         changed_by: str,
+        changed_by_company_id: int | None = None,
         changed_at: str,
         reason: str | None = None,
         replacement_snapshot_id: str | None = None,
         before_transition: Callable[[Session, RollupSnapshot], None] | None = None,
+        create_decision_receipt: bool = False,
     ) -> dict[str, int | float | str | None]:
         try:
             snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
@@ -251,21 +257,34 @@ class RollupSnapshotCommandService:
             )
             if before_transition is not None:
                 before_transition(db, snapshot)
-            db.add(
-                RollupSnapshotStatusEvent(
-                    event_id=RollupSnapshotCommandService._next_status_event_id(db),
-                    snapshot_id=snapshot.snapshot_id,
-                    from_status=from_status,
-                    to_status=to_status,
-                    actor=changed_by,
-                    reason=reason,
-                    replacement_snapshot_id=replacement_snapshot_id,
-                    created_at=changed_at,
-                )
+            decision_input_payload = None
+            if create_decision_receipt:
+                decision_input_payload = DecisionReceiptService.build_rollup_publish_input_payload(db, snapshot)
+
+            status_event = RollupSnapshotStatusEvent(
+                event_id=RollupSnapshotCommandService._next_status_event_id(db),
+                snapshot_id=snapshot.snapshot_id,
+                from_status=from_status,
+                to_status=to_status,
+                actor=changed_by,
+                reason=reason,
+                replacement_snapshot_id=replacement_snapshot_id,
+                created_at=changed_at,
             )
+            db.add(status_event)
             snapshot.status = to_status
             snapshot.status_changed_by = changed_by
             snapshot.status_changed_at = changed_at
+            if create_decision_receipt:
+                DecisionReceiptService.create_rollup_publish_receipt(
+                    db,
+                    snapshot=snapshot,
+                    status_event=status_event,
+                    actor_user_id=changed_by,
+                    actor_company_id=changed_by_company_id,
+                    decided_at=changed_at,
+                    input_payload=decision_input_payload or {},
+                )
             db.commit()
             db.refresh(snapshot)
             return rollup_snapshot_to_dict(snapshot, item_count=item_count)

@@ -408,6 +408,31 @@ class RollupSnapshotStatusEvent(Base):
     created_at = Column(String(32), nullable=False)
 
 
+class DecisionReceipt(Base):
+    __tablename__ = "decision_receipts"
+
+    decision_receipt_id = Column(String(32), primary_key=True, index=True)
+    status_event_id = Column(
+        String(32),
+        ForeignKey("rollup_snapshot_status_events.event_id"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    action = Column(String(80), nullable=False)
+    subject_type = Column(String(80), nullable=False)
+    subject_id = Column(String(64), index=True, nullable=False)
+    actor_user_id = Column(String(100), nullable=False)
+    actor_company_id = Column(Integer, ForeignKey("companies.company_id"), index=True, nullable=True)
+    outcome = Column(String(40), nullable=False)
+    input_payload_schema_version = Column(String(80), nullable=False)
+    input_payload_hash = Column(String(64), nullable=False)
+    result_payload_schema_version = Column(String(80), nullable=False)
+    result_payload_hash = Column(String(64), nullable=False)
+    reproducibility_level = Column(String(80), nullable=False)
+    created_at = Column(String(32), nullable=False)
+
+
 class XResolutionTask(Base):
     __tablename__ = "x_resolution_tasks"
 
