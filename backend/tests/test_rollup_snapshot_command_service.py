@@ -175,6 +175,61 @@ def test_rejects_ready_for_review_transition_from_non_draft_snapshot():
         )
 
 
+def test_marks_ready_for_review_rollup_snapshot_approved():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+
+    result = RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T12:00:00",
+    )
+
+    assert result["snapshot_id"] == "RS-0001"
+    assert result["status"] == "APPROVED"
+    assert result["status_changed_by"] == "buyer-admin@local"
+    assert result["status_changed_at"] == "2026-06-02T12:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "APPROVED"
+    assert row.status_changed_by == "buyer-admin@local"
+    assert row.status_changed_at == "2026-06-02T12:00:00"
+
+
+def test_rejects_approved_transition_from_draft_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+
+    with pytest.raises(ValueError, match="APPROVED"):
+        RollupSnapshotCommandService.mark_approved(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T12:00:00",
+        )
+
+
 def create_product_tree_with_accepted_emissions(session):
     product = Product(product_name="Battery Pack", company_id=1)
     child = Product(product_name="Cell", company_id=2)

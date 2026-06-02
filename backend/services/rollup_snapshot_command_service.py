@@ -96,13 +96,49 @@ class RollupSnapshotCommandService:
         changed_by: str,
         changed_at: str,
     ) -> dict[str, int | float | str | None]:
+        return RollupSnapshotCommandService._mark_status(
+            db,
+            snapshot_id,
+            from_status="DRAFT",
+            to_status="READY_FOR_REVIEW",
+            changed_by=changed_by,
+            changed_at=changed_at,
+        )
+
+    @staticmethod
+    def mark_approved(
+        db: Session,
+        snapshot_id: str,
+        *,
+        changed_by: str,
+        changed_at: str,
+    ) -> dict[str, int | float | str | None]:
+        return RollupSnapshotCommandService._mark_status(
+            db,
+            snapshot_id,
+            from_status="READY_FOR_REVIEW",
+            to_status="APPROVED",
+            changed_by=changed_by,
+            changed_at=changed_at,
+        )
+
+    @staticmethod
+    def _mark_status(
+        db: Session,
+        snapshot_id: str,
+        *,
+        from_status: str,
+        to_status: str,
+        changed_by: str,
+        changed_at: str,
+    ) -> dict[str, int | float | str | None]:
         try:
             snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
             if snapshot is None:
                 raise KeyError(f"rollup snapshot not found: {snapshot_id}")
-            if snapshot.status != "DRAFT":
+            if snapshot.status != from_status:
                 raise InvalidRollupSnapshotTransition(
-                    f"rollup snapshot {snapshot_id} cannot transition from {snapshot.status} to READY_FOR_REVIEW"
+                    f"rollup snapshot {snapshot_id} cannot transition from {snapshot.status} to {to_status}"
                 )
 
             item_count = (
@@ -110,7 +146,7 @@ class RollupSnapshotCommandService:
                 .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
                 .count()
             )
-            snapshot.status = "READY_FOR_REVIEW"
+            snapshot.status = to_status
             snapshot.status_changed_by = changed_by
             snapshot.status_changed_at = changed_at
             db.commit()
