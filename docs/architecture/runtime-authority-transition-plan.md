@@ -265,6 +265,9 @@ mode can continue after an existing trigger has been dropped but not recreated.
 Deletion and retirement tracking:
 
 Runtime cutover does not mean immediate deletion. The active retirement list lives in `docs/architecture/runtime-authority-deletion-candidates.md`.
+Deletion work proceeds through retirement waves tracked in that registry. A wave
+is not a blanket deletion PR; only candidates with satisfied delete conditions
+and green protecting tests can move to retired.
 
 The backend Docker image uses the backend directory as its build context, so migration startup resolves Alembic from the backend app root. `backend/alembic.ini` is copied into that image, while the repository-root `alembic.ini` remains available for root-level local tooling.
 
