@@ -194,7 +194,7 @@ ValidationLog.status must not override review state projected from runtime revie
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` | Creates accepted-emission records from eligible reviewed submissions | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
-| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, and `APPROVED -> PUBLISHED` are exposed through Tier 0 routes and remain behind the command service. |
+| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` are exposed through Tier 0 routes and remain behind the command service. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
 
 ## Policy Invariants
@@ -402,6 +402,7 @@ RollupSnapshotCommandService
 -> APPROVED
 -> revoke-approval to READY_FOR_REVIEW
 -> PUBLISHED
+-> RETRACTED
 -> RollupSnapshotStatusEvent
 ```
 
@@ -414,8 +415,9 @@ Publication policy:
 ```text
 APPROVED is an internal approval state and may be revoked before publication.
 PUBLISHED is an official reference state and must not transition back to APPROVED or READY_FOR_REVIEW.
+RETRACTED is a post-publication correction state for an official reference snapshot that should no longer be used as current authority.
 The current publish guard is status == APPROVED and every snapshot item source AcceptedEmission still has lifecycle_status == CREATED; unresolved issue checks, factor/rule pin checks, export package creation, and external submission metadata remain future guards.
-Corrections after publication should use a future supersede, retract, or revision flow.
+The current correction path is PUBLISHED -> RETRACTED with a required reason; supersede and revision flows remain future work.
 ```
 
 ### Artifact API split
@@ -654,6 +656,7 @@ After the documentation and trace tests exist, migrate in small steps:
 - Do not bypass `RollupSnapshotCommandService` for snapshot writes.
 - Do not mutate `RollupSnapshotItem` rows when revoking approval; revoke only changes status.
 - Do not model post-publication correction as a direct transition back to `APPROVED` or `READY_FOR_REVIEW`.
+- Do not retract a published snapshot without an explicit reason.
 - Do not reintroduce a `Submission.total_tco2eq` fallback into `RollupService`.
 - Do not make frontend injection scenarios authoritative.
 - Do not make the generator import backend runtime modules.

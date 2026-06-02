@@ -515,6 +515,126 @@ def test_publish_route_rejects_supplier_tier_user():
     assert row.status == "APPROVED"
 
 
+def test_retract_route_uses_authenticated_user_and_records_event():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/retract",
+            json={
+                "changed_at": "2026-06-02T14:00:00",
+                "changed_by": "payload-spoof@local",
+                "reason": "Published package contains a supplier correction",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["status"] == "RETRACTED"
+    assert payload["data"]["status_changed_by"] == "buyer-admin@local"
+    assert payload["data"]["status_changed_at"] == "2026-06-02T14:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "RETRACTED"
+    assert row.status_changed_by == "buyer-admin@local"
+    assert session.query(RollupSnapshotItem).count() == 2
+
+    events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "PUBLISHED"),
+        ("PUBLISHED", "RETRACTED"),
+    ]
+    retract_event = events[-1]
+    assert retract_event.snapshot_id == "RS-0001"
+    assert retract_event.actor == "buyer-admin@local"
+    assert retract_event.reason == "Published package contains a supplier correction"
+    assert retract_event.created_at == "2026-06-02T14:00:00"
+
+
+def test_retract_route_rejects_invalid_transition():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/retract",
+            json={
+                "changed_at": "2026-06-02T14:00:00",
+                "reason": "Published package contains a supplier correction",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "RETRACTED" in response.json()["detail"]
+
+
+def test_retract_route_rejects_blank_reason():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/retract",
+            json={
+                "changed_at": "2026-06-02T14:00:00",
+                "reason": " ",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_retract_route_rejects_supplier_tier_user():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/retract",
+            json={
+                "changed_at": "2026-06-02T14:00:00",
+                "reason": "Published package contains a supplier correction",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "PUBLISHED"
+
+
 def create_approved_rollup_snapshot(session, product_id: int):
     snapshot = RollupSnapshotCommandService.create_for_product(
         session,
@@ -534,6 +654,16 @@ def create_approved_rollup_snapshot(session, product_id: int):
         snapshot["snapshot_id"],
         changed_by="buyer-admin@local",
         changed_at="2026-06-02T12:00:00",
+    )
+
+
+def create_published_rollup_snapshot(session, product_id: int):
+    snapshot = create_approved_rollup_snapshot(session, product_id)
+    return RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T13:00:00",
     )
 
 

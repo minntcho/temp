@@ -491,6 +491,97 @@ def test_rejects_revoke_approval_after_publish():
         )
 
 
+def test_retracts_published_rollup_snapshot_and_records_event():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+
+    result = RollupSnapshotCommandService.retract_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T14:00:00",
+        reason="Published package contains a supplier correction",
+    )
+
+    assert result["snapshot_id"] == "RS-0001"
+    assert result["status"] == "RETRACTED"
+    assert result["status_changed_by"] == "buyer-admin@local"
+    assert result["status_changed_at"] == "2026-06-02T14:00:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "RETRACTED"
+    assert session.query(RollupSnapshotItem).count() == 2
+
+    events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "PUBLISHED"),
+        ("PUBLISHED", "RETRACTED"),
+    ]
+    retract_event = events[-1]
+    assert retract_event.snapshot_id == "RS-0001"
+    assert retract_event.actor == "buyer-admin@local"
+    assert retract_event.reason == "Published package contains a supplier correction"
+    assert retract_event.created_at == "2026-06-02T14:00:00"
+
+
+def test_rejects_retract_from_approved_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+
+    with pytest.raises(ValueError, match="RETRACTED"):
+        RollupSnapshotCommandService.retract_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T14:00:00",
+            reason="Published package contains a supplier correction",
+        )
+
+
+def test_rejects_retract_without_reason():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+
+    with pytest.raises(ValueError, match="reason"):
+        RollupSnapshotCommandService.retract_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T14:00:00",
+            reason=" ",
+        )
+
+
+def test_retracted_snapshot_cannot_be_republished():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.retract_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T14:00:00",
+        reason="Published package contains a supplier correction",
+    )
+
+    with pytest.raises(ValueError, match="PUBLISHED"):
+        RollupSnapshotCommandService.mark_published(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T14:30:00",
+        )
+
+
 def create_approved_rollup_snapshot(session, product_id: int):
     snapshot = RollupSnapshotCommandService.create_for_product(
         session,
@@ -510,6 +601,16 @@ def create_approved_rollup_snapshot(session, product_id: int):
         snapshot["snapshot_id"],
         changed_by="buyer-admin@local",
         changed_at="2026-06-02T12:00:00",
+    )
+
+
+def create_published_rollup_snapshot(session, product_id: int):
+    snapshot = create_approved_rollup_snapshot(session, product_id)
+    return RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T13:00:00",
     )
 
 

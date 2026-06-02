@@ -149,6 +149,29 @@ class RollupSnapshotCommandService:
         )
 
     @staticmethod
+    def retract_published(
+        db: Session,
+        snapshot_id: str,
+        *,
+        changed_by: str,
+        changed_at: str,
+        reason: str,
+    ) -> dict[str, int | float | str | None]:
+        normalized_reason = reason.strip()
+        if not normalized_reason:
+            raise ValueError("reason is required for published snapshot retraction")
+
+        return RollupSnapshotCommandService._mark_status(
+            db,
+            snapshot_id,
+            from_status="PUBLISHED",
+            to_status="RETRACTED",
+            changed_by=changed_by,
+            changed_at=changed_at,
+            reason=normalized_reason,
+        )
+
+    @staticmethod
     def mark_published(
         db: Session,
         snapshot_id: str,
