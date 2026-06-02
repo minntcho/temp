@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database.connection import Base, engine, init_triggers
-from routes import analysis_runs, anomalies, auth, governance, pcf, rollup_snapshots, x_resolution
+from routes import accepted_emissions, analysis_runs, anomalies, auth, governance, pcf, rollup_snapshots, x_resolution
 
 app = FastAPI(
     title="L-Energy PCF Governance SaaS",
@@ -46,6 +46,7 @@ def on_startup():
 app.include_router(auth.router)
 app.include_router(pcf.router)
 app.include_router(governance.router)
+app.include_router(accepted_emissions.router)
 app.include_router(anomalies.router)
 app.include_router(analysis_runs.router)
 app.include_router(x_resolution.router)
