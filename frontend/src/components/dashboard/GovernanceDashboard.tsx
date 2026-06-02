@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import apiClient from '@/lib/api';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { resolveVisibleGovernanceSubmissions } from '@/components/dashboard/governanceDashboardModel';
 import {
   Table,
   TableBody,
@@ -168,12 +169,11 @@ export default function GovernanceDashboard({ onOpenRevision, showInspectionData
     },
   });
 
-  const visibleSubmissions = showInspectionData
-    ? [...(submissions || []), ...DEMO_SUBMISSIONS]
-    : submissions?.length
-      ? submissions
-      : DEMO_SUBMISSIONS;
-  const isUsingDemoRows = !submissions?.length;
+  const { visibleSubmissions, isUsingDemoRows } = resolveVisibleGovernanceSubmissions({
+    submissions,
+    demoSubmissions: DEMO_SUBMISSIONS,
+    showInspectionData,
+  });
   const canActAsBuyer = user?.tier_level === 0 || showInspectionData;
   const canActAsSupplier = user?.tier_level !== 0 || showInspectionData;
 

@@ -9,6 +9,7 @@
     "test:auth-model": "node scripts/auth-model.test.cjs",
     "test:dashboard-mode": "node scripts/dashboard-mode.test.cjs",
     "test:emission-comparison": "node scripts/emission-comparison-model.test.cjs",
+    "test:governance-dashboard": "node scripts/governance-dashboard-model.test.cjs",
     "test:injection-workflow": "node scripts/injection-workflow-model.test.cjs",
     "test:layout-visibility": "node scripts/layout-visibility.test.cjs",
     "test:anomaly-review": "node scripts/anomaly-review-model.test.cjs",
