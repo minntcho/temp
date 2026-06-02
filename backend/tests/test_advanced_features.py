@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from database.connection import Base
-from database.models import Product, ProductStructure, Submission, ActivityData, Company
+from database.models import AcceptedEmission, Product, ProductStructure, Submission, ActivityData, Company
 from services.rollup_service import RollupService
 from services.proxy_service import ProxyService
 from database.schemas import SubmissionResponse
@@ -44,11 +44,37 @@ def test_rollup_logic(db_session: Session):
     sub_b = Submission(product_id=prod_b.product_id, reporting_month="2026-06", total_tco2eq=2.0, workflow_status="ACCEPTED")
     sub_c = Submission(product_id=prod_c.product_id, reporting_month="2026-06", total_tco2eq=1.0, workflow_status="ACCEPTED")
     db_session.add_all([sub_a, sub_b, sub_c])
+    db_session.flush()
+    db_session.add_all(
+        [
+            make_accepted_emission("AE-1001", sub_a),
+            make_accepted_emission("AE-1002", sub_b),
+            make_accepted_emission("AE-1003", sub_c),
+        ]
+    )
     db_session.commit()
 
     # Roll-up 계산: 5.0 (A자체) + (2.0 * 10) + (1.0 * 1) = 26.0
     result = RollupService.calculate_rollup(db_session, prod_a.product_id)
     assert result == 26.0
+
+
+def make_accepted_emission(accepted_emission_id: str, submission: Submission) -> AcceptedEmission:
+    return AcceptedEmission(
+        accepted_emission_id=accepted_emission_id,
+        sub_id=submission.sub_id,
+        product_id=submission.product_id,
+        company_id=submission.company_id,
+        reporting_month=submission.reporting_month,
+        value_tco2eq=submission.total_tco2eq,
+        value_source="test_reviewed_value",
+        source_authority="AnalysisReviewEvent+AnalysisAppliedResult",
+        accepted_by="buyer-admin@local",
+        accepted_at=f"{submission.reporting_month}-01T10:00:00",
+        acceptance_basis={"test": True},
+        lifecycle_status="CREATED",
+        version=1,
+    )
 
 def test_proxy_allocation(db_session: Session):
     """2. Proxy 자동 할당 테스트"""

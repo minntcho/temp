@@ -192,8 +192,8 @@ ValidationLog.status must not override review state projected from runtime revie
 | `backend/services/review_queue_service.py` | Builds review queue items and persists `ValidationLog` rows | Compatibility projection and bridge support | Do not treat `ValidationLog` as canonical review state. |
 | `backend/services/governance_service.py` | Mutates `Submission.workflow_status` and resolves linked analysis review items | Governance command orchestration | Keep compatibility behavior, but avoid bypassing `AnalysisReviewCommandService`. |
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; checks accepted submission state, review-event projection, and applied-result presence. |
-| `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` | Creates accepted-emission records from eligible reviewed submissions | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup still reads the labeled legacy fallback until the reader migrates. |
-| `backend/services/rollup_service.py` | Reads accepted `Submission.total_tco2eq` and recursively sums BOM quantities | Future `AcceptedEmission` and `RollupSnapshot` reader | Leave legacy behavior until accepted-emission trace exists. |
+| `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` | Creates accepted-emission records from eligible reviewed submissions | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. |
+| `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Future `RollupSnapshot` writer | Do not reintroduce `Submission.total_tco2eq` fallback; snapshot persistence remains deferred. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
 
 ## Policy Invariants
@@ -207,7 +207,7 @@ These invariants should remain true during the migration.
 | Applied results do not replace initial results | `AnalysisAppliedResult` records the reviewed runtime value for a queue item. It does not mutate `InitialAnalysisResult`. |
 | Bridge state is not canonical decision state | `ValidationLog` may link legacy and runtime objects, but current review state is projected from review events or explicit runtime state. |
 | Artifacts are not live authority by default | Artifact rows may be imported or replayed, but they do not become runtime decisions without an explicit command/import path. |
-| Accepted submission is not necessarily rollup authority | Current rollup reads accepted submissions as legacy behavior; future rollup eligibility belongs to `AcceptedEmission`. |
+| Accepted submission is not necessarily rollup authority | Rollup eligibility belongs to `AcceptedEmission`; accepted submissions alone are not rollup inputs. |
 
 Near-term review-state projection rule:
 
@@ -320,11 +320,11 @@ During the transition, `ANALYSIS_READ_SOURCE` is a deployment-level compatibilit
 - applied result,
 - accepted emission.
 
-### Guardrail 5: defer rollup source changes
+### Guardrail 5: keep rollup source on accepted emissions
 
-`RollupService` currently reads accepted `Submission.total_tco2eq`. That is a known legacy behavior.
+`RollupService` reads `AcceptedEmission`, not accepted `Submission.total_tco2eq`.
 
-Do not partially patch rollup before there is a stable path from review decision to applied result to accepted emission. The target is:
+Do not reintroduce a submission-total fallback. The remaining target is:
 
 ```text
 AcceptedEmission -> RollupSnapshotItem -> RollupSnapshot
@@ -348,20 +348,21 @@ Future purpose:
 The first emission value eligible for rollup.
 ```
 
-Current temporary substitute:
+Current implementation:
 
 ```text
-Submission.workflow_status == ACCEPTED
-Submission.total_tco2eq
+AcceptedEmissionCommandService
+-> AcceptedEmission
+-> RollupService
 ```
 
 Known problem:
 
-The current substitute mixes claim state, calculation output, review status, and rollup eligibility.
+The prior substitute mixed claim state, calculation output, review status, and rollup eligibility.
 
-Trigger to implement:
+Remaining trigger:
 
-Review decision and applied-result trace is stable enough that acceptance can be defined as a separate authority transition.
+Rollup needs reproducible historical outputs that freeze the accepted-emission set and BOM quantities.
 
 ### QualitySignal
 
@@ -623,8 +624,8 @@ After the documentation and trace tests exist, migrate in small steps:
 4. Extract `PcfSubmissionCommandService` while preserving behavior.
 5. Remove or policy-label temporary hardcoded inputs such as `raw_input_data=100.0`.
 6. Limit `ValidationLog` usage to bridge/projection responsibilities.
-7. Design `AcceptedEmission` only after review/applied trace behavior is stable.
-8. Move rollup from `Submission.total_tco2eq` to `AcceptedEmission`.
+7. Keep `AcceptedEmission` creation behind the command service and eligibility guard.
+8. Keep rollup on `AcceptedEmission`; move from live calculation to `RollupSnapshot` when reproducibility is required.
 9. Fold anomaly artifacts into `QualitySignal` only when there is a concrete import/review path.
 
 ## Non-Goals For This Plan
@@ -632,11 +633,11 @@ After the documentation and trace tests exist, migrate in small steps:
 - Do not split the repository into three new packages.
 - Do not rename `ValidationLog` in the first PR.
 - Do not delete `AnalysisArtifactService`.
-- Do not create `AcceptedEmission`, `QualitySignal`, or `RollupSnapshot` tables yet.
-- Do not change `RollupService` before accepted-emission semantics exist.
+- Do not create `QualitySignal` or `RollupSnapshot` tables yet.
+- Do not reintroduce a `Submission.total_tco2eq` fallback into `RollupService`.
 - Do not make frontend injection scenarios authoritative.
 - Do not make the generator import backend runtime modules.
-- Do not expand `Submission.total_tco2eq` into a stronger rollup authority before `AcceptedEmission` semantics exist.
+- Do not expand `Submission.total_tco2eq` into a stronger rollup authority.
 
 ## Decision Rule
 

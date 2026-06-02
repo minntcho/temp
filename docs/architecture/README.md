@@ -110,7 +110,7 @@ Small PRs should move the code toward the spine in this order:
 
 5. Accepted emission
 
-   Promote reviewed calculation results into `AcceptedEmission`; prevent rollup from reading raw submissions directly.
+   Keep reviewed calculation results promoted into `AcceptedEmission`; keep rollup from reading raw submissions directly.
 
 6. Rollup snapshot item
 
