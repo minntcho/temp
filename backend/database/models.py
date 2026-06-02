@@ -395,6 +395,18 @@ class RollupSnapshotItem(Base):
     included_at = Column(String(32), nullable=False)
 
 
+class RollupSnapshotStatusEvent(Base):
+    __tablename__ = "rollup_snapshot_status_events"
+
+    event_id = Column(String(32), primary_key=True, index=True)
+    snapshot_id = Column(String(32), ForeignKey("rollup_snapshots.snapshot_id"), index=True, nullable=False)
+    from_status = Column(String(40), nullable=False)
+    to_status = Column(String(40), nullable=False)
+    actor = Column(String(100), nullable=False)
+    reason = Column(Text, nullable=True)
+    created_at = Column(String(32), nullable=False)
+
+
 class XResolutionTask(Base):
     __tablename__ = "x_resolution_tasks"
 

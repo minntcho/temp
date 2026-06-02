@@ -194,7 +194,7 @@ ValidationLog.status must not override review state projected from runtime revie
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` | Creates accepted-emission records from eligible reviewed submissions | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
-| `RollupSnapshot` / `RollupSnapshotItem` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, and `READY_FOR_REVIEW -> APPROVED` are exposed through Tier 0 routes and remain behind the command service; publish transition remains deferred. |
+| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, and pre-publication approval revocation are exposed through Tier 0 routes and remain behind the command service; publish transition remains deferred. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
 
 ## Policy Invariants
@@ -400,11 +400,21 @@ RollupSnapshotCommandService
 -> RollupSnapshot
 -> READY_FOR_REVIEW
 -> APPROVED
+-> revoke-approval to READY_FOR_REVIEW
+-> RollupSnapshotStatusEvent
 ```
 
 Remaining trigger:
 
 Rollup snapshots need publish semantics.
+
+Publication policy:
+
+```text
+APPROVED is an internal approval state and may be revoked before publication.
+PUBLISHED is an official reference state and must not transition back to APPROVED or READY_FOR_REVIEW.
+Corrections after publication should use a future supersede, retract, or revision flow.
+```
 
 ### Artifact API split
 
@@ -640,6 +650,8 @@ After the documentation and trace tests exist, migrate in small steps:
 - Do not delete `AnalysisArtifactService`.
 - Do not create `QualitySignal` tables yet.
 - Do not bypass `RollupSnapshotCommandService` for snapshot writes.
+- Do not mutate `RollupSnapshotItem` rows when revoking approval; revoke only changes status.
+- Do not model post-publication correction as a direct transition back to `APPROVED` or `READY_FOR_REVIEW`.
 - Do not reintroduce a `Submission.total_tco2eq` fallback into `RollupService`.
 - Do not make frontend injection scenarios authoritative.
 - Do not make the generator import backend runtime modules.

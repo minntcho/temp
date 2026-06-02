@@ -71,6 +71,7 @@ These rules are the durable design constraints across the docs:
 - `AcceptedEmission` is the first emission value eligible for rollup.
 - `RollupSnapshotItem` records exactly which accepted emissions entered a snapshot.
 - `RollupSnapshot` is the reproducible rollup result for a product/program/period/version.
+- `RollupSnapshotStatusEvent` records append-only status transitions for snapshot governance.
 - `GovernanceEvent` is append-only and should be emitted for important transitions and overrides.
 
 ## Current Implementation Surface
@@ -114,7 +115,7 @@ Small PRs should move the code toward the spine in this order:
 
 6. Rollup snapshot item
 
-   Keep `RollupSnapshotItem`, `RollupSnapshot` creation, `READY_FOR_REVIEW` transition, and `APPROVED` transition behind the snapshot command service and Tier 0 snapshot route so each snapshot records the accepted emissions and BOM quantities used to produce the result.
+   Keep `RollupSnapshotItem`, `RollupSnapshot` creation, `READY_FOR_REVIEW` transition, `APPROVED` transition, and pre-publication approval revocation behind the snapshot command service and Tier 0 snapshot route so each snapshot records the accepted emissions and BOM quantities used to produce the result.
 
 7. Core navigation
 

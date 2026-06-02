@@ -8,6 +8,7 @@ from database.models import (
     ProductStructure,
     RollupSnapshot,
     RollupSnapshotItem,
+    RollupSnapshotStatusEvent,
 )
 
 
@@ -123,6 +124,29 @@ class RollupSnapshotCommandService:
         )
 
     @staticmethod
+    def revoke_approval(
+        db: Session,
+        snapshot_id: str,
+        *,
+        changed_by: str,
+        changed_at: str,
+        reason: str,
+    ) -> dict[str, int | float | str | None]:
+        normalized_reason = reason.strip()
+        if not normalized_reason:
+            raise ValueError("reason is required for approval revocation")
+
+        return RollupSnapshotCommandService._mark_status(
+            db,
+            snapshot_id,
+            from_status="APPROVED",
+            to_status="READY_FOR_REVIEW",
+            changed_by=changed_by,
+            changed_at=changed_at,
+            reason=normalized_reason,
+        )
+
+    @staticmethod
     def _mark_status(
         db: Session,
         snapshot_id: str,
@@ -131,6 +155,7 @@ class RollupSnapshotCommandService:
         to_status: str,
         changed_by: str,
         changed_at: str,
+        reason: str | None = None,
     ) -> dict[str, int | float | str | None]:
         try:
             snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
@@ -145,6 +170,17 @@ class RollupSnapshotCommandService:
                 db.query(RollupSnapshotItem)
                 .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
                 .count()
+            )
+            db.add(
+                RollupSnapshotStatusEvent(
+                    event_id=RollupSnapshotCommandService._next_status_event_id(db),
+                    snapshot_id=snapshot.snapshot_id,
+                    from_status=from_status,
+                    to_status=to_status,
+                    actor=changed_by,
+                    reason=reason,
+                    created_at=changed_at,
+                )
             )
             snapshot.status = to_status
             snapshot.status_changed_by = changed_by
@@ -245,6 +281,15 @@ class RollupSnapshotCommandService:
             if value.startswith("RSI-") and value.removeprefix("RSI-").isdigit():
                 max_sequence = max(max_sequence, int(value.removeprefix("RSI-")))
         return max_sequence + 1
+
+    @staticmethod
+    def _next_status_event_id(db: Session) -> str:
+        max_sequence = 0
+        for row in db.query(RollupSnapshotStatusEvent).all():
+            value = str(row.event_id)
+            if value.startswith("RSSE-") and value.removeprefix("RSSE-").isdigit():
+                max_sequence = max(max_sequence, int(value.removeprefix("RSSE-")))
+        return f"RSSE-{max_sequence + 1:04d}"
 
 
 def rollup_snapshot_to_dict(snapshot: RollupSnapshot, *, item_count: int) -> dict[str, int | float | str | None]:

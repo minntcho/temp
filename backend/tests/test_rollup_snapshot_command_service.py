@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from database import models as db_models
 from database.connection import Base
 from database.models import (
     AcceptedEmission,
@@ -227,6 +228,141 @@ def test_rejects_approved_transition_from_draft_snapshot():
             snapshot["snapshot_id"],
             changed_by="buyer-admin@local",
             changed_at="2026-06-02T12:00:00",
+        )
+
+
+def test_revokes_approved_rollup_snapshot_to_ready_for_review_and_records_event():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T12:00:00",
+    )
+
+    result = RollupSnapshotCommandService.revoke_approval(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T12:30:00",
+        reason="Supplier accepted emission issue discovered",
+    )
+
+    assert result["snapshot_id"] == "RS-0001"
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["status_changed_by"] == "buyer-admin@local"
+    assert result["status_changed_at"] == "2026-06-02T12:30:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "READY_FOR_REVIEW"
+    assert session.query(RollupSnapshotItem).count() == 2
+
+    events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "READY_FOR_REVIEW"),
+    ]
+    revoke_event = events[-1]
+    assert revoke_event.snapshot_id == "RS-0001"
+    assert revoke_event.actor == "buyer-admin@local"
+    assert revoke_event.reason == "Supplier accepted emission issue discovered"
+    assert revoke_event.created_at == "2026-06-02T12:30:00"
+
+
+def test_rejects_revoke_approval_from_non_approved_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+
+    with pytest.raises(ValueError, match="READY_FOR_REVIEW"):
+        RollupSnapshotCommandService.revoke_approval(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T12:30:00",
+            reason="Supplier accepted emission issue discovered",
+        )
+
+
+def test_rejects_revoke_approval_from_published_snapshot():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    row.status = "PUBLISHED"
+    session.commit()
+
+    with pytest.raises(ValueError, match="READY_FOR_REVIEW"):
+        RollupSnapshotCommandService.revoke_approval(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T12:30:00",
+            reason="Supplier accepted emission issue discovered",
+        )
+
+
+def test_rejects_revoke_approval_without_reason():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T12:00:00",
+    )
+
+    with pytest.raises(ValueError, match="reason"):
+        RollupSnapshotCommandService.revoke_approval(
+            session,
+            snapshot["snapshot_id"],
+            changed_by="buyer-admin@local",
+            changed_at="2026-06-02T12:30:00",
+            reason=" ",
         )
 
 

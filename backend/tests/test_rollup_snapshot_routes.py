@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from database import models as db_models
 from database.connection import Base, get_db
 from database.models import AcceptedEmission, Product, ProductStructure, RollupSnapshot, RollupSnapshotItem, Submission
 from main import app
@@ -239,6 +240,179 @@ def test_approve_route_rejects_invalid_transition():
 
     assert response.status_code == 409
     assert "APPROVED" in response.json()["detail"]
+
+
+def test_revoke_approval_route_uses_authenticated_user_and_records_event():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/revoke-approval",
+            json={
+                "changed_at": "2026-06-02T12:30:00",
+                "changed_by": "payload-spoof@local",
+                "reason": "Supplier accepted emission issue discovered",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["status"] == "READY_FOR_REVIEW"
+    assert payload["data"]["status_changed_by"] == "buyer-admin@local"
+    assert payload["data"]["status_changed_at"] == "2026-06-02T12:30:00"
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "READY_FOR_REVIEW"
+    assert row.status_changed_by == "buyer-admin@local"
+    assert session.query(RollupSnapshotItem).count() == 2
+
+    events = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .all()
+    )
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("DRAFT", "READY_FOR_REVIEW"),
+        ("READY_FOR_REVIEW", "APPROVED"),
+        ("APPROVED", "READY_FOR_REVIEW"),
+    ]
+    revoke_event = events[-1]
+    assert revoke_event.snapshot_id == "RS-0001"
+    assert revoke_event.actor == "buyer-admin@local"
+    assert revoke_event.reason == "Supplier accepted emission issue discovered"
+    assert revoke_event.created_at == "2026-06-02T12:30:00"
+
+
+def test_revoke_approval_route_rejects_invalid_transition():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/revoke-approval",
+            json={
+                "changed_at": "2026-06-02T12:30:00",
+                "reason": "Supplier accepted emission issue discovered",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "READY_FOR_REVIEW" in response.json()["detail"]
+
+
+def test_revoke_approval_route_rejects_published_snapshot():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    row.status = "PUBLISHED"
+    session.commit()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/revoke-approval",
+            json={
+                "changed_at": "2026-06-02T12:30:00",
+                "reason": "Supplier accepted emission issue discovered",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert "READY_FOR_REVIEW" in response.json()["detail"]
+
+
+def test_revoke_approval_route_rejects_blank_reason():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/revoke-approval",
+            json={
+                "changed_at": "2026-06-02T12:30:00",
+                "reason": " ",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_revoke_approval_route_rejects_supplier_tier_user():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/revoke-approval",
+            json={
+                "changed_at": "2026-06-02T12:30:00",
+                "reason": "Supplier accepted emission issue discovered",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    assert row.status == "APPROVED"
+
+
+def create_approved_rollup_snapshot(session, product_id: int):
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    return RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T12:00:00",
+    )
 
 
 def create_product_tree_with_accepted_emissions(session):

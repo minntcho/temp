@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
@@ -28,6 +28,18 @@ class RollupSnapshotStatusChange(BaseModel):
     changed_at: str | None = None
 
 
+class RollupSnapshotApprovalRevocation(BaseModel):
+    changed_at: str | None = None
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def reason_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("reason is required")
+        return value.strip()
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_rollup_snapshot(
     request: RollupSnapshotCreate,
@@ -46,6 +58,31 @@ def create_rollup_snapshot(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RollupSnapshotCreationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return {"status": "success", "data": snapshot}
+
+
+@router.post("/{snapshot_id}/revoke-approval")
+def revoke_rollup_snapshot_approval(
+    snapshot_id: str,
+    request: RollupSnapshotApprovalRevocation,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(TierChecker(allowed_tiers=[0])),
+):
+    try:
+        snapshot = RollupSnapshotCommandService.revoke_approval(
+            db,
+            snapshot_id,
+            changed_by=current_user.email,
+            changed_at=request.changed_at or datetime.utcnow().replace(microsecond=0).isoformat(),
+            reason=request.reason,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InvalidRollupSnapshotTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return {"status": "success", "data": snapshot}
 
