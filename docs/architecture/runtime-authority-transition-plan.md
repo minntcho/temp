@@ -218,7 +218,23 @@ Alembic now owns the explicit migration control plane for backend schema changes
 
 The current baseline revision creates the SQLAlchemy metadata tables used by the backend, including the emerging runtime authority objects such as `AnalysisRun`, `AcceptedEmission`, and `RollupSnapshot`.
 
-This is not yet a production startup behavior change. The backend startup path still calls `Base.metadata.create_all()`, `sync_schema()`, and trigger initialization as transitional compatibility while the repository moves toward migration-driven deployment.
+Current cutover behavior:
+
+```text
+SCHEMA_BOOTSTRAP_MODE=migrations
+```
+
+No-env startup runs `alembic upgrade head`, then installs WORM triggers. Legacy startup table sync remains available only with:
+
+```text
+SCHEMA_BOOTSTRAP_MODE=legacy
+```
+
+Environments that run migrations and trigger setup outside the app process use:
+
+```text
+SCHEMA_BOOTSTRAP_MODE=skip
+```
 
 Near-term rules:
 
@@ -229,8 +245,8 @@ Near-term rules:
 
 Startup schema bootstrap is selected by `SCHEMA_BOOTSTRAP_MODE`:
 
-- `legacy` preserves the existing startup path: `Base.metadata.create_all()`, `sync_schema()`, then trigger initialization. This is the default during the transition.
-- `migrations` runs `alembic upgrade head` and then trigger initialization. This is the opt-in path for migration-driven startup.
+- `migrations` runs `alembic upgrade head` and then trigger initialization. This is the default startup path.
+- `legacy` preserves the earlier startup path: `Base.metadata.create_all()`, `sync_schema()`, then trigger initialization. This is an explicit compatibility opt-in.
 - `skip` performs no schema or trigger writes. Use it only when migrations and trigger setup are handled outside the app process.
 
 WORM trigger bootstrap source:
@@ -246,6 +262,10 @@ defense partially installed.
 `SCHEMA_BOOTSTRAP_MODE=legacy` is warning-compatible and returns startup control
 to the app. Because MySQL trigger DDL is not transactionally rolled back, legacy
 mode can continue after an existing trigger has been dropped but not recreated.
+
+Deletion and retirement tracking:
+
+Runtime cutover does not mean immediate deletion. The active retirement list lives in `docs/architecture/runtime-authority-deletion-candidates.md`.
 
 The backend Docker image uses the backend directory as its build context, so migration startup resolves Alembic from the backend app root. `backend/alembic.ini` is copied into that image, while the repository-root `alembic.ini` remains available for root-level local tooling.
 

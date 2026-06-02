@@ -94,6 +94,18 @@ def test_env_mode_is_normalized(monkeypatch):
     assert calls == ["migrations", "triggers:True"]
 
 
+def test_no_env_defaults_to_migrations(monkeypatch):
+    calls = []
+    monkeypatch.delenv("SCHEMA_BOOTSTRAP_MODE", raising=False)
+    monkeypatch.setattr(service, "run_legacy_schema_bootstrap", lambda: calls.append("legacy"))
+    monkeypatch.setattr(service, "run_alembic_upgrade_head", lambda: calls.append("migrations"))
+    monkeypatch.setattr(service, "init_triggers", record_trigger_call(calls))
+
+    assert service.get_schema_bootstrap_mode() == "migrations"
+    assert service.run_schema_bootstrap(retries=1, retry_delay_seconds=0) is True
+    assert calls == ["migrations", "triggers:True"]
+
+
 def test_invalid_mode_is_rejected():
     with pytest.raises(ValueError, match="Unsupported schema bootstrap mode"):
         service.run_schema_bootstrap(mode="surprise", retries=1, retry_delay_seconds=0)

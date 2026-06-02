@@ -12,7 +12,7 @@ from database.connection import Base, engine, init_triggers
 
 
 SCHEMA_BOOTSTRAP_MODE_ENV = "SCHEMA_BOOTSTRAP_MODE"
-DEFAULT_SCHEMA_BOOTSTRAP_MODE = "legacy"
+DEFAULT_SCHEMA_BOOTSTRAP_MODE = "migrations"
 
 
 def normalize_schema_bootstrap_mode(mode: str | None) -> str:
