@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import {
   BarChart3,
   GitCompareArrows,
@@ -13,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
+import { resolveDashboardRedirect } from '@/components/auth/authModel';
 import PcfForm from '@/components/dashboard/PcfForm';
 import GovernanceDashboard from '@/components/dashboard/GovernanceDashboard';
 import ReviewQueuePanel from '@/components/dashboard/ReviewQueuePanel';
@@ -44,7 +46,8 @@ import {
 } from '@/components/dashboard/injectionWorkflowModel';
 
 export default function DashboardPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, isReady } = useAuth();
+  const router = useRouter();
   const inspectionMode = isDashboardInspectionModeEnabled();
   const [activeTab, setActiveTab] = useState(inspectionMode ? 'reviewQueue' : 'governance');
   const [revisionMonth, setRevisionMonth] = useState<string | undefined>();
@@ -77,6 +80,13 @@ export default function DashboardPage() {
   const displayUser = user ?? (inspectionMode
     ? { email: 'inspection@local', tier_level: 0, company_id: 0 }
     : null);
+
+  useEffect(() => {
+    const target = resolveDashboardRedirect({ user, isReady, inspectionMode });
+    if (target) {
+      router.replace(target);
+    }
+  }, [user, isReady, inspectionMode, router]);
 
   const openRevisionForm = (month: string) => {
     setRevisionMonth(month);
