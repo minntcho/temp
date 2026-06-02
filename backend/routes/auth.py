@@ -7,6 +7,7 @@ import os
 
 from database.connection import get_db
 from database.models import User, Company, Role
+from security.principal import PENDING_PRINCIPAL_TIER
 from services.auth_service import AuthService, SECRET_KEY, ALGORITHM
 from pydantic import BaseModel
 
@@ -17,7 +18,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 # Self-registered companies are created without authority. Tier (supply-chain
 # position) and any role/permission are assigned later by an administrator/seeder,
 # never by the registering client. See authority-contracts.md §1.5.
-SELF_REGISTERED_DEFAULT_TIER = 2  # least-privilege supplier (submit-only)
+SELF_REGISTERED_DEFAULT_TIER = PENDING_PRINCIPAL_TIER
 
 # Pydantic 모델
 class UserRegister(BaseModel):
@@ -68,7 +69,7 @@ def register(user_in: UserRegister, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == user_in.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    # 3. 무권한 회사 생성: 클라이언트는 tier를 고를 수 없고, 최소권한으로 고정된다.
+    # 3. 무권한 회사 생성: 클라이언트는 tier를 고를 수 없고, pending principal로 고정된다.
     company = Company(
         company_name=user_in.company_name,
         tier_level=SELF_REGISTERED_DEFAULT_TIER,

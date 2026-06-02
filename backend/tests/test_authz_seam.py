@@ -19,6 +19,7 @@ from database.connection import Base, get_db
 from main import app
 from routes.auth import get_current_user
 from security.authz import Action, require_action
+from security.principal import PENDING_PRINCIPAL_TIER
 
 
 def _principal(tier_level: int):
@@ -57,12 +58,26 @@ def test_tier0_default_action_allows_tier0_and_blocks_others():
 def test_pcf_submit_allows_supplier_tiers_and_blocks_tier0():
     for allowed_tier in (1, 2):
         assert _resolve(Action.PCF_SUBMISSION_SUBMIT, allowed_tier).company.tier_level == allowed_tier
-    with pytest.raises(HTTPException) as exc:
-        _resolve(Action.PCF_SUBMISSION_SUBMIT, 0)
-    assert exc.value.status_code == 403
+    for blocked_tier in (PENDING_PRINCIPAL_TIER, 0):
+        with pytest.raises(HTTPException) as exc:
+            _resolve(Action.PCF_SUBMISSION_SUBMIT, blocked_tier)
+        assert exc.value.status_code == 403
 
 
-def test_integrity_verify_allows_any_authenticated_tier():
+def test_any_assigned_actions_block_pending_principals():
+    assigned_actions = [
+        Action.PCF_STATUS_READ,
+        Action.PCF_DASHBOARD_READ,
+        Action.PCF_ROLLUP_READ,
+        Action.GOVERNANCE_INTEGRITY_VERIFY,
+    ]
+    for action in assigned_actions:
+        with pytest.raises(HTTPException) as exc:
+            _resolve(action, PENDING_PRINCIPAL_TIER)
+        assert exc.value.status_code == 403
+
+
+def test_integrity_verify_allows_any_assigned_tier():
     for tier in (0, 1, 2):
         assert _resolve(Action.GOVERNANCE_INTEGRITY_VERIFY, tier).company.tier_level == tier
 
@@ -103,7 +118,7 @@ def test_verify_endpoint_allows_authenticated_principal():
     finally:
         app.dependency_overrides.clear()
 
-    # auth/authz pass (any authenticated tier); 404 because the submission is absent
+    # auth/authz pass (any assigned tier); 404 because the submission is absent
     assert response.status_code != 401
     assert response.status_code != 403
     assert response.status_code == 404

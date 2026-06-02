@@ -15,6 +15,7 @@ from fastapi import Depends, HTTPException, status
 
 from database.models import User
 from routes.auth import get_current_user
+from security.principal import is_assigned_principal_tier
 
 
 class Action(str, Enum):
@@ -70,19 +71,20 @@ class Action(str, Enum):
 
 # Sentinel: action requires authentication but no specific tier.
 ANY_AUTHENTICATED = "any_authenticated"
+ANY_ASSIGNED_PRINCIPAL = "any_assigned_principal"
 
 # v1 policy — a behavior-preserving snapshot of the gates that existed before the
 # seam. Actions absent from this map were Tier-0-only. Phase 2 replaces this dict
 # with the policy catalog; until then policy lives here, not inlined in routes.
 _TIER_POLICY: dict[Action, "set[int] | str"] = {
     Action.PCF_SUBMISSION_SUBMIT: {1, 2},
-    Action.PCF_STATUS_READ: ANY_AUTHENTICATED,
-    Action.PCF_DASHBOARD_READ: ANY_AUTHENTICATED,
-    Action.PCF_ROLLUP_READ: ANY_AUTHENTICATED,
+    Action.PCF_STATUS_READ: ANY_ASSIGNED_PRINCIPAL,
+    Action.PCF_DASHBOARD_READ: ANY_ASSIGNED_PRINCIPAL,
+    Action.PCF_ROLLUP_READ: ANY_ASSIGNED_PRINCIPAL,
     # The single intentional behavior change in PR2: GET /verify was
-    # unauthenticated; it now requires authentication (any tier).
+    # unauthenticated; it now requires authentication and an assigned principal.
     # See authority-contracts.md §1.6.
-    Action.GOVERNANCE_INTEGRITY_VERIFY: ANY_AUTHENTICATED,
+    Action.GOVERNANCE_INTEGRITY_VERIFY: ANY_ASSIGNED_PRINCIPAL,
 }
 _DEFAULT_ALLOWED_TIERS = {0}
 
@@ -100,6 +102,13 @@ def require_action(action: Action):
         allowed = _allowed_for(action)
         if allowed == ANY_AUTHENTICATED:
             return current_user
+        if allowed == ANY_ASSIGNED_PRINCIPAL:
+            if not is_assigned_principal_tier(_principal_tier(current_user)):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=_INSUFFICIENT_TIER_DETAIL,
+                )
+            return current_user
         if current_user.company.tier_level not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -108,3 +117,8 @@ def require_action(action: Action):
         return current_user
 
     return dependency
+
+
+def _principal_tier(current_user: User) -> int | None:
+    company = getattr(current_user, "company", None)
+    return getattr(company, "tier_level", None)

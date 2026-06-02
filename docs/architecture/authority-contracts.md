@@ -131,9 +131,9 @@ the `/me` capabilities array, and the phase-2 policy catalog keys.
 | `auth.register` | POST `/api/auth/register` | public |
 | `auth.login` | POST `/api/auth/login` | public |
 | `pcf_submission.submit` | POST `/api/pcf/calculate` | tier [1,2] |
-| `pcf.status.read` | GET `/api/pcf/status/{month}` | any authenticated |
-| `pcf.dashboard.read` | GET `/api/pcf/dashboard` | any authenticated ⚠ |
-| `pcf.rollup.read` | GET `/api/pcf/rollup/{product_id}` | any authenticated |
+| `pcf.status.read` | GET `/api/pcf/status/{month}` | any assigned principal |
+| `pcf.dashboard.read` | GET `/api/pcf/dashboard` | any assigned principal ⚠ |
+| `pcf.rollup.read` | GET `/api/pcf/rollup/{product_id}` | any assigned principal |
 | `accepted_emission.eligibility.read` | GET `/api/accepted-emissions/submissions/{id}/eligibility` | tier 0 |
 | `accepted_emission.promote` | POST `/api/accepted-emissions/from-submission/{id}` | tier 0 |
 | `analysis_run.list` | GET `/api/analysis-runs` | tier 0 ⚠ |
@@ -155,7 +155,7 @@ the `/me` capabilities array, and the phase-2 policy catalog keys.
 | `governance.submission.reject` | POST `/api/governance/reject/{id}` | tier 0 |
 | `governance.review_queue.read` | GET `/api/governance/review-queue` | tier 0 ⚠ |
 | `governance.review_comparison.read` | GET `/api/governance/review-queue/{id}/comparison` | tier 0 ⚠ |
-| `governance.integrity.verify` | GET `/api/governance/verify/{id}` | **none (unauthenticated)** ⚠ |
+| `governance.integrity.verify` | GET `/api/governance/verify/{id}` | any assigned principal |
 | `rollup_snapshot.create` | POST `/api/rollup-snapshots` | tier 0 |
 | `rollup_snapshot.ready_for_review` | POST `/api/rollup-snapshots/{id}/ready-for-review` | tier 0 |
 | `rollup_snapshot.approve` | POST `/api/rollup-snapshots/{id}/approve` | tier 0 |
@@ -193,18 +193,20 @@ Except for `governance.integrity.verify`, these are ratified when the (action ×
 table is finalized — a phase-2 policy decision, captured here so the gap is not
 silently re-buried.
 
-#### `governance.integrity.verify` — decided, fixed in PR2
+#### `governance.integrity.verify` — decided, fixed in PR2 and narrowed in PR3 follow-up
 
 `GET /api/governance/verify/{id}` is currently **unauthenticated** (the route has no
 `current_user` dependency at all). Tamper-evidence that anyone can probe anonymously is
 a weak contract, and PR2 is already touching every guard. **Decision: PR2 maps this
-action to "any authenticated principal."**
+action to "any assigned principal" (authenticated, not pending).**
 
-This is the **one intentional behavior change in PR2** — anonymous callers now receive
-401. PR2 is otherwise strictly behavior-preserving; this single deviation must be
-called out explicitly in the PR description and covered by a test (`anonymous → 401`),
-so "behavior-preserving" is not a quiet lie. It is *not* a tier/role decision (any
-logged-in principal may verify); narrowing *who* may verify stays a phase-2 question.
+This started as the **one intentional behavior change in PR2** — anonymous callers now
+receive 401. The PR3 follow-up narrows that to assigned principals so public-register
+pending principals keep `capabilities = []`. PR2 is otherwise strictly
+behavior-preserving; this deviation must be called out explicitly in the PR description
+and covered by tests (`anonymous → 401`, `pending → 403`). It is *not* a narrower
+tier/role decision among assigned principals; any assigned logged-in principal may
+verify.
 
 ---
 
@@ -331,7 +333,7 @@ This section is a placeholder commitment, not a v1 design.
 |---|---|
 | **PR1** | This document. |
 | **PR2** | `class Action(str, Enum)` (§1.4.1) + `require_action` seam in `backend/security/authz.py`; convert **all 25 call sites**, behavior-preserving (`resolve_capabilities` v1 = current tier mapping). `routes/auth.py` keeps only the `Depends` wrapper. **One intentional exception:** `governance.integrity.verify` now requires authentication (anonymous → 401), called out in the PR description with an `anonymous → 401` test. |
-| **PR3** | `register` drops `tier_level`/role → unprivileged principal; seeder remains the grant path. Tests assert a client-sent tier is ignored. |
+| **PR3** | `register` drops `tier_level`/role → pending principal; seeder/admin remains the grant path. Tests assert a client-sent tier is ignored and public registration receives no submit/read capability. |
 | **PR4** | `build_committed_payload` v1 + `canonical_hash`; `approve` and `verify` share it; write `AuditTrail`; deprecate `AuditLog`. |
 | **PR5** | `GET /api/auth/me`; migrate frontend to capability hints; **then** slim the token (order fixed). |
 | **phase 2** | Policy catalog: rollup FSM + eligibility onto `catalog + loader + schema_version`; externalize the transition graph; consolidate the two rule loaders. |
