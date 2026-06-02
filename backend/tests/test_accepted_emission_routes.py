@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 from database.connection import Base, get_db
 from database.models import AcceptedEmission, ActivityData, Submission
 from main import app
+from routes import accepted_emissions
 from routes.auth import get_current_user
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
@@ -83,6 +84,37 @@ def test_promote_submission_to_accepted_emission_uses_authenticated_user():
     row = session.query(AcceptedEmission).one()
     assert row.accepted_by == "buyer-admin@local"
     assert row.accepted_at == "2026-06-02T12:00:00"
+
+
+def test_promote_submission_accepts_bare_post_with_server_timestamp(monkeypatch):
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    monkeypatch.setattr(accepted_emissions, "utc_timestamp", lambda: "2026-06-02T12:34:56")
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(f"/api/accepted-emissions/from-submission/{submission.sub_id}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"]["accepted_emission_id"] == "AE-0001"
+    assert payload["data"]["sub_id"] == submission.sub_id
+    assert payload["data"]["accepted_by"] == "buyer-admin@local"
+    assert payload["data"]["accepted_at"] == "2026-06-02T12:34:56"
+
+    row = session.query(AcceptedEmission).one()
+    assert row.accepted_by == "buyer-admin@local"
+    assert row.accepted_at == "2026-06-02T12:34:56"
 
 
 def test_promote_submission_returns_conflict_for_duplicate_promotion():

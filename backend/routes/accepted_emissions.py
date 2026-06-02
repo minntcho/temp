@@ -41,16 +41,17 @@ def get_accepted_emission_eligibility(
 @router.post("/from-submission/{submission_id}", status_code=status.HTTP_201_CREATED)
 def promote_submission_to_accepted_emission(
     submission_id: int,
-    request: AcceptedEmissionPromotionRequest,
+    request: AcceptedEmissionPromotionRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(TierChecker(allowed_tiers=[0])),
 ):
     try:
+        accepted_at = request.accepted_at if request and request.accepted_at else utc_timestamp()
         result = AcceptedEmissionCommandService.create_for_submission(
             db,
             submission_id,
             accepted_by=current_user.email,
-            accepted_at=request.accepted_at or utc_timestamp(),
+            accepted_at=accepted_at,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
