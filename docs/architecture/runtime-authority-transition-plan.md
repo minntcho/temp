@@ -465,7 +465,9 @@ ANALYSIS_READ_SOURCE=artifact|db
 ANALYSIS_ARTIFACT_WRITE_MODE=replay|test
 ```
 
-`ANALYSIS_ACCESS_MODE=runtime` requires `ANALYSIS_READ_SOURCE=db`. Artifact reads remain available in the legacy transitional mode, and artifact writes require explicit replay or test mode.
+With no environment override, the current cutover behavior is equivalent to `ANALYSIS_ACCESS_MODE=runtime` and `ANALYSIS_READ_SOURCE=db`.
+
+`ANALYSIS_ACCESS_MODE=runtime` requires `ANALYSIS_READ_SOURCE=db`. Artifact reads remain available only in the legacy transitional mode with `ANALYSIS_ACCESS_MODE=legacy` and `ANALYSIS_READ_SOURCE=artifact`. Artifact writes still require explicit `ANALYSIS_ARTIFACT_WRITE_MODE=replay|test`.
 
 Trigger to implement:
 

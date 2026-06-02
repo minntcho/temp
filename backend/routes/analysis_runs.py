@@ -65,8 +65,8 @@ def open_analysis_db_session() -> Session:
 
 
 def get_analysis_source() -> str:
-    read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "artifact").strip().lower()
-    access_mode = os.getenv(ANALYSIS_ACCESS_MODE_ENV, "legacy").strip().lower()
+    read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "db").strip().lower()
+    access_mode = os.getenv(ANALYSIS_ACCESS_MODE_ENV, "runtime").strip().lower()
     if access_mode == "runtime" and read_source in {"artifact", "artifacts"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
