@@ -58,6 +58,10 @@ Read in this order:
 
    The current migration guardrail for live authority writes, artifact/replay state, and legacy bridge state. Read this before changing PCF submission orchestration, analysis review commands, artifact runtime access, `ValidationLog`, or rollup authority.
 
+10. [authority-contracts.md](authority-contracts.md)
+
+    The active contract-pinning plan. Defines the Principal/AuthZ contract (action seam, two-layer principal), the integrity commit contract (`build_committed_payload`), and the policy catalog extension point. Read this before touching auth guards, `TierChecker`/`allowed_tiers`, registration, integrity hashing, or `AuditTrail`/`AuditLog`.
+
 ## Authority Rules
 
 These rules are the durable design constraints across the docs:
