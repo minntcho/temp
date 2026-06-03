@@ -97,7 +97,6 @@ class Submission(Base):
     site = relationship("Site")
     activities = relationship("ActivityData", back_populates="submission")
     audit_trail = relationship("AuditTrail", back_populates="submission", uselist=False)
-    audit_log = relationship("AuditLog", back_populates="submission", uselist=False) # 무결성 해시 연결
     validation_logs = relationship("ValidationLog", back_populates="submission")
     epd_certificate = relationship("EpdCertificate", back_populates="submission", uselist=False)
     composition_recipes = relationship("CompositionRecipe", back_populates="submission")
@@ -234,18 +233,6 @@ class ValidationLog(Base):
     analysis_run_id = Column(String(32), index=True, nullable=True)
     queue_item_id = Column(String(32), index=True, nullable=True)
     submission = relationship("Submission", back_populates="validation_logs")
-
-# 16. WORM 무결성 해시 로그 (Audit Logs)
-class AuditLog(Base):
-    __tablename__ = "audit_logs"
-    
-    audit_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    sub_id = Column(Integer, ForeignKey("submissions.sub_id"), unique=True)
-    snapshot_hash = Column(String(64), nullable=False) # SHA-256
-    created_at = Column(DateTime, default=datetime.utcnow)
-    
-    submission = relationship("Submission", back_populates="audit_log")
-
 
 class SyntheticImportBatch(Base):
     __tablename__ = "synthetic_import_batches"

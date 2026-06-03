@@ -35,6 +35,7 @@ def test_alembic_upgrade_head_creates_runtime_authority_tables(tmp_path):
         "rollup_snapshots",
         "rollup_snapshot_items",
     }.issubset(tables)
+    assert "audit_logs" not in tables
 
 
 def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path):
@@ -58,3 +59,4 @@ def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path)
         "rollup_snapshots",
         "rollup_snapshot_items",
     }.issubset(tables)
+    assert "audit_logs" not in tables

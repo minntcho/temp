@@ -42,3 +42,12 @@ def test_analysis_replay_route_module_owns_artifact_replay_surface():
     assert 'APIRouter(prefix="/api/replay/analysis-runs"' in text
     assert "services.analysis_artifact_service" in text
     assert "AnalysisArtifactService" in text
+
+
+def test_audit_log_model_is_retired_from_runtime_metadata():
+    models_text = (REPO_ROOT / "backend" / "database" / "models.py").read_text(encoding="utf-8")
+    governance_text = (REPO_ROOT / "backend" / "services" / "governance_service.py").read_text(encoding="utf-8")
+
+    assert "class AuditLog" not in models_text
+    assert 'relationship("AuditLog"' not in models_text
+    assert "AuditLog" not in governance_text
