@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def test_creates_accepted_emission_from_eligible_runtime_submission():
         accepted_at="2026-06-01T11:00:00",
     )
 
-    assert result["accepted_emission_id"] == "AE-0001"
+    assert_runtime_id(result["accepted_emission_id"], "AE")
     assert result["sub_id"] == submission.sub_id
     assert result["product_id"] == submission.product_id
     assert result["reporting_month"] == "2026-06"
@@ -49,7 +50,7 @@ def test_creates_accepted_emission_from_eligible_runtime_submission():
     assert result["lifecycle_status"] == "CREATED"
 
     row = session.query(AcceptedEmission).one()
-    assert row.accepted_emission_id == "AE-0001"
+    assert row.accepted_emission_id == result["accepted_emission_id"]
     assert row.sub_id == submission.sub_id
     assert row.value_tco2eq == 42.0
     assert row.accepted_by == "buyer-admin@local"
@@ -160,3 +161,7 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)

@@ -13,6 +13,7 @@ from database.models import (
     RollupSnapshotStatusEvent,
 )
 from services.decision_receipt_service import DecisionReceiptService
+from services.runtime_id_generation import generate_unique_runtime_id
 
 
 class RollupSnapshotCreationError(ValueError):
@@ -38,7 +39,7 @@ class RollupSnapshotCommandService:
             if product is None:
                 raise KeyError(f"product not found: {product_id}")
 
-            snapshot_id = RollupSnapshotCommandService._next_snapshot_id(db)
+            snapshot_id = generate_unique_runtime_id(db, RollupSnapshot, "snapshot_id", "RS")
             included_items = RollupSnapshotCommandService._collect_items(
                 db,
                 product_id,
@@ -67,11 +68,15 @@ class RollupSnapshotCommandService:
             db.add(snapshot)
             db.flush()
 
-            next_item_sequence = RollupSnapshotCommandService._next_item_sequence(db)
-            for offset, item in enumerate(included_items):
+            for item in included_items:
                 db.add(
                     RollupSnapshotItem(
-                        snapshot_item_id=f"RSI-{next_item_sequence + offset:04d}",
+                        snapshot_item_id=generate_unique_runtime_id(
+                            db,
+                            RollupSnapshotItem,
+                            "snapshot_item_id",
+                            "RSI",
+                        ),
                         snapshot_id=snapshot.snapshot_id,
                         accepted_emission_id=str(item["accepted_emission_id"]),
                         product_id=int(item["product_id"]),
@@ -262,7 +267,12 @@ class RollupSnapshotCommandService:
                 decision_input_payload = DecisionReceiptService.build_rollup_publish_input_payload(db, snapshot)
 
             status_event = RollupSnapshotStatusEvent(
-                event_id=RollupSnapshotCommandService._next_status_event_id(db),
+                event_id=generate_unique_runtime_id(
+                    db,
+                    RollupSnapshotStatusEvent,
+                    "event_id",
+                    "RSSE",
+                ),
                 snapshot_id=snapshot.snapshot_id,
                 from_status=from_status,
                 to_status=to_status,
@@ -323,7 +333,11 @@ class RollupSnapshotCommandService:
                 RollupSnapshotItem.accepted_emission_id == AcceptedEmission.accepted_emission_id,
             )
             .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
-            .order_by(RollupSnapshotItem.snapshot_item_id)
+            .order_by(
+                RollupSnapshotItem.product_id,
+                RollupSnapshotItem.bom_edge_id,
+                RollupSnapshotItem.accepted_emission_id,
+            )
             .all()
         )
         blocked_items = [
@@ -403,38 +417,11 @@ class RollupSnapshotCommandService:
             )
             .order_by(
                 AcceptedEmission.accepted_at.desc(),
+                AcceptedEmission.version.desc(),
                 AcceptedEmission.accepted_emission_id.desc(),
             )
             .first()
         )
-
-    @staticmethod
-    def _next_snapshot_id(db: Session) -> str:
-        max_sequence = 0
-        for row in db.query(RollupSnapshot).all():
-            value = str(row.snapshot_id)
-            if value.startswith("RS-") and value.removeprefix("RS-").isdigit():
-                max_sequence = max(max_sequence, int(value.removeprefix("RS-")))
-        return f"RS-{max_sequence + 1:04d}"
-
-    @staticmethod
-    def _next_item_sequence(db: Session) -> int:
-        max_sequence = 0
-        for row in db.query(RollupSnapshotItem).all():
-            value = str(row.snapshot_item_id)
-            if value.startswith("RSI-") and value.removeprefix("RSI-").isdigit():
-                max_sequence = max(max_sequence, int(value.removeprefix("RSI-")))
-        return max_sequence + 1
-
-    @staticmethod
-    def _next_status_event_id(db: Session) -> str:
-        max_sequence = 0
-        for row in db.query(RollupSnapshotStatusEvent).all():
-            value = str(row.event_id)
-            if value.startswith("RSSE-") and value.removeprefix("RSSE-").isdigit():
-                max_sequence = max(max_sequence, int(value.removeprefix("RSSE-")))
-        return f"RSSE-{max_sequence + 1:04d}"
-
 
 def rollup_snapshot_to_dict(snapshot: RollupSnapshot, *, item_count: int) -> dict[str, int | float | str | None]:
     return {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -39,7 +40,7 @@ def test_creates_rollup_snapshot_items_from_accepted_emission_set():
         created_at="2026-06-02T10:00:00",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert_runtime_id(result["snapshot_id"], "RS")
     assert result["product_id"] == product.product_id
     assert result["reporting_period"] == "2026-06"
     assert result["total_tco2eq"] == 25.0
@@ -47,27 +48,25 @@ def test_creates_rollup_snapshot_items_from_accepted_emission_set():
     assert result["item_count"] == 2
 
     snapshot = session.query(RollupSnapshot).one()
-    assert snapshot.snapshot_id == "RS-0001"
+    assert snapshot.snapshot_id == result["snapshot_id"]
     assert snapshot.total_tco2eq == 25.0
     assert snapshot.created_by == "buyer-admin@local"
 
-    items = (
-        session.query(RollupSnapshotItem)
-        .order_by(RollupSnapshotItem.snapshot_item_id)
-        .all()
-    )
-    assert [item.accepted_emission_id for item in items] == [
-        parent_emission.accepted_emission_id,
-        child_emission.accepted_emission_id,
-    ]
-    assert items[0].product_id == product.product_id
-    assert items[0].bom_edge_id is None
-    assert items[0].bom_quantity == 1.0
-    assert items[0].scaled_value_tco2eq == 5.0
-    assert items[1].product_id == child.product_id
-    assert items[1].bom_edge_id == "1"
-    assert items[1].bom_quantity == 10.0
-    assert items[1].scaled_value_tco2eq == 20.0
+    items = session.query(RollupSnapshotItem).all()
+    assert len(items) == 2
+    for item in items:
+        assert_runtime_id(item.snapshot_item_id, "RSI")
+    items_by_emission_id = {item.accepted_emission_id: item for item in items}
+    parent_item = items_by_emission_id[parent_emission.accepted_emission_id]
+    child_item = items_by_emission_id[child_emission.accepted_emission_id]
+    assert parent_item.product_id == product.product_id
+    assert parent_item.bom_edge_id is None
+    assert parent_item.bom_quantity == 1.0
+    assert parent_item.scaled_value_tco2eq == 5.0
+    assert child_item.product_id == child.product_id
+    assert child_item.bom_edge_id == "1"
+    assert child_item.bom_quantity == 10.0
+    assert child_item.scaled_value_tco2eq == 20.0
     assert {item.bucket for item in items} == {"accepted_emission"}
 
 
@@ -141,12 +140,12 @@ def test_marks_draft_rollup_snapshot_ready_for_review():
         changed_at="2026-06-02T11:00:00",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert result["snapshot_id"] == snapshot["snapshot_id"]
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["status_changed_by"] == "buyer-admin@local"
     assert result["status_changed_at"] == "2026-06-02T11:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "READY_FOR_REVIEW"
     assert row.status_changed_by == "buyer-admin@local"
     assert row.status_changed_at == "2026-06-02T11:00:00"
@@ -202,12 +201,12 @@ def test_marks_ready_for_review_rollup_snapshot_approved():
         changed_at="2026-06-02T12:00:00",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert result["snapshot_id"] == snapshot["snapshot_id"]
     assert result["status"] == "APPROVED"
     assert result["status_changed_by"] == "buyer-admin@local"
     assert result["status_changed_at"] == "2026-06-02T12:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
     assert row.status_changed_by == "buyer-admin@local"
     assert row.status_changed_at == "2026-06-02T12:00:00"
@@ -264,18 +263,18 @@ def test_revokes_approved_rollup_snapshot_to_ready_for_review_and_records_event(
         reason="Supplier accepted emission issue discovered",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert result["snapshot_id"] == snapshot["snapshot_id"]
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["status_changed_by"] == "buyer-admin@local"
     assert result["status_changed_at"] == "2026-06-02T12:30:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "READY_FOR_REVIEW"
     assert session.query(RollupSnapshotItem).count() == 2
 
     events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in events] == [
@@ -284,7 +283,8 @@ def test_revokes_approved_rollup_snapshot_to_ready_for_review_and_records_event(
         ("APPROVED", "READY_FOR_REVIEW"),
     ]
     revoke_event = events[-1]
-    assert revoke_event.snapshot_id == "RS-0001"
+    assert_runtime_id(revoke_event.event_id, "RSSE")
+    assert revoke_event.snapshot_id == snapshot["snapshot_id"]
     assert revoke_event.actor == "buyer-admin@local"
     assert revoke_event.reason == "Supplier accepted emission issue discovered"
     assert revoke_event.created_at == "2026-06-02T12:30:00"
@@ -380,18 +380,18 @@ def test_publishes_approved_rollup_snapshot_and_records_event():
         changed_at="2026-06-02T13:00:00",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert result["snapshot_id"] == snapshot["snapshot_id"]
     assert result["status"] == "PUBLISHED"
     assert result["status_changed_by"] == "buyer-admin@local"
     assert result["status_changed_at"] == "2026-06-02T13:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
     assert session.query(RollupSnapshotItem).count() == 2
 
     events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in events] == [
@@ -400,7 +400,8 @@ def test_publishes_approved_rollup_snapshot_and_records_event():
         ("APPROVED", "PUBLISHED"),
     ]
     publish_event = events[-1]
-    assert publish_event.snapshot_id == "RS-0001"
+    assert_runtime_id(publish_event.event_id, "RSSE")
+    assert publish_event.snapshot_id == snapshot["snapshot_id"]
     assert publish_event.actor == "buyer-admin@local"
     assert publish_event.reason is None
     assert publish_event.created_at == "2026-06-02T13:00:00"
@@ -426,11 +427,11 @@ def test_publish_creates_decision_receipt_for_publish_event_with_canonical_hashe
     )
     receipt = session.query(db_models.DecisionReceipt).one()
 
-    assert receipt.decision_receipt_id == "DR-0001"
+    assert_runtime_id(receipt.decision_receipt_id, "DR")
     assert receipt.status_event_id == publish_event.event_id
     assert receipt.action == "rollup_snapshot.publish"
     assert receipt.subject_type == "RollupSnapshot"
-    assert receipt.subject_id == "RS-0001"
+    assert receipt.subject_id == snapshot["snapshot_id"]
     assert receipt.actor_user_id == "buyer-admin@local"
     assert receipt.actor_company_id == 1
     assert receipt.outcome == "ALLOW"
@@ -438,9 +439,27 @@ def test_publish_creates_decision_receipt_for_publish_event_with_canonical_hashe
     assert receipt.result_payload_schema_version == "rollup_publish_result_payload.v1"
     assert receipt.reproducibility_level == "implementation_bound"
     assert receipt.created_at == "2026-06-02T13:00:00"
-    assert receipt.input_payload_hash == canonical_hash(expected_rollup_publish_input_payload())
+    snapshot_items = (
+        session.query(RollupSnapshotItem)
+        .filter(RollupSnapshotItem.snapshot_id == snapshot["snapshot_id"])
+        .order_by(
+            RollupSnapshotItem.product_id,
+            RollupSnapshotItem.bom_edge_id,
+            RollupSnapshotItem.accepted_emission_id,
+        )
+        .all()
+    )
+    assert receipt.input_payload_hash == canonical_hash(
+        expected_rollup_publish_input_payload(
+            snapshot_id=snapshot["snapshot_id"],
+            snapshot_items=snapshot_items,
+        )
+    )
     assert receipt.result_payload_hash == canonical_hash(
-        expected_rollup_publish_result_payload(status_event_id=publish_event.event_id)
+        expected_rollup_publish_result_payload(
+            snapshot_id=snapshot["snapshot_id"],
+            status_event_id=publish_event.event_id,
+        )
     )
 
 
@@ -577,18 +596,18 @@ def test_retracts_published_rollup_snapshot_and_records_event():
         reason="Published package contains a supplier correction",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert result["snapshot_id"] == snapshot["snapshot_id"]
     assert result["status"] == "RETRACTED"
     assert result["status_changed_by"] == "buyer-admin@local"
     assert result["status_changed_at"] == "2026-06-02T14:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "RETRACTED"
     assert session.query(RollupSnapshotItem).count() == 2
 
     events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in events] == [
@@ -598,7 +617,8 @@ def test_retracts_published_rollup_snapshot_and_records_event():
         ("PUBLISHED", "RETRACTED"),
     ]
     retract_event = events[-1]
-    assert retract_event.snapshot_id == "RS-0001"
+    assert_runtime_id(retract_event.event_id, "RSSE")
+    assert retract_event.snapshot_id == snapshot["snapshot_id"]
     assert retract_event.actor == "buyer-admin@local"
     assert retract_event.reason == "Published package contains a supplier correction"
     assert retract_event.created_at == "2026-06-02T14:00:00"
@@ -670,22 +690,22 @@ def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event
         reason="Replacement package corrects supplier activity data",
     )
 
-    assert result["snapshot_id"] == "RS-0001"
+    assert result["snapshot_id"] == original["snapshot_id"]
     assert result["status"] == "SUPERSEDED"
     assert result["status_changed_by"] == "buyer-admin@local"
     assert result["status_changed_at"] == "2026-06-02T15:00:00"
     assert result["item_count"] == 2
 
-    original_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
-    replacement_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0002").one()
+    original_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == original["snapshot_id"]).one()
+    replacement_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == replacement["snapshot_id"]).one()
     assert original_row.status == "SUPERSEDED"
     assert replacement_row.status == "PUBLISHED"
     assert session.query(RollupSnapshotItem).count() == 4
 
     original_events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .filter(db_models.RollupSnapshotStatusEvent.snapshot_id == "RS-0001")
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .filter(db_models.RollupSnapshotStatusEvent.snapshot_id == original["snapshot_id"])
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in original_events] == [
@@ -695,7 +715,8 @@ def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event
         ("PUBLISHED", "SUPERSEDED"),
     ]
     supersede_event = original_events[-1]
-    assert supersede_event.replacement_snapshot_id == "RS-0002"
+    assert_runtime_id(supersede_event.event_id, "RSSE")
+    assert supersede_event.replacement_snapshot_id == replacement["snapshot_id"]
     assert supersede_event.actor == "buyer-admin@local"
     assert supersede_event.reason == "Replacement package corrects supplier activity data"
     assert supersede_event.created_at == "2026-06-02T15:00:00"
@@ -782,37 +803,35 @@ def test_superseded_snapshot_cannot_be_retracted_or_republished():
         )
 
 
-def expected_rollup_publish_input_payload():
+def expected_rollup_publish_input_payload(
+    *,
+    snapshot_id: str,
+    snapshot_items: list[RollupSnapshotItem],
+):
     return {
         "schema_version": "rollup_publish_input_payload.v1",
         "snapshot": {
-            "snapshot_id": "RS-0001",
+            "snapshot_id": snapshot_id,
             "status": "APPROVED",
         },
         "items": [
             {
-                "snapshot_item_id": "RSI-0001",
-                "accepted_emission_id": "AE-0001",
+                "snapshot_item_id": item.snapshot_item_id,
+                "accepted_emission_id": item.accepted_emission_id,
                 "accepted_emission_lifecycle_status": "CREATED",
-                "scaled_value_tco2eq": 5.0,
-                "bom_quantity": 1.0,
-            },
-            {
-                "snapshot_item_id": "RSI-0002",
-                "accepted_emission_id": "AE-0002",
-                "accepted_emission_lifecycle_status": "CREATED",
-                "scaled_value_tco2eq": 20.0,
-                "bom_quantity": 10.0,
-            },
+                "scaled_value_tco2eq": item.scaled_value_tco2eq,
+                "bom_quantity": item.bom_quantity,
+            }
+            for item in snapshot_items
         ],
     }
 
 
-def expected_rollup_publish_result_payload(*, status_event_id: str):
+def expected_rollup_publish_result_payload(*, snapshot_id: str, status_event_id: str):
     return {
         "schema_version": "rollup_publish_result_payload.v1",
         "snapshot": {
-            "snapshot_id": "RS-0001",
+            "snapshot_id": snapshot_id,
             "status": "PUBLISHED",
             "status_changed_by": "buyer-admin@local",
             "status_changed_at": "2026-06-02T13:00:00",
@@ -928,3 +947,7 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)

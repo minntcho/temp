@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def test_create_rollup_snapshot_route_uses_authenticated_user_and_command_bounda
     assert response.status_code == 201
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert_runtime_id(payload["data"]["snapshot_id"], "RS")
     assert payload["data"]["product_id"] == product.product_id
     assert payload["data"]["reporting_period"] == "2026-06"
     assert payload["data"]["total_tco2eq"] == 25.0
@@ -51,6 +52,7 @@ def test_create_rollup_snapshot_route_uses_authenticated_user_and_command_bounda
     assert payload["data"]["created_by"] == "buyer-admin@local"
 
     snapshot = session.query(RollupSnapshot).one()
+    assert snapshot.snapshot_id == payload["data"]["snapshot_id"]
     assert snapshot.created_by == "buyer-admin@local"
     assert snapshot.created_at == "2026-06-02T10:00:00"
     assert session.query(RollupSnapshotItem).count() == 2
@@ -130,12 +132,12 @@ def test_mark_ready_for_review_route_uses_authenticated_user():
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["snapshot_id"] == snapshot["snapshot_id"]
     assert payload["data"]["status"] == "READY_FOR_REVIEW"
     assert payload["data"]["status_changed_by"] == "buyer-admin@local"
     assert payload["data"]["status_changed_at"] == "2026-06-02T11:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "READY_FOR_REVIEW"
     assert row.status_changed_by == "buyer-admin@local"
 
@@ -206,12 +208,12 @@ def test_approve_route_uses_authenticated_user():
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["snapshot_id"] == snapshot["snapshot_id"]
     assert payload["data"]["status"] == "APPROVED"
     assert payload["data"]["status_changed_by"] == "buyer-admin@local"
     assert payload["data"]["status_changed_at"] == "2026-06-02T12:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
     assert row.status_changed_by == "buyer-admin@local"
 
@@ -265,19 +267,19 @@ def test_revoke_approval_route_uses_authenticated_user_and_records_event():
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["snapshot_id"] == snapshot["snapshot_id"]
     assert payload["data"]["status"] == "READY_FOR_REVIEW"
     assert payload["data"]["status_changed_by"] == "buyer-admin@local"
     assert payload["data"]["status_changed_at"] == "2026-06-02T12:30:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "READY_FOR_REVIEW"
     assert row.status_changed_by == "buyer-admin@local"
     assert session.query(RollupSnapshotItem).count() == 2
 
     events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in events] == [
@@ -286,7 +288,8 @@ def test_revoke_approval_route_uses_authenticated_user_and_records_event():
         ("APPROVED", "READY_FOR_REVIEW"),
     ]
     revoke_event = events[-1]
-    assert revoke_event.snapshot_id == "RS-0001"
+    assert_runtime_id(revoke_event.event_id, "RSSE")
+    assert revoke_event.snapshot_id == snapshot["snapshot_id"]
     assert revoke_event.actor == "buyer-admin@local"
     assert revoke_event.reason == "Supplier accepted emission issue discovered"
     assert revoke_event.created_at == "2026-06-02T12:30:00"
@@ -389,7 +392,7 @@ def test_revoke_approval_route_rejects_supplier_tier_user():
         app.dependency_overrides.clear()
 
     assert response.status_code == 403
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
 
 
@@ -415,19 +418,19 @@ def test_publish_route_uses_authenticated_user_and_records_event():
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["snapshot_id"] == snapshot["snapshot_id"]
     assert payload["data"]["status"] == "PUBLISHED"
     assert payload["data"]["status_changed_by"] == "buyer-admin@local"
     assert payload["data"]["status_changed_at"] == "2026-06-02T13:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
     assert row.status_changed_by == "buyer-admin@local"
     assert session.query(RollupSnapshotItem).count() == 2
 
     events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in events] == [
@@ -436,7 +439,8 @@ def test_publish_route_uses_authenticated_user_and_records_event():
         ("APPROVED", "PUBLISHED"),
     ]
     publish_event = events[-1]
-    assert publish_event.snapshot_id == "RS-0001"
+    assert_runtime_id(publish_event.event_id, "RSSE")
+    assert publish_event.snapshot_id == snapshot["snapshot_id"]
     assert publish_event.actor == "buyer-admin@local"
     assert publish_event.reason is None
     assert publish_event.created_at == "2026-06-02T13:00:00"
@@ -445,7 +449,8 @@ def test_publish_route_uses_authenticated_user_and_records_event():
     assert receipt.status_event_id == publish_event.event_id
     assert receipt.action == "rollup_snapshot.publish"
     assert receipt.subject_type == "RollupSnapshot"
-    assert receipt.subject_id == "RS-0001"
+    assert_runtime_id(receipt.decision_receipt_id, "DR")
+    assert receipt.subject_id == snapshot["snapshot_id"]
     assert receipt.actor_user_id == "buyer-admin@local"
     assert receipt.actor_company_id == 1
     assert receipt.outcome == "ALLOW"
@@ -473,7 +478,7 @@ def test_publish_route_rejects_snapshot_with_non_created_source_emission():
 
     assert response.status_code == 409
     assert "accepted emissions are no longer publishable" in response.json()["detail"]
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
     assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
 
@@ -521,7 +526,7 @@ def test_publish_route_rejects_supplier_tier_user():
         app.dependency_overrides.clear()
 
     assert response.status_code == 403
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
 
 
@@ -556,7 +561,7 @@ def test_get_publish_decision_receipt_route_returns_recorded_hashes():
         "status_event_id": receipt.status_event_id,
         "action": "rollup_snapshot.publish",
         "subject_type": "RollupSnapshot",
-        "subject_id": "RS-0001",
+        "subject_id": snapshot["snapshot_id"],
         "actor_user_id": "buyer-admin@local",
         "actor_company_id": 1,
         "outcome": "ALLOW",
@@ -627,19 +632,19 @@ def test_retract_route_uses_authenticated_user_and_records_event():
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["snapshot_id"] == snapshot["snapshot_id"]
     assert payload["data"]["status"] == "RETRACTED"
     assert payload["data"]["status_changed_by"] == "buyer-admin@local"
     assert payload["data"]["status_changed_at"] == "2026-06-02T14:00:00"
 
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "RETRACTED"
     assert row.status_changed_by == "buyer-admin@local"
     assert session.query(RollupSnapshotItem).count() == 2
 
     events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in events] == [
@@ -649,7 +654,8 @@ def test_retract_route_uses_authenticated_user_and_records_event():
         ("PUBLISHED", "RETRACTED"),
     ]
     retract_event = events[-1]
-    assert retract_event.snapshot_id == "RS-0001"
+    assert_runtime_id(retract_event.event_id, "RSSE")
+    assert retract_event.snapshot_id == snapshot["snapshot_id"]
     assert retract_event.actor == "buyer-admin@local"
     assert retract_event.reason == "Published package contains a supplier correction"
     assert retract_event.created_at == "2026-06-02T14:00:00"
@@ -720,7 +726,7 @@ def test_retract_route_rejects_supplier_tier_user():
         app.dependency_overrides.clear()
 
     assert response.status_code == 403
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
 
 
@@ -749,21 +755,21 @@ def test_supersede_route_uses_authenticated_user_and_records_replacement_event()
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["snapshot_id"] == "RS-0001"
+    assert payload["data"]["snapshot_id"] == original["snapshot_id"]
     assert payload["data"]["status"] == "SUPERSEDED"
     assert payload["data"]["status_changed_by"] == "buyer-admin@local"
     assert payload["data"]["status_changed_at"] == "2026-06-02T15:00:00"
 
-    original_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
-    replacement_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0002").one()
+    original_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == original["snapshot_id"]).one()
+    replacement_row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == replacement["snapshot_id"]).one()
     assert original_row.status == "SUPERSEDED"
     assert original_row.status_changed_by == "buyer-admin@local"
     assert replacement_row.status == "PUBLISHED"
 
     original_events = (
         session.query(db_models.RollupSnapshotStatusEvent)
-        .filter(db_models.RollupSnapshotStatusEvent.snapshot_id == "RS-0001")
-        .order_by(db_models.RollupSnapshotStatusEvent.event_id)
+        .filter(db_models.RollupSnapshotStatusEvent.snapshot_id == original["snapshot_id"])
+        .order_by(db_models.RollupSnapshotStatusEvent.created_at)
         .all()
     )
     assert [(event.from_status, event.to_status) for event in original_events] == [
@@ -773,7 +779,8 @@ def test_supersede_route_uses_authenticated_user_and_records_replacement_event()
         ("PUBLISHED", "SUPERSEDED"),
     ]
     supersede_event = original_events[-1]
-    assert supersede_event.replacement_snapshot_id == "RS-0002"
+    assert_runtime_id(supersede_event.event_id, "RSSE")
+    assert supersede_event.replacement_snapshot_id == replacement["snapshot_id"]
     assert supersede_event.actor == "buyer-admin@local"
     assert supersede_event.reason == "Replacement package corrects supplier activity data"
     assert supersede_event.created_at == "2026-06-02T15:00:00"
@@ -802,7 +809,7 @@ def test_supersede_route_rejects_non_published_replacement():
 
     assert response.status_code == 409
     assert "replacement rollup snapshot" in response.json()["detail"]
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == original["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
 
 
@@ -876,7 +883,7 @@ def test_supersede_route_rejects_supplier_tier_user():
         app.dependency_overrides.clear()
 
     assert response.status_code == 403
-    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == "RS-0001").one()
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == original["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
 
 
@@ -990,6 +997,10 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
 
 
 def fake_buyer_user():

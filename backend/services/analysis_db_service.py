@@ -38,7 +38,7 @@ class AnalysisDbReadService:
         return [
             initial_result_to_dict(row)
             for row in query.filter(InitialAnalysisResult.analysis_run_id == analysis_run_id)
-            .order_by(InitialAnalysisResult.initial_result_id)
+            .order_by(InitialAnalysisResult.created_at, InitialAnalysisResult.initial_result_id)
             .all()
         ]
 
@@ -49,7 +49,7 @@ class AnalysisDbReadService:
         queue_items = []
         for row in (
             query.filter(AnalysisReviewQueueItem.analysis_run_id == analysis_run_id)
-            .order_by(AnalysisReviewQueueItem.queue_item_id)
+            .order_by(AnalysisReviewQueueItem.created_at, AnalysisReviewQueueItem.queue_item_id)
             .all()
         ):
             queue_item = review_queue_item_to_dict(row)
@@ -78,7 +78,7 @@ class AnalysisDbReadService:
                 AnalysisReviewEvent.analysis_run_id == analysis_run_id,
                 AnalysisReviewEvent.queue_item_id == queue_item_id,
             )
-            .order_by(AnalysisReviewEvent.review_event_id)
+            .order_by(AnalysisReviewEvent.created_at, AnalysisReviewEvent.review_event_id)
             .all()
         ]
 
@@ -129,7 +129,7 @@ class AnalysisDbReadService:
         query = self._scoped(self.db.query(AnalysisReviewEvent))
         for row in (
             query.filter(AnalysisReviewEvent.analysis_run_id == analysis_run_id)
-            .order_by(AnalysisReviewEvent.review_event_id)
+            .order_by(AnalysisReviewEvent.created_at, AnalysisReviewEvent.review_event_id)
             .all()
         ):
             event = review_event_to_dict(row)
@@ -150,7 +150,7 @@ class AnalysisDbReadService:
                 AnalysisAppliedResult.analysis_run_id == analysis_run_id,
                 AnalysisAppliedResult.queue_item_id == queue_item_id,
             )
-            .order_by(AnalysisAppliedResult.applied_id)
+            .order_by(AnalysisAppliedResult.applied_at, AnalysisAppliedResult.applied_id)
             .all()
         ):
             latest_result = applied_result_to_dict(row)

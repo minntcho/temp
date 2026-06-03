@@ -152,7 +152,7 @@ def _build_review_trace_v1(
                 AnalysisAppliedResult.analysis_run_id == link.analysis_run_id,
                 AnalysisAppliedResult.queue_item_id == link.queue_item_id,
             )
-            .order_by(AnalysisAppliedResult.applied_id)
+            .order_by(AnalysisAppliedResult.applied_at, AnalysisAppliedResult.applied_id)
             .all()
         )
         applied_result_ids.extend(result.applied_id for result in applied_results)
@@ -241,7 +241,7 @@ def _applied_results_for_link(
             AnalysisAppliedResult.analysis_run_id == link.analysis_run_id,
             AnalysisAppliedResult.queue_item_id == link.queue_item_id,
         )
-        .order_by(AnalysisAppliedResult.applied_id)
+        .order_by(AnalysisAppliedResult.applied_at, AnalysisAppliedResult.applied_id)
         .all()
     )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -41,12 +42,13 @@ def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_
         current_user=fake_supplier_user(),
     )
 
-    assert result["analysis_run_id"] == "AR-0001"
+    assert_runtime_id(result["analysis_run_id"], "AR")
     assert result["workflow_status"] == "RFI_REQUESTED"
     assert result["validation_status"] == "FAIL"
     assert session.query(Submission).count() == 1
     assert session.query(ActivityData).count() == 1
-    assert session.query(AnalysisRun).count() == 1
+    analysis_run = session.query(AnalysisRun).one()
+    assert analysis_run.analysis_run_id == result["analysis_run_id"]
     assert session.query(SubmissionAnalysisQueueLink).count() == 2
     assert session.query(ValidationLog).count() == 2
     assert session.query(XResolutionTask).count() == 1
@@ -110,6 +112,10 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
 
 
 def fake_supplier_user():

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,12 +77,13 @@ def test_promote_submission_to_accepted_emission_uses_authenticated_user():
     assert response.status_code == 201
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["accepted_emission_id"] == "AE-0001"
+    assert_runtime_id(payload["data"]["accepted_emission_id"], "AE")
     assert payload["data"]["sub_id"] == submission.sub_id
     assert payload["data"]["accepted_by"] == "buyer-admin@local"
     assert payload["data"]["accepted_at"] == "2026-06-02T12:00:00"
 
     row = session.query(AcceptedEmission).one()
+    assert row.accepted_emission_id == payload["data"]["accepted_emission_id"]
     assert row.accepted_by == "buyer-admin@local"
     assert row.accepted_at == "2026-06-02T12:00:00"
 
@@ -107,12 +109,13 @@ def test_promote_submission_accepts_bare_post_with_server_timestamp(monkeypatch)
     assert response.status_code == 201
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["data"]["accepted_emission_id"] == "AE-0001"
+    assert_runtime_id(payload["data"]["accepted_emission_id"], "AE")
     assert payload["data"]["sub_id"] == submission.sub_id
     assert payload["data"]["accepted_by"] == "buyer-admin@local"
     assert payload["data"]["accepted_at"] == "2026-06-02T12:34:56"
 
     row = session.query(AcceptedEmission).one()
+    assert row.accepted_emission_id == payload["data"]["accepted_emission_id"]
     assert row.accepted_by == "buyer-admin@local"
     assert row.accepted_at == "2026-06-02T12:34:56"
 
@@ -283,6 +286,10 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
 
 
 def fake_buyer_user():

@@ -12,7 +12,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import ActivityData, Submission
+from database.models import ActivityData, Submission, SubmissionAnalysisQueueLink
 from services.accepted_emission_eligibility_service import AcceptedEmissionEligibilityService
 from services.analysis_review_command_service import AnalysisReviewCommandService, ReviewEventCommand
 from services.analysis_runtime_service import AnalysisRuntimeService
@@ -81,10 +81,16 @@ def test_rejected_runtime_submission_is_not_eligible_without_applied_results():
 def test_resolved_review_events_without_applied_results_are_not_eligible():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
-    for queue_item_id in ("RQ-0001", "RQ-0002"):
+    links = (
+        session.query(SubmissionAnalysisQueueLink)
+        .filter(SubmissionAnalysisQueueLink.sub_id == submission.sub_id)
+        .order_by(SubmissionAnalysisQueueLink.link_id)
+        .all()
+    )
+    for link in links:
         AnalysisReviewCommandService(session, bundle_id="pcf_runtime").append_review_event(
-            "AR-0001",
-            queue_item_id,
+            link.analysis_run_id,
+            link.queue_item_id,
             ReviewEventCommand(
                 reviewer_id="buyer-admin@local",
                 action="APPROVE_SUBMISSION",

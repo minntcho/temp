@@ -16,6 +16,7 @@ from database.models import (
     ValidationLog,
     XResolutionTask,
 )
+from services.runtime_id_generation import generate_unique_runtime_id
 
 
 X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION = "x_resolution_packet_input_snapshot.v1"
@@ -54,7 +55,7 @@ class XResolutionService:
         packet = cls.get_task_packet(db, task_id=task.task_id, bundle_id=task.synthetic_bundle_id)
         request = AiAssistRequest(
             synthetic_bundle_id=task.synthetic_bundle_id,
-            request_id=cls._next_ai_assist_request_id(db, task.synthetic_bundle_id),
+            request_id=generate_unique_runtime_id(db, AiAssistRequest, "request_id", "AIR"),
             task_id=task.task_id,
             target_type="x_resolution_task",
             purpose=clean_purpose,
@@ -90,7 +91,7 @@ class XResolutionService:
         task = cls._get_task(db, task_id=request.task_id, bundle_id=request.synthetic_bundle_id)
         assist_result = AiAssistResult(
             synthetic_bundle_id=request.synthetic_bundle_id,
-            result_id=cls._next_ai_assist_result_id(db, request.synthetic_bundle_id),
+            result_id=generate_unique_runtime_id(db, AiAssistResult, "result_id", "AIRR"),
             request_id=request.request_id,
             task_id=request.task_id,
             completed_at=datetime.utcnow().replace(microsecond=0).isoformat(),
@@ -162,7 +163,6 @@ class XResolutionService:
         validation_logs: list[ValidationLog] | None = None,
     ) -> list[XResolutionTask]:
         tasks: list[XResolutionTask] = []
-        next_sequences: dict[str, int] = {}
         legacy_logs_by_queue_key = validation_logs_by_queue_key(validation_logs or [])
 
         for review_item in review_items:
@@ -175,13 +175,11 @@ class XResolutionService:
             if cls._existing_task_for_queue_item(db, bundle_id, analysis_run_id, queue_item_id) is not None:
                 continue
 
-            if bundle_id not in next_sequences:
-                next_sequences[bundle_id] = cls._next_task_sequence(db, bundle_id)
             legacy_log = legacy_logs_by_queue_key.get((bundle_id, analysis_run_id, queue_item_id))
 
             task = XResolutionTask(
                 synthetic_bundle_id=bundle_id,
-                task_id=f"XRT-{next_sequences[bundle_id]:04d}",
+                task_id=generate_unique_runtime_id(db, XResolutionTask, "task_id", "XRT"),
                 x_type="material",
                 raw_value=string_or_none(review_item.get("raw_value")),
                 target_governance_id_type="material_id",
@@ -204,7 +202,6 @@ class XResolutionService:
             task.input_snapshot_hash_sha256 = packet_hash(input_snapshot)
             db.add(task)
             tasks.append(task)
-            next_sequences[bundle_id] += 1
 
         return tasks
 
@@ -420,43 +417,6 @@ class XResolutionService:
                 for row in cls._list_ai_assist_results(db, task)
             ],
         }
-
-    @staticmethod
-    def _next_task_sequence(db: Session, bundle_id: str) -> int:
-        max_sequence = 0
-        for row in db.query(XResolutionTask).filter(XResolutionTask.synthetic_bundle_id == bundle_id).all():
-            value = str(row.task_id)
-            if not value.startswith("XRT-"):
-                continue
-            sequence_text = value.removeprefix("XRT-")
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return max_sequence + 1
-
-    @staticmethod
-    def _next_ai_assist_request_id(db: Session, bundle_id: str) -> str:
-        max_sequence = 0
-        for row in db.query(AiAssistRequest).filter(AiAssistRequest.synthetic_bundle_id == bundle_id).all():
-            value = str(row.request_id)
-            if not value.startswith("AIR-"):
-                continue
-            sequence_text = value.removeprefix("AIR-")
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return f"AIR-{max_sequence + 1:04d}"
-
-    @staticmethod
-    def _next_ai_assist_result_id(db: Session, bundle_id: str) -> str:
-        max_sequence = 0
-        for row in db.query(AiAssistResult).filter(AiAssistResult.synthetic_bundle_id == bundle_id).all():
-            value = str(row.result_id)
-            if not value.startswith("AIRR-"):
-                continue
-            sequence_text = value.removeprefix("AIRR-")
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return f"AIRR-{max_sequence + 1:04d}"
-
 
 def timestamp_from_log(log: ValidationLog | None) -> str:
     if log is not None and log.created_at is not None:

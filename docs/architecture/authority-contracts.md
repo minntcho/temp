@@ -223,6 +223,21 @@ activity rows were changed. The contract fixes *what* is hashed.
 
 ### 2.2 `IntegrityCommitPayload` v2
 
+Runtime-generated IDs in this payload, such as `analysis_run_id`,
+`queue_item_id`, `review_event_id`, and `applied_id`, identify the concrete
+runtime execution that produced the acceptance record. They are not intended to
+make independently re-running the same input produce the same commit hash.
+`pcf_committed_payload.v2` therefore guarantees stored-execution integrity:
+once an approval is committed, the stored snapshot can be re-hashed and
+compared with `payload_hash_sha256`. It does not guarantee input-level
+deterministic reproduction for live runtime executions. Synthetic artifact
+generation may keep deterministic IDs separately for replay and fixture
+reproducibility.
+
+Applied results in the canonical review trace are ordered by stored
+`applied_at`, with `applied_id` only as a tie-breaker, so random runtime IDs do
+not become the chronology source for the committed trace.
+
 ```json
 {
   "schema_version": "pcf_committed_payload.v2",
@@ -250,19 +265,19 @@ activity rows were changed. The contract fixes *what* is hashed.
       "runtime_links": [
         {
           "synthetic_bundle_id": "pcf_runtime",
-          "analysis_run_id": "AR-0001",
-          "queue_item_id": "RQ-0001",
-          "initial_result_id": "IAR-0001"
+          "analysis_run_id": "AR-7f3a9c2e4b1d0a55",
+          "queue_item_id": "RQ-7f3a9c2e4b1d0a55",
+          "initial_result_id": "IAR-7f3a9c2e4b1d0a55"
         }
       ],
       "applied_results": [
         {
           "synthetic_bundle_id": "pcf_runtime",
-          "applied_id": "APP-0001",
-          "review_event_id": "REV-0001",
-          "analysis_run_id": "AR-0001",
-          "queue_item_id": "RQ-0001",
-          "initial_result_id": "IAR-0001",
+          "applied_id": "APP-04a1b2c3d4e5f607",
+          "review_event_id": "REV-8b7c6d5e4f3a2b10",
+          "analysis_run_id": "AR-7f3a9c2e4b1d0a55",
+          "queue_item_id": "RQ-7f3a9c2e4b1d0a55",
+          "initial_result_id": "IAR-7f3a9c2e4b1d0a55",
           "applied_value": "reviewed value",
           "applied_unit": "",
           "applied_policy": "ACCEPT_INITIAL"
@@ -273,9 +288,9 @@ activity rows were changed. The contract fixes *what* is hashed.
       "review_events": [
         {
           "synthetic_bundle_id": "pcf_runtime",
-          "review_event_id": "REV-0001",
-          "analysis_run_id": "AR-0001",
-          "queue_item_id": "RQ-0001",
+          "review_event_id": "REV-8b7c6d5e4f3a2b10",
+          "analysis_run_id": "AR-7f3a9c2e4b1d0a55",
+          "queue_item_id": "RQ-7f3a9c2e4b1d0a55",
           "action": "APPROVE_SUBMISSION",
           "review_status": "HUMAN_CONFIRMED",
           "resolution_status": "RESOLVED"
