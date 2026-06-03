@@ -40,6 +40,7 @@ def _resolve(action: Action, tier_level: int):
 
 def test_action_value_is_dotted_lowercase_string():
     assert Action.ROLLUP_SNAPSHOT_PUBLISH.value == "rollup_snapshot.publish"
+    assert Action.ROLLUP_SNAPSHOT_DECISION_RECEIPT_READ.value == "rollup_snapshot.decision_receipt.read"
     assert Action.GOVERNANCE_INTEGRITY_VERIFY.value == "governance.integrity.verify"
     # members are real str instances so they serialize to the dotted value
     assert isinstance(Action.ROLLUP_SNAPSHOT_PUBLISH, str)
@@ -49,9 +50,13 @@ def test_action_value_is_dotted_lowercase_string():
 
 def test_tier0_default_action_allows_tier0_and_blocks_others():
     assert _resolve(Action.ROLLUP_SNAPSHOT_PUBLISH, 0).company.tier_level == 0
+    assert _resolve(Action.ROLLUP_SNAPSHOT_DECISION_RECEIPT_READ, 0).company.tier_level == 0
     for blocked_tier in (1, 2):
         with pytest.raises(HTTPException) as exc:
             _resolve(Action.ROLLUP_SNAPSHOT_PUBLISH, blocked_tier)
+        assert exc.value.status_code == 403
+        with pytest.raises(HTTPException) as exc:
+            _resolve(Action.ROLLUP_SNAPSHOT_DECISION_RECEIPT_READ, blocked_tier)
         assert exc.value.status_code == 403
 
 

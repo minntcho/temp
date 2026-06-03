@@ -22,6 +22,29 @@ IMPLEMENTATION_BOUND_REPRODUCIBILITY = "implementation_bound"
 
 class DecisionReceiptService:
     @staticmethod
+    def get_rollup_publish_receipt(
+        db: Session,
+        *,
+        snapshot_id: str,
+    ) -> dict[str, int | str | None]:
+        snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
+        if snapshot is None:
+            raise KeyError(f"rollup snapshot not found: {snapshot_id}")
+
+        receipt = (
+            db.query(DecisionReceipt)
+            .filter(
+                DecisionReceipt.action == ROLLUP_PUBLISH_ACTION,
+                DecisionReceipt.subject_type == "RollupSnapshot",
+                DecisionReceipt.subject_id == snapshot_id,
+            )
+            .first()
+        )
+        if receipt is None:
+            raise KeyError(f"decision receipt not found for rollup snapshot: {snapshot_id}")
+        return DecisionReceiptService.decision_receipt_to_dict(receipt)
+
+    @staticmethod
     def create_rollup_publish_receipt(
         db: Session,
         *,
@@ -54,6 +77,25 @@ class DecisionReceiptService:
         )
         db.add(receipt)
         return receipt
+
+    @staticmethod
+    def decision_receipt_to_dict(receipt: DecisionReceipt) -> dict[str, int | str | None]:
+        return {
+            "decision_receipt_id": receipt.decision_receipt_id,
+            "status_event_id": receipt.status_event_id,
+            "action": receipt.action,
+            "subject_type": receipt.subject_type,
+            "subject_id": receipt.subject_id,
+            "actor_user_id": receipt.actor_user_id,
+            "actor_company_id": receipt.actor_company_id,
+            "outcome": receipt.outcome,
+            "input_payload_schema_version": receipt.input_payload_schema_version,
+            "input_payload_hash": receipt.input_payload_hash,
+            "result_payload_schema_version": receipt.result_payload_schema_version,
+            "result_payload_hash": receipt.result_payload_hash,
+            "reproducibility_level": receipt.reproducibility_level,
+            "created_at": receipt.created_at,
+        }
 
     @staticmethod
     def build_rollup_publish_input_payload(

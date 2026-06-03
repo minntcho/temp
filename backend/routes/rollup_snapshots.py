@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import User
 from security.authz import Action, require_action
+from services.decision_receipt_service import DecisionReceiptService
 from services.rollup_snapshot_command_service import (
     InvalidRollupSnapshotTransition,
     RollupSnapshotCommandService,
@@ -184,6 +185,20 @@ def publish_rollup_snapshot(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"status": "success", "data": snapshot}
+
+
+@router.get("/{snapshot_id}/decision-receipt")
+def get_rollup_snapshot_decision_receipt(
+    snapshot_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_DECISION_RECEIPT_READ)),
+):
+    try:
+        receipt = DecisionReceiptService.get_rollup_publish_receipt(db, snapshot_id=snapshot_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {"status": "success", "data": receipt}
 
 
 @router.post("/{snapshot_id}/retract")

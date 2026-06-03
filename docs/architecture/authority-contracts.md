@@ -159,6 +159,7 @@ the `/me` capabilities array, and the phase-2 policy catalog keys.
 | `rollup_snapshot.approve` | POST `/api/rollup-snapshots/{id}/approve` | tier 0 |
 | `rollup_snapshot.revoke_approval` | POST `/api/rollup-snapshots/{id}/revoke-approval` | tier 0 |
 | `rollup_snapshot.publish` | POST `/api/rollup-snapshots/{id}/publish` | tier 0 |
+| `rollup_snapshot.decision_receipt.read` | GET `/api/rollup-snapshots/{id}/decision-receipt` | tier 0 |
 | `rollup_snapshot.retract` | POST `/api/rollup-snapshots/{id}/retract` | tier 0 |
 | `rollup_snapshot.supersede` | POST `/api/rollup-snapshots/{id}/supersede` | tier 0 |
 
