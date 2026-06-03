@@ -80,7 +80,7 @@ def test_governance_approve_resolves_linked_analysis_review_items():
     assert power_comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
-def test_approve_submission_writes_audit_trail_commit_payload():
+def test_approve_submission_writes_audit_trail_commit_payload_without_audit_log_mirror():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
 
@@ -122,8 +122,7 @@ def test_approve_submission_writes_audit_trail_commit_payload():
     }
     assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
     assert json.loads(audit_trail.applied_ef) == payload["applied_factors"]
-    legacy_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
-    assert legacy_log.snapshot_hash == audit_trail.payload_hash_sha256
+    assert session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).count() == 0
 
 
 def test_verify_integrity_uses_audit_trail_commit_payload_without_mutation():
@@ -150,10 +149,6 @@ def test_verify_integrity_uses_audit_trail_when_audit_log_is_missing():
         submission.sub_id,
         reviewer_id="buyer-admin@local",
     )
-    legacy_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
-    session.delete(legacy_log)
-    session.commit()
-
     result = GovernanceService.verify_integrity(session, submission.sub_id)
 
     assert result["is_tampered"] is False
@@ -175,8 +170,8 @@ def test_verify_integrity_ignores_audit_log_snapshot_hash_mismatch():
         submission.sub_id,
         reviewer_id="buyer-admin@local",
     )
-    legacy_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
-    legacy_log.snapshot_hash = "0" * 64
+    legacy_log = AuditLog(sub_id=submission.sub_id, snapshot_hash="0" * 64)
+    session.add(legacy_log)
     session.commit()
 
     result = GovernanceService.verify_integrity(session, submission.sub_id)
@@ -196,7 +191,9 @@ def test_verify_integrity_does_not_fallback_to_audit_log_when_audit_trail_is_mis
         reviewer_id="buyer-admin@local",
     )
     audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
-    audit_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
+    audit_log = AuditLog(sub_id=submission.sub_id, snapshot_hash=audit_trail.payload_hash_sha256)
+    session.add(audit_log)
+    session.commit()
     audit_log_hash = audit_log.snapshot_hash
     session.delete(audit_trail)
     session.commit()
