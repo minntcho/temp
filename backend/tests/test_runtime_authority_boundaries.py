@@ -6,6 +6,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VALIDATION_LOG_BRIDGE_DOC = REPO_ROOT / "docs" / "architecture" / "validation-log-bridge-retirement.md"
+REVIEW_RUNTIME_CONTEXT_DOC = REPO_ROOT / "docs" / "architecture" / "review-runtime-context.md"
 
 # review_queue_service.py owns ReviewQueueService.from_validation_log(); this
 # allowlist is for other non-test backend callers of that bridge projection API.
@@ -82,8 +83,36 @@ def test_validation_log_bridge_retirement_doc_maps_current_consumers():
         "backend/services/accepted_emission_eligibility_service.py",
         "backend/services/integrity_commit_service.py",
         "backend/services/synthetic_seed_importer.py",
+        "ReviewRuntimeContextService",
+        "review-runtime-context.md",
         "SubmissionAnalysisQueueLink",
         "XResolutionTask.input_snapshot_json",
+    }
+    missing = sorted(entry for entry in expected_entries if entry not in text)
+
+    assert missing == []
+
+
+def test_accepted_emission_eligibility_uses_review_runtime_context_boundary():
+    text = (
+        REPO_ROOT / "backend" / "services" / "accepted_emission_eligibility_service.py"
+    ).read_text(encoding="utf-8")
+
+    assert "ReviewRuntimeContextService" in text
+    assert "ValidationLog" not in text
+    assert "_linked_validation_logs" not in text
+
+
+def test_review_runtime_context_doc_defines_boundary_not_authority():
+    text = REVIEW_RUNTIME_CONTEXT_DOC.read_text(encoding="utf-8")
+
+    expected_entries = {
+        "ReviewRuntimeContextService",
+        "ValidationLog-backed link lookup",
+        "ReviewRuntimeLink[]",
+        "must not",
+        "decide accepted-emission eligibility",
+        "parse `rfi_template_draft` for link-only consumers",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)
 

@@ -1,11 +1,16 @@
 # ValidationLog Bridge Retirement
 
-Status: scout map for Wave 4. This document does not authorize deletion.
+Status: boundary started for Wave 4. This document does not authorize deletion.
 
 `ValidationLog` is currently named like a log, but it still carries bridge
 responsibilities between submitted PCF claims and DB-backed analysis runtime
 objects. The retirement goal is to move each responsibility to its proper
 runtime owner before deleting or renaming the bridge.
+
+The first boundary is `ReviewRuntimeContextService`, documented in
+`review-runtime-context.md`. Its v0 implementation is still
+`ValidationLog`-backed, but link-only consumers should depend on that context
+service instead of querying `ValidationLog` directly.
 
 ## Current Responsibilities
 
@@ -35,7 +40,7 @@ be retired.
 | `backend/services/x_resolution_service.py` | payload consumer | Calls `ReviewQueueService.from_validation_log()` and stores `validation_log_id` on `XResolutionTask`. Material packets still derive raw value, candidates, and source column from the legacy payload. | X-resolution task creation must store or derive its own packet input snapshot without `ValidationLog.rfi_template_draft`. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as `ValidationLog.log_id` before calling runtime comparison reads. | The route needs a runtime queue item id, link id, or compatibility resolver that does not require `ValidationLog`. |
 | `backend/services/governance_service.py` | link-only consumer | Finds linked queue items for a submission through `ValidationLog` ids, then reads runtime review state. | Governance approval must resolve submission-linked runtime queue items through a direct association. |
-| `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ValidationLog` to find queue items, then checks runtime resolution and applied results. | Accepted-emission eligibility must query submission-linked runtime queue items directly. |
+| `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. The v0 context adapter still reads `ValidationLog`. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/integrity_commit_service.py` | trace/link consumer | Adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Integrity payloads need a replacement trace id or link source after direct associations exist. |
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
 
@@ -124,15 +129,18 @@ runtime queue state.
 
 Wave 4 should split into small implementation PRs:
 
-1. Add direct submission-to-analysis queue association.
-2. Move link-only consumers to the direct association.
-3. Add an X-resolution packet input snapshot or runtime packet source.
-4. Move X-resolution task creation and packet reads off
+1. Introduce `ReviewRuntimeContextService` as the boundary and move one
+   link-only consumer behind it.
+2. Move remaining link-only consumers to the context boundary.
+3. Add direct submission-to-analysis queue association behind the boundary.
+4. Make the context service prefer direct links while keeping legacy fallback.
+5. Add an X-resolution packet input snapshot or runtime packet source.
+6. Move X-resolution task creation and packet reads off
    `ReviewQueueService.from_validation_log()`.
-5. Retire the governance review queue bridge projection or keep a compatibility
+7. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`.
-6. Retire fixture/import paths that still create `ValidationLog`.
-7. Delete or rename `database.models.ValidationLog` only after the registry
+8. Retire fixture/import paths that still create `ValidationLog`.
+9. Delete or rename `database.models.ValidationLog` only after the registry
    conditions and protecting tests are green.
 
 ## Non-Goals For The Next PR

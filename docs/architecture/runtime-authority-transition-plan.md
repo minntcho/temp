@@ -191,6 +191,12 @@ Current allowed external direct bridge projection consumer:
 
 New runtime authority consumers must not call `ReviewQueueService.from_validation_log()` directly.
 
+Current link-only context boundary:
+
+| Surface | Reason | Delete condition |
+|---|---|---|
+| `backend/services/review_runtime_context_service.py` | Provides `ReviewRuntimeLink` context for consumers that need submission-to-analysis queue links without legacy payload. The v0 adapter is still `ValidationLog`-backed. | Rewrite to direct runtime association storage after link rows exist and legacy fallback is no longer needed. |
+
 ## Current Code Mapping
 
 | Surface | Current role | Target direction | Near-term treatment |
@@ -204,10 +210,11 @@ New runtime authority consumers must not call `ReviewQueueService.from_validatio
 | `backend/routes/analysis_replay.py` | Exposes `/api/replay/analysis-runs` artifact replay routes | Explicit artifact replay API | Keep artifact replay behind the replay prefix and explicit write-mode guard. |
 | `backend/services/analysis_artifact_service.py` | Artifact-backed analysis run read/write and comparison model | Replay/import/export source | Keep domain language, restrict live authority role. |
 | `backend/services/anomaly_artifact_service.py` | Artifact-backed anomaly review workbench source | Future `QualitySignal` import/evaluation source | Do not prematurely create `QualitySignal`; document future migration. |
+| `backend/services/review_runtime_context_service.py` | Provides review runtime link context currently backed by `ValidationLog` | Anti-corruption boundary for cross-domain review context | Keep link-only consumers behind this service before adding direct association storage. |
 | `backend/services/review_queue_service.py` | Builds review queue items and persists `ValidationLog` rows | Compatibility projection and bridge support | Do not treat `ValidationLog` as canonical review state. |
 | `backend/services/governance_service.py` | Mutates `Submission.workflow_status` and resolves linked analysis review items | Governance command orchestration | Keep compatibility behavior, but avoid bypassing `AnalysisReviewCommandService`. |
 | `AuditTrail` / `backend/services/governance_service.py:verify_integrity` | Preserves and verifies accepted-submission integrity evidence | `AuditTrail` is the canonical commit record; `AuditLog` is retired | `verify_integrity` reads `AuditTrail` only. Approval no longer writes `AuditLog`, and the `audit_logs` table is removed by a dedicated retirement migration. |
-| `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; checks accepted submission state, review-event projection, and applied-result presence. |
+| `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; reads review runtime links through `ReviewRuntimeContextService`, then checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` / `backend/routes/accepted_emissions.py` | Creates accepted-emission records from eligible reviewed submissions and exposes Tier-0 eligibility preview plus explicit promotion | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. Promotion remains an explicit Tier-0 command, not an automatic governance side effect; bodyless promotion uses the authenticated actor and server timestamp fallback. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
 | `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `DecisionReceipt` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` / `PUBLISHED -> SUPERSEDED` are exposed through Tier 0 routes and remain behind the command service. Supersede events record `replacement_snapshot_id`; publish events now receive an implementation-bound receipt that hashes the publish input/result payloads. |
