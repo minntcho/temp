@@ -251,7 +251,8 @@ def test_review_trace_identity_plan_is_linked_from_projection_and_transition_doc
     expected_plan_entries = {
         "Review Trace Identity Contract Plan",
         "projection contracts do not solve integrity trace identity",
-        "Current code implements live state integrity",
+        "Current public `GovernanceService.verify_integrity()` preserves the legacy live-state",
+        "verify_stored_snapshot_integrity",
         "pcf_committed_payload.v1",
         "review_trace.validation_log_ids",
         "AnalysisAppliedResult.review_event_id",

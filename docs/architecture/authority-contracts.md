@@ -258,15 +258,18 @@ activity rows were changed. The contract fixes *what* is hashed.
 ```python
 build_committed_payload(db, submission_id) -> dict   # canonical, sorted keys
 canonical_hash(payload) -> str                       # sha256 hex of canonical JSON
+verify_stored_snapshot_integrity(audit_trail) -> dict # re-hash stored snapshot_json
+verify_live_state_integrity(db, audit_trail, sub_id) -> dict # rebuild current DB state
 ```
 
 Contract statements:
 
-- `schema_version` is mandatory. Verify dispatches on it, so the payload shape can
+- `schema_version` is mandatory. Stored-snapshot verification reports it, and
+  future version-aware verification dispatch should use it so payload shapes can
   evolve without breaking historical records.
 - `committed_at` / `committed_by` are **record metadata, not hashed** — re-verifying a
   record must be stable regardless of when/who runs the check.
-- `approve_submission` and `verify_integrity` must both go through
+- `approve_submission` and the live-state integrity check must both go through
   `build_committed_payload`; neither hand-rolls a payload.
 
 ### 2.4 `AuditTrail` = the commit record (B2)
@@ -278,6 +281,9 @@ record, and integrity verification reads it as the stored authority.
 - v1 semantic: **AuditTrail = one canonical acceptance commit record per accepted
   submission.** `snapshot_json` stores the v1 payload; `payload_hash_sha256` stores
   `canonical_hash(payload)`.
+- Current public `verify_integrity` preserves the live-state compatibility check:
+  rebuild the current DB payload and compare it with the stored hash. Stored
+  snapshot verification is a separate helper that hashes `snapshot_json` itself.
 - `AuditLog` has been retired. Runtime approval writes `AuditTrail` only, and
   the legacy `audit_logs` table is removed by a dedicated migration.
 - **Naming tension, resolved explicitly:** the name "Trail" implies append-only, but

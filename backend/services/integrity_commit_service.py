@@ -9,12 +9,15 @@ from sqlalchemy.orm import Session
 from database.models import (
     ActivityData,
     AnalysisAppliedResult,
+    AuditTrail,
     Submission,
 )
 from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
 
 
 COMMIT_PAYLOAD_SCHEMA_VERSION = "pcf_committed_payload.v1"
+LIVE_STATE_INTEGRITY_MODE = "live_state"
+STORED_SNAPSHOT_INTEGRITY_MODE = "stored_snapshot"
 
 
 def build_committed_payload(db: Session, submission_id: int) -> dict[str, Any]:
@@ -73,6 +76,50 @@ def canonical_json(payload: dict[str, Any]) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+def verify_stored_snapshot_integrity(audit_trail: AuditTrail) -> dict[str, Any]:
+    payload = load_audit_trail_snapshot_payload(audit_trail)
+    computed_hash = canonical_hash(payload)
+
+    return {
+        "verification_mode": STORED_SNAPSHOT_INTEGRITY_MODE,
+        "schema_version": payload_schema_version(payload),
+        "is_tampered": computed_hash != audit_trail.payload_hash_sha256,
+        "stored_hash": audit_trail.payload_hash_sha256,
+        "computed_hash": computed_hash,
+    }
+
+
+def verify_live_state_integrity(
+    db: Session,
+    audit_trail: AuditTrail,
+    submission_id: int,
+) -> dict[str, Any]:
+    payload = build_committed_payload(db, submission_id)
+    computed_hash = canonical_hash(payload)
+
+    return {
+        "verification_mode": LIVE_STATE_INTEGRITY_MODE,
+        "schema_version": payload_schema_version(payload),
+        "is_tampered": computed_hash != audit_trail.payload_hash_sha256,
+        "stored_hash": audit_trail.payload_hash_sha256,
+        "computed_hash": computed_hash,
+    }
+
+
+def load_audit_trail_snapshot_payload(audit_trail: AuditTrail) -> dict[str, Any]:
+    payload = json.loads(audit_trail.snapshot_json)
+    if not isinstance(payload, dict):
+        raise ValueError("AuditTrail.snapshot_json must contain a JSON object")
+    return payload
+
+
+def payload_schema_version(payload: dict[str, Any]) -> str:
+    schema_version = payload.get("schema_version")
+    if isinstance(schema_version, str) and schema_version:
+        return schema_version
+    return "unknown"
 
 
 def _build_review_trace(

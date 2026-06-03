@@ -60,9 +60,16 @@ Live state integrity
 = Does the current DB state rebuild to the same committed payload hash?
 ```
 
-Current code implements live state integrity. Stored snapshot integrity is not yet exposed as a separate verification mode.
+Current public `GovernanceService.verify_integrity()` preserves the legacy live-state
+compatibility behavior: it rebuilds the committed payload from current DB state
+and compares that hash to `AuditTrail.payload_hash_sha256`.
 
-Future version-aware verification should support both questions and must read the stored payload `schema_version` before selecting a payload builder.
+`backend/services/integrity_commit_service.py` also exposes
+`verify_stored_snapshot_integrity()` for the separate question: whether the
+stored `AuditTrail.snapshot_json` still hashes to the stored hash.
+
+Future version-aware verification surfaces should support both questions and
+must read the stored payload `schema_version` before selecting a payload builder.
 
 ## Target Trace Shape
 
@@ -196,6 +203,8 @@ Projection work can proceed independently from trace identity work.
 - Use stored payload schema version to choose verification strategy.
 - Keep `pcf_committed_payload.v1` verification compatible.
 - Prepare for `pcf_committed_payload.v2` without breaking existing audit trails.
+- Keep the existing `GovernanceService.verify_integrity()` response shape on the
+  live-state compatibility path.
 
 ### PR151: Explicit Review Event Linkage
 
