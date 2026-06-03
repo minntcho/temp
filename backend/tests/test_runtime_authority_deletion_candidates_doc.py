@@ -12,7 +12,6 @@ REQUIRED_ENTRIES = {
     "backend/services/review_queue_service.py:ValidationLog bridge projection",
     "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
     "database.models.ValidationLog",
-    "database.models.AuditLog",
     "SCHEMA_BOOTSTRAP_MODE=legacy",
 }
 
@@ -22,6 +21,7 @@ RETIRED_ENTRIES = {
 
 RETIRED_TEXT_ENTRIES = {
     "backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact",
+    "database.models.AuditLog",
 }
 
 RETIREMENT_WAVES = {
@@ -110,8 +110,7 @@ def test_audit_log_wave_marks_verify_authority_pinned_without_retirement():
     wave_2_section = wave_2_section.split("### Wave 3:", maxsplit=1)[0]
 
     assert "AuditTrail-only verify/read authority is pinned by tests" in wave_2_section
-    assert "`AuditLog` compatibility writer is retired" in wave_2_section
-    assert "not retired" in wave_2_section
+    assert "`database.models.AuditLog` -> retired" in wave_2_section
 
 
 def test_artifact_route_split_wave_marks_runtime_fallback_retired():
