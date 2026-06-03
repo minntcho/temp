@@ -24,12 +24,12 @@ Status: started.
 
 ### Wave 2: Decision receipt and audit mirror preparation
 
-Status: preparation started; do not delete yet.
+Status: compatibility writer retired; do not delete model/table yet.
 
 - `database.models.AuditLog` remains until integrity verify/read paths and seed
   data use `AuditTrail` or DecisionReceipt-backed records only.
 - AuditTrail-only verify/read authority is pinned by tests.
-- `AuditLog` is still written as a compatibility mirror and is not retired.
+- `AuditLog` compatibility writer is retired; the model/table is not retired.
 
 ### Wave 3: Replay/artifact route split
 
@@ -76,7 +76,7 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 | `backend/services/review_queue_service.py:ValidationLog bridge projection` | Labels bridge state and projects runtime review state for governance review queue. | Governance route still exposes bridge metadata for transition visibility. | Delete bridge projection after governance review queue reads direct runtime associations without `ValidationLog`. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/x_resolution_service.py:ValidationLog bridge consumer` | Legacy X-resolution packet reads raw candidate context from `ValidationLog.rfi_template_draft`. | X-resolution task creation has not been rewired to runtime queue snapshots. | Delete direct bridge call after X-resolution tasks use runtime queue item snapshots. | `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_x_resolution_routes.py` |
 | `database.models.ValidationLog` | Legacy bridge model between submissions and analysis runtime queue items. | Holds submission-to-analysis references during transition. | Delete or rename after `Submission` and analysis runtime objects have direct stable associations and X-resolution no longer depends on bridge payloads. | `backend/tests/test_pcf_analysis_runtime.py`, `backend/tests/test_governance_analysis_events.py` |
-| `database.models.AuditLog` | Legacy integrity compatibility log. | Existing code still writes compatibility hash while `AuditTrail` is canonical. | Delete after all integrity verify/read paths, seed data, and compatibility writers use `AuditTrail` or a replacement evidence record only. | `backend/tests/test_governance_analysis_events.py` |
+| `database.models.AuditLog` | Legacy integrity compatibility model/table. | Existing deployments or fixtures may still contain rows while `AuditTrail` is canonical. | Delete after seed data, import paths, and compatibility references no longer need `AuditLog`, with a dedicated schema migration. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
 | `SCHEMA_BOOTSTRAP_MODE=legacy` | Explicit opt-in for startup `create_all()` and `sync_schema()`. | Local or transitional deployments may still need legacy bootstrap while Alembic coverage is audited. | Delete after deployment scripts and CI run migrations out of process or default migrations startup consistently. | `backend/tests/test_schema_bootstrap_service.py` |
 
 ## Retired Candidates

@@ -110,7 +110,7 @@ def test_audit_log_wave_marks_verify_authority_pinned_without_retirement():
     wave_2_section = wave_2_section.split("### Wave 3:", maxsplit=1)[0]
 
     assert "AuditTrail-only verify/read authority is pinned by tests" in wave_2_section
-    assert "`AuditLog` is still written as a compatibility mirror" in wave_2_section
+    assert "`AuditLog` compatibility writer is retired" in wave_2_section
     assert "not retired" in wave_2_section
 
 

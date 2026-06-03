@@ -278,8 +278,8 @@ record, and integrity verification reads it as the stored authority.
 - v1 semantic: **AuditTrail = one canonical acceptance commit record per accepted
   submission.** `snapshot_json` stores the v1 payload; `payload_hash_sha256` stores
   `canonical_hash(payload)`.
-- `AuditLog` is a compatibility mirror of the canonical hash while older
-  surfaces finish moving to AuditTrail-backed evidence.
+- `AuditLog` is a retained legacy compatibility table. Runtime approval no longer
+  writes it; deletion waits for a separate schema and compatibility cleanup PR.
 - **Naming tension, resolved explicitly:** the name "Trail" implies append-only, but
   the model is one row per submission. In v1 it is a *commit record*, not a ledger.
   AuditTrail does **not** absorb corrections / retractions / re-acceptance.

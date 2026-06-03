@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 
 from database.models import (
     AnalysisReviewQueueItem,
-    AuditLog,
     AuditTrail,
     InitialAnalysisResult,
     Submission,
@@ -152,12 +151,6 @@ class GovernanceService:
                     payload_hash_sha256=snapshot_hash,
                 )
             )
-
-        existing_log = db.query(AuditLog).filter(AuditLog.sub_id == submission_id).first()
-        if existing_log:
-            existing_log.snapshot_hash = snapshot_hash
-        else:
-            db.add(AuditLog(sub_id=submission_id, snapshot_hash=snapshot_hash))
 
     @staticmethod
     def _resolve_analysis_review_items(
