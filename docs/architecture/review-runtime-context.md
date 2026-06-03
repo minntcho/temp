@@ -100,6 +100,8 @@ The governance review queue still owns the compatibility response shape through
 `ReviewQueueService`, including legacy payload and bridge status fields. Its
 runtime review status overlay now resolves through `ReviewRuntimeContextService`
 instead of treating `ValidationLog` queue keys as the direct runtime context.
+The target response contract for splitting runtime status, display payload, and
+legacy bridge fields is documented in `review-queue-projection-contract.md`.
 
 ## ReviewRuntimeLink
 
@@ -135,7 +137,7 @@ matching legacy id when the bridge row still exists.
 6. Retire bridge projection once route/UI compatibility no longer depends on
    `ValidationLog`. Started for the governance review queue runtime status
    overlay; legacy payload and bridge status fields remain compatibility
-   projection.
+   projection. The next boundary is the review queue projection contract.
 7. Delete or rename `ValidationLog` only after the deletion registry conditions
    are satisfied.
 
