@@ -23,8 +23,6 @@ from services.analysis_review_command_service import (
 router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
 replay_router = APIRouter(prefix="/api/replay/analysis-runs", tags=["Analysis Replay"])
 
-ANALYSIS_ACCESS_MODE_ENV = "ANALYSIS_ACCESS_MODE"
-ANALYSIS_READ_SOURCE_ENV = "ANALYSIS_READ_SOURCE"
 ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
 ANALYSIS_ARTIFACT_WRITE_MODE_ENV = "ANALYSIS_ARTIFACT_WRITE_MODE"
 
@@ -65,17 +63,6 @@ def open_analysis_db_session() -> Session:
     return SessionLocal()
 
 
-def get_analysis_source() -> str:
-    read_source = os.getenv(ANALYSIS_READ_SOURCE_ENV, "db").strip().lower()
-    access_mode = os.getenv(ANALYSIS_ACCESS_MODE_ENV, "runtime").strip().lower()
-    if access_mode == "runtime" and read_source in {"artifact", "artifacts"}:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Runtime analysis access mode requires ANALYSIS_READ_SOURCE=db",
-        )
-    return read_source
-
-
 def require_analysis_artifact_write_mode() -> None:
     write_mode = os.getenv(ANALYSIS_ARTIFACT_WRITE_MODE_ENV, "").strip().lower()
     if write_mode not in {"replay", "test"}:
@@ -86,34 +73,19 @@ def require_analysis_artifact_write_mode() -> None:
 
 
 def get_analysis_read_service() -> Iterator[AnalysisService]:
-    read_source = get_analysis_source()
-    if read_source in {"artifact", "artifacts"}:
-        yield get_analysis_artifact_service()
-        return
-    if read_source == "db":
-        db = open_analysis_db_session()
-        try:
-            yield AnalysisDbReadService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
-        finally:
-            db.close()
-        return
-    raise ValueError(f"unsupported analysis read source: {read_source}")
+    db = open_analysis_db_session()
+    try:
+        yield AnalysisDbReadService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
+    finally:
+        db.close()
 
 
-def get_analysis_write_service() -> Iterator[AnalysisArtifactWriteService | AnalysisReviewCommandService]:
-    read_source = get_analysis_source()
-    if read_source in {"artifact", "artifacts"}:
-        require_analysis_artifact_write_mode()
-        yield get_analysis_artifact_service()
-        return
-    if read_source == "db":
-        db = open_analysis_db_session()
-        try:
-            yield AnalysisReviewCommandService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
-        finally:
-            db.close()
-        return
-    raise ValueError(f"unsupported analysis write source: {read_source}")
+def get_analysis_write_service() -> Iterator[AnalysisReviewCommandService]:
+    db = open_analysis_db_session()
+    try:
+        yield AnalysisReviewCommandService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
+    finally:
+        db.close()
 
 
 def get_analysis_replay_read_service(
@@ -191,21 +163,15 @@ def append_review_event(
     analysis_run_id: str,
     queue_item_id: str,
     payload: ReviewEventCommand,
-    service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
+    service: AnalysisReviewCommandService = Depends(get_analysis_write_service),
     current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_APPEND_EVENT)),
 ):
     try:
-        if isinstance(service, AnalysisReviewCommandService):
-            event = payload.model_copy(update={"reviewer_id": current_user.email})
-            return service.append_review_event(
-                analysis_run_id=analysis_run_id,
-                queue_item_id=queue_item_id,
-                event=event,
-            )
+        event = payload.model_copy(update={"reviewer_id": current_user.email})
         return service.append_review_event(
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
-            event=payload.model_dump(),
+            event=event,
         )
     except InvalidAnalysisReviewTransition as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -223,21 +189,15 @@ def append_applied_result(
     analysis_run_id: str,
     queue_item_id: str,
     payload: AppliedResultCommand,
-    service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
+    service: AnalysisReviewCommandService = Depends(get_analysis_write_service),
     current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_APPLY)),
 ):
     try:
-        if isinstance(service, AnalysisReviewCommandService):
-            result = payload.model_copy(update={"applied_by": current_user.email})
-            return service.append_applied_result(
-                analysis_run_id=analysis_run_id,
-                queue_item_id=queue_item_id,
-                result=result,
-            )
+        result = payload.model_copy(update={"applied_by": current_user.email})
         return service.append_applied_result(
             analysis_run_id=analysis_run_id,
             queue_item_id=queue_item_id,
-            result=payload.model_dump(),
+            result=result,
         )
     except InvalidAnalysisReviewTransition as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -255,14 +215,9 @@ def resolve_review_item(
     analysis_run_id: str,
     queue_item_id: str,
     payload: ResolveReviewItemCommand,
-    service: AnalysisArtifactWriteService | AnalysisReviewCommandService = Depends(get_analysis_write_service),
+    service: AnalysisReviewCommandService = Depends(get_analysis_write_service),
     current_user: User = Depends(require_action(Action.ANALYSIS_REVIEW_RESOLVE)),
 ):
-    if not isinstance(service, AnalysisReviewCommandService):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Review resolution command requires DB-backed analysis source",
-        )
     try:
         applied_result = (
             payload.applied_result.model_copy(update={"applied_by": current_user.email})

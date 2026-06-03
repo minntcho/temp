@@ -8,7 +8,6 @@ DOC_PATH = REPO_ROOT / "docs" / "architecture" / "runtime-authority-deletion-can
 
 REQUIRED_ENTRIES = {
     "backend/database/connection.py:init_triggers",
-    "backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact",
     "backend/services/analysis_artifact_service.py",
     "backend/services/review_queue_service.py:ValidationLog bridge projection",
     "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
@@ -21,6 +20,10 @@ RETIRED_ENTRIES = {
     "backend/database/triggers.sql": REPO_ROOT / "backend" / "database" / "triggers.sql",
 }
 
+RETIRED_TEXT_ENTRIES = {
+    "backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact",
+}
+
 RETIREMENT_WAVES = {
     "### Wave 1: Orphan/reference cleanup": {
         "backend/database/triggers.sql",
@@ -29,7 +32,6 @@ RETIREMENT_WAVES = {
         "database.models.AuditLog",
     },
     "### Wave 3: Replay/artifact route split": {
-        "backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact",
         "backend/services/analysis_artifact_service.py",
     },
     "### Wave 4: ValidationLog bridge retirement": {
@@ -68,6 +70,25 @@ def test_retired_deletion_candidates_are_documented_and_removed_from_repo():
     assert remaining_files == []
 
 
+def test_retired_text_deletion_candidates_are_not_active_candidates():
+    text = DOC_PATH.read_text(encoding="utf-8")
+    active_section = text.split("## Candidates", maxsplit=1)[1].split(
+        "## Retired Candidates",
+        maxsplit=1,
+    )[0]
+    retired_section = text.split("## Retired Candidates", maxsplit=1)[1]
+
+    missing_retired_entries = sorted(
+        entry for entry in RETIRED_TEXT_ENTRIES if entry not in retired_section
+    )
+    active_entries = sorted(
+        entry for entry in RETIRED_TEXT_ENTRIES if entry in active_section
+    )
+
+    assert missing_retired_entries == []
+    assert active_entries == []
+
+
 def test_runtime_authority_deletion_registry_documents_retirement_waves():
     text = DOC_PATH.read_text(encoding="utf-8")
     assert "## Retirement Waves" in text
@@ -93,11 +114,12 @@ def test_audit_log_wave_marks_verify_authority_pinned_without_retirement():
     assert "not retired" in wave_2_section
 
 
-def test_artifact_route_split_wave_marks_replay_surface_without_retirement():
+def test_artifact_route_split_wave_marks_runtime_fallback_retired():
     text = DOC_PATH.read_text(encoding="utf-8")
     wave_3_section = text.split("### Wave 3: Replay/artifact route split", maxsplit=1)[1]
     wave_3_section = wave_3_section.split("### Wave 4:", maxsplit=1)[0]
 
     assert "`/api/replay/analysis-runs` is the explicit artifact replay surface" in wave_3_section
-    assert "legacy `ANALYSIS_READ_SOURCE=artifact` switch remains" in wave_3_section
+    assert "`/api/analysis-runs` is DB-only" in wave_3_section
+    assert "`ANALYSIS_READ_SOURCE=artifact` runtime fallback is retired" in wave_3_section
     assert "do not delete yet" in wave_3_section
