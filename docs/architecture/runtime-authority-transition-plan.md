@@ -525,8 +525,10 @@ RollupSnapshot APPROVED -> PUBLISHED
 actor, subject, status event, input payload hash, and result payload hash for a
 successful rollup publish transition. It does not replace
 `RollupSnapshotStatusEvent`, does not write DENY receipts, and does not claim
-policy-bundle replay. ActionGatePolicy, policy catalog binding, receipt viewer
-APIs, and replay/verify endpoints remain future work.
+policy-bundle replay. A read-only route exposes the recorded rollup publish
+receipt by snapshot id; it returns stored hashes and metadata, not the input or
+result payload bodies. ActionGatePolicy, policy catalog binding, and
+replay/verify endpoints remain future work.
 
 ### Artifact API split
 

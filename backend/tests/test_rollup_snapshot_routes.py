@@ -525,6 +525,85 @@ def test_publish_route_rejects_supplier_tier_user():
     assert row.status == "APPROVED"
 
 
+def test_get_publish_decision_receipt_route_returns_recorded_hashes():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T13:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-receipt")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+
+    data = payload["data"]
+    receipt = session.query(db_models.DecisionReceipt).one()
+    assert data == {
+        "decision_receipt_id": receipt.decision_receipt_id,
+        "status_event_id": receipt.status_event_id,
+        "action": "rollup_snapshot.publish",
+        "subject_type": "RollupSnapshot",
+        "subject_id": "RS-0001",
+        "actor_user_id": "buyer-admin@local",
+        "actor_company_id": 1,
+        "outcome": "ALLOW",
+        "input_payload_schema_version": "rollup_publish_input_payload.v1",
+        "input_payload_hash": receipt.input_payload_hash,
+        "result_payload_schema_version": "rollup_publish_result_payload.v1",
+        "result_payload_hash": receipt.result_payload_hash,
+        "reproducibility_level": "implementation_bound",
+        "created_at": "2026-06-02T13:00:00",
+    }
+    assert "input_payload" not in data
+    assert "result_payload" not in data
+
+
+def test_get_publish_decision_receipt_route_returns_404_before_publish():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-receipt")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert "decision receipt not found" in response.json()["detail"]
+
+
+def test_get_publish_decision_receipt_route_rejects_supplier_tier_user():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_published_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-receipt")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+
+
 def test_retract_route_uses_authenticated_user_and_records_event():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)
