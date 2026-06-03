@@ -27,9 +27,12 @@ class ManifestValidatorTest(unittest.TestCase):
             analyze_injection_batch(run_dir=run_dir, batch_id=batch.batch_id)
 
             result = validate_manifest_bundle(run_dir)
+            manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+            artifact_ids = {artifact["artifact_id"] for artifact in manifest["artifacts"]}
 
             self.assertEqual(result.bundle_id, "anomaly_mvp_v1_seed_1")
-            self.assertEqual(result.artifact_count, 22)
+            self.assertEqual(result.artifact_count, 23)
+            self.assertIn("submission_analysis_queue_links", artifact_ids)
             self.assertEqual(result.export_count, 0)
 
     def test_rejects_artifact_hash_mismatch(self) -> None:
