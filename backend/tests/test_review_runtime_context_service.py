@@ -73,6 +73,50 @@ def test_review_runtime_context_lists_unique_legacy_validation_log_links():
     assert {link.source for link in links} == {"validation_log_bridge"}
 
 
+def test_review_runtime_context_resolves_legacy_review_item_link_context():
+    session = make_session()
+    submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")
+    session.add(submission)
+    session.flush()
+    linked = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="material",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        queue_item_id="RQ-0001",
+    )
+    unlinked = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="legacy",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+    )
+    session.add_all([linked, unlinked])
+    session.commit()
+
+    linked_context = ReviewRuntimeContextService.get_legacy_review_item_context(session, linked.log_id)
+    unlinked_context = ReviewRuntimeContextService.get_legacy_review_item_context(session, unlinked.log_id)
+    missing_context = ReviewRuntimeContextService.get_legacy_review_item_context(session, 9999)
+
+    assert linked_context is not None
+    assert linked_context.review_item_id == linked.log_id
+    assert linked_context.sub_id == submission.sub_id
+    assert linked_context.link is not None
+    assert linked_context.link.queue_item_id == "RQ-0001"
+    assert linked_context.link.legacy_validation_log_id == linked.log_id
+
+    assert unlinked_context is not None
+    assert unlinked_context.review_item_id == unlinked.log_id
+    assert unlinked_context.sub_id == submission.sub_id
+    assert unlinked_context.link is None
+
+    assert missing_context is None
+
+
 def make_session():
     engine = create_engine(
         "sqlite://",

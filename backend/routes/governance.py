@@ -3,11 +3,12 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
-from database.models import User, ValidationLog
+from database.models import User
 from security.authz import Action, require_action
 from services.analysis_db_service import AnalysisDbReadService
 from services.governance_service import GovernanceService
 from services.review_queue_service import ReviewQueueService
+from services.review_runtime_context_service import ReviewRuntimeContextService
 
 router = APIRouter(prefix="/api/governance", tags=["Governance"])
 
@@ -69,30 +70,25 @@ def get_review_queue_comparison(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_COMPARISON_READ)),
 ):
-    validation_log = db.query(ValidationLog).filter(ValidationLog.log_id == review_item_id).first()
-    if validation_log is None:
+    context = ReviewRuntimeContextService.get_legacy_review_item_context(db, review_item_id)
+    if context is None:
         raise HTTPException(status_code=404, detail="Review item not found")
-    is_linked_to_analysis = (
-        validation_log.synthetic_bundle_id
-        and validation_log.analysis_run_id
-        and validation_log.queue_item_id
-    )
-    if not is_linked_to_analysis:
+    if context.link is None:
         raise HTTPException(status_code=404, detail="Review item is not linked to analysis runtime")
 
     try:
         comparison = (
-            AnalysisDbReadService(db, bundle_id=validation_log.synthetic_bundle_id)
+            AnalysisDbReadService(db, bundle_id=context.link.synthetic_bundle_id)
             .get_review_queue_comparison(
-                validation_log.analysis_run_id,
-                validation_log.queue_item_id,
+                context.link.analysis_run_id,
+                context.link.queue_item_id,
             )
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return {
-        "review_item_id": validation_log.log_id,
-        "sub_id": validation_log.sub_id,
+        "review_item_id": context.review_item_id,
+        "sub_id": context.sub_id,
         **comparison,
     }

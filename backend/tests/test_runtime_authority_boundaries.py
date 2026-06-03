@@ -103,6 +103,19 @@ def test_accepted_emission_eligibility_uses_review_runtime_context_boundary():
     assert "_linked_validation_logs" not in text
 
 
+def test_governance_link_consumers_use_review_runtime_context_boundary():
+    checked_paths = [
+        REPO_ROOT / "backend" / "services" / "governance_service.py",
+        REPO_ROOT / "backend" / "routes" / "governance.py",
+    ]
+
+    for path in checked_paths:
+        text = path.read_text(encoding="utf-8")
+        assert "ReviewRuntimeContextService" in text
+        assert "ValidationLog" not in text
+        assert "_linked_validation_logs" not in text
+
+
 def test_review_runtime_context_doc_defines_boundary_not_authority():
     text = REVIEW_RUNTIME_CONTEXT_DOC.read_text(encoding="utf-8")
 
