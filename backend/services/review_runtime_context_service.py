@@ -37,7 +37,16 @@ class ReviewRuntimeContextService:
             .all()
         )
         if direct_links:
-            return [link_from_submission_analysis_queue_link(row) for row in direct_links]
+            legacy_ids = _legacy_validation_log_ids_by_queue_key(db, submission_id)
+            return [
+                link_from_submission_analysis_queue_link(
+                    row,
+                    legacy_validation_log_id=legacy_ids.get(
+                        (row.synthetic_bundle_id, row.analysis_run_id, row.queue_item_id)
+                    ),
+                )
+                for row in direct_links
+            ]
 
         logs = (
             db.query(ValidationLog)
@@ -64,6 +73,16 @@ class ReviewRuntimeContextService:
             links.append(link)
 
         return links
+
+    @staticmethod
+    def list_legacy_review_item_ids_for_submission(db: Session, submission_id: int) -> list[int]:
+        rows = (
+            db.query(ValidationLog.log_id)
+            .filter(ValidationLog.sub_id == submission_id)
+            .order_by(ValidationLog.log_id)
+            .all()
+        )
+        return [log_id for (log_id,) in rows]
 
     @staticmethod
     def get_legacy_review_item_context(
@@ -98,6 +117,29 @@ def direct_link_for_validation_log(db: Session, log: ValidationLog) -> ReviewRun
     if row is None:
         return None
     return link_from_submission_analysis_queue_link(row, legacy_validation_log_id=log.log_id)
+
+
+def _legacy_validation_log_ids_by_queue_key(
+    db: Session,
+    submission_id: int,
+) -> dict[tuple[str, str, str], int]:
+    logs = (
+        db.query(ValidationLog)
+        .filter(
+            ValidationLog.sub_id == submission_id,
+            ValidationLog.synthetic_bundle_id.isnot(None),
+            ValidationLog.analysis_run_id.isnot(None),
+            ValidationLog.queue_item_id.isnot(None),
+        )
+        .order_by(ValidationLog.log_id)
+        .all()
+    )
+
+    result: dict[tuple[str, str, str], int] = {}
+    for log in logs:
+        key = (str(log.synthetic_bundle_id), str(log.analysis_run_id), str(log.queue_item_id))
+        result.setdefault(key, log.log_id)
+    return result
 
 
 def link_from_submission_analysis_queue_link(

@@ -41,7 +41,7 @@ be retired.
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
-| `backend/services/integrity_commit_service.py` | trace/link consumer | Adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Integrity payloads need a replacement trace id or link source after direct associations exist. |
+| `backend/services/integrity_commit_service.py` | trace/link consumer | Uses `ReviewRuntimeContextService` for runtime links and legacy review item ids, then adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Keep the committed payload shape stable until a replacement trace id or link source is introduced. |
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
 
 ## Link-Only Consumers
@@ -138,13 +138,15 @@ Wave 4 should split into small implementation PRs:
    with `SubmissionAnalysisQueueLink`.
 4. Make the context service prefer direct links while keeping legacy fallback.
    Done for submission-level lookup.
-5. Add an X-resolution packet input snapshot or runtime packet source.
-6. Move X-resolution task creation and packet reads off
+5. Route integrity committed payload trace through the context boundary while
+   preserving `review_trace.validation_log_ids`. Done.
+6. Add an X-resolution packet input snapshot or runtime packet source.
+7. Move X-resolution task creation and packet reads off
    `ReviewQueueService.from_validation_log()`.
-7. Retire the governance review queue bridge projection or keep a compatibility
+8. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`.
-8. Retire fixture/import paths that still create `ValidationLog`.
-9. Delete or rename `database.models.ValidationLog` only after the registry
+9. Retire fixture/import paths that still create `ValidationLog`.
+10. Delete or rename `database.models.ValidationLog` only after the registry
    conditions and protecting tests are green.
 
 ## Non-Goals For The Next PR

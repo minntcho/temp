@@ -10,8 +10,8 @@ from database.models import (
     ActivityData,
     AnalysisAppliedResult,
     Submission,
-    ValidationLog,
 )
+from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
 
 
 COMMIT_PAYLOAD_SCHEMA_VERSION = "pcf_committed_payload.v1"
@@ -28,11 +28,10 @@ def build_committed_payload(db: Session, submission_id: int) -> dict[str, Any]:
         .order_by(ActivityData.act_id)
         .all()
     )
-    validation_logs = (
-        db.query(ValidationLog)
-        .filter(ValidationLog.sub_id == submission_id)
-        .order_by(ValidationLog.log_id)
-        .all()
+    review_links = ReviewRuntimeContextService.list_links_for_submission(db, submission_id)
+    legacy_review_item_ids = ReviewRuntimeContextService.list_legacy_review_item_ids_for_submission(
+        db,
+        submission_id,
     )
 
     return {
@@ -59,7 +58,7 @@ def build_committed_payload(db: Session, submission_id: int) -> dict[str, Any]:
             for activity in activities
         ],
         "applied_factors": submission.factor_snapshot or {},
-        "review_trace": _build_review_trace(db, validation_logs),
+        "review_trace": _build_review_trace(db, review_links, legacy_review_item_ids),
     }
 
 
@@ -76,17 +75,19 @@ def canonical_json(payload: dict[str, Any]) -> str:
     )
 
 
-def _build_review_trace(db: Session, validation_logs: list[ValidationLog]) -> dict[str, list[int] | list[str]]:
+def _build_review_trace(
+    db: Session,
+    review_links: list[ReviewRuntimeLink],
+    legacy_review_item_ids: list[int],
+) -> dict[str, list[int] | list[str]]:
     applied_result_ids: list[str] = []
-    for log in validation_logs:
-        if not log.synthetic_bundle_id or not log.analysis_run_id or not log.queue_item_id:
-            continue
+    for link in review_links:
         applied_results = (
             db.query(AnalysisAppliedResult)
             .filter(
-                AnalysisAppliedResult.synthetic_bundle_id == log.synthetic_bundle_id,
-                AnalysisAppliedResult.analysis_run_id == log.analysis_run_id,
-                AnalysisAppliedResult.queue_item_id == log.queue_item_id,
+                AnalysisAppliedResult.synthetic_bundle_id == link.synthetic_bundle_id,
+                AnalysisAppliedResult.analysis_run_id == link.analysis_run_id,
+                AnalysisAppliedResult.queue_item_id == link.queue_item_id,
             )
             .order_by(AnalysisAppliedResult.applied_id)
             .all()
@@ -94,9 +95,9 @@ def _build_review_trace(db: Session, validation_logs: list[ValidationLog]) -> di
         applied_result_ids.extend(result.applied_id for result in applied_results)
 
     return {
-        "validation_log_ids": [log.log_id for log in validation_logs],
-        "analysis_run_ids": _unique([log.analysis_run_id for log in validation_logs if log.analysis_run_id]),
-        "queue_item_ids": _unique([log.queue_item_id for log in validation_logs if log.queue_item_id]),
+        "validation_log_ids": legacy_review_item_ids,
+        "analysis_run_ids": _unique([link.analysis_run_id for link in review_links]),
+        "queue_item_ids": _unique([link.queue_item_id for link in review_links]),
         "applied_result_ids": _unique(applied_result_ids),
     }
 

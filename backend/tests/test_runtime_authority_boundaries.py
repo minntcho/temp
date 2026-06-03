@@ -120,6 +120,16 @@ def test_governance_link_consumers_use_review_runtime_context_boundary():
         assert "_linked_validation_logs" not in text
 
 
+def test_integrity_review_trace_uses_review_runtime_context_boundary():
+    text = (REPO_ROOT / "backend" / "services" / "integrity_commit_service.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "ReviewRuntimeContextService" in text
+    assert "ValidationLog" not in text
+    assert "SubmissionAnalysisQueueLink" not in text
+
+
 def test_submission_analysis_queue_link_storage_stays_behind_context_boundary():
     offenders = []
     for path in (REPO_ROOT / "backend").rglob("*.py"):

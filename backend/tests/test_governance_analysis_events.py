@@ -132,6 +132,37 @@ def test_approve_submission_writes_audit_trail_commit_payload_without_audit_log_
     assert json.loads(audit_trail.applied_ef) == payload["applied_factors"]
 
 
+def test_commit_payload_review_trace_keeps_legacy_validation_log_ids_through_context():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    unlinked_log = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="legacy-only",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+    )
+    session.add(unlinked_log)
+    session.commit()
+
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+
+    audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
+    payload = json.loads(audit_trail.snapshot_json)
+
+    assert payload["review_trace"] == {
+        "validation_log_ids": [1, 2, unlinked_log.log_id],
+        "analysis_run_ids": ["AR-0001"],
+        "queue_item_ids": ["RQ-0001", "RQ-0002"],
+        "applied_result_ids": ["APP-0001", "APP-0002"],
+    }
+    assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
+
+
 def test_verify_integrity_uses_audit_trail_commit_payload_without_mutation():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
