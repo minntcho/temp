@@ -33,16 +33,15 @@ Status: preparation started; do not delete yet.
 
 ### Wave 3: Replay/artifact route split
 
-Status: split started; do not delete yet.
+Status: runtime fallback retired; do not delete yet.
 
-- `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact`
 - `backend/services/analysis_artifact_service.py`
 - `/api/replay/analysis-runs` is the explicit artifact replay surface.
-- The legacy `ANALYSIS_READ_SOURCE=artifact` switch remains as compatibility
-  while callers migrate to the replay route.
+- `/api/analysis-runs` is DB-only.
+- `ANALYSIS_READ_SOURCE=artifact` runtime fallback is retired.
 
-Delete only after runtime analysis routes are DB-only and replay/import/export
-has a dedicated API surface.
+Delete `backend/services/analysis_artifact_service.py` only after replay,
+import, and export ownership move to replacement artifact services.
 
 ### Wave 4: ValidationLog bridge retirement
 
@@ -71,7 +70,6 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 | Candidate | Current role | Keep reason | Delete condition | Protecting tests |
 |---|---|---|---|---|
 | `backend/database/connection.py:init_triggers` | Startup compatibility wrapper around installed WORM triggers. | `schema_bootstrap_service` still calls this wrapper. | Inline wrapper can shrink only after trigger bootstrap moves to a deployment-owned migration or explicit startup service. | `backend/tests/test_schema_bootstrap_service.py`, `backend/tests/test_worm_trigger_service.py` |
-| `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact` | Legacy replay analysis access switch under the runtime route prefix. | Needed while old callers migrate to `/api/replay/analysis-runs`. | Delete after runtime route tests prove no artifact fallback consumers remain and replay callers use the dedicated route. | `backend/tests/test_analysis_artifact_service.py` |
 | `backend/services/analysis_artifact_service.py` | Artifact replay reader/writer service. | Preserves generator contract and replay workflows. | Move out of runtime route dependencies after replay/import/export routes own artifact access. | `backend/tests/test_analysis_artifact_service.py` |
 | `backend/services/review_queue_service.py:ValidationLog bridge projection` | Labels bridge state and projects runtime review state for governance review queue. | Governance route still exposes bridge metadata for transition visibility. | Delete bridge projection after governance review queue reads direct runtime associations without `ValidationLog`. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/x_resolution_service.py:ValidationLog bridge consumer` | Legacy X-resolution packet reads raw candidate context from `ValidationLog.rfi_template_draft`. | X-resolution task creation has not been rewired to runtime queue snapshots. | Delete direct bridge call after X-resolution tasks use runtime queue item snapshots. | `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_x_resolution_routes.py` |
@@ -84,3 +82,4 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 | Candidate | Retired in | Reason | Protecting tests |
 |---|---|---|---|
 | `backend/database/triggers.sql` | PR10 | `backend/database/worm_triggers.py` is the installed trigger source, deployment-facing docs point to Python trigger bootstrap, and no startup path loads the SQL reference file. | `backend/tests/test_worm_trigger_service.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
+| `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact` | PR14 | `/api/analysis-runs` is DB-only and `/api/replay/analysis-runs` is the explicit artifact replay surface. | `backend/tests/test_analysis_artifact_service.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |

@@ -200,7 +200,7 @@ New runtime authority consumers must not call `ReviewQueueService.from_validatio
 | `Submission` / `ActivityData` | Live supplier claim and submitted activity rows; currently also carry calculated totals and workflow status | Claim authority, not final emission authority | Do not add new final-emission semantics here. Keep legacy fields working until `AcceptedEmission` exists. |
 | `backend/services/analysis_runtime_service.py` | Creates DB-backed `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` for PCF submissions | Runtime analysis application boundary | Keep growing as runtime creation boundary, but address ID generation later. |
 | `backend/services/analysis_review_command_service.py` | Appends DB review events, applied results, and validates review transitions | Only live review command boundary | New live review decisions should route through this service. |
-| `backend/routes/analysis_runs.py` | Exposes DB-backed runtime analysis routes and a dedicated `/api/replay/analysis-runs` artifact replay route | Explicit runtime vs artifact access | Runtime routes default to DB. Keep the legacy artifact source switch only as compatibility while callers migrate to the replay prefix. |
+| `backend/routes/analysis_runs.py` | Exposes DB-backed runtime analysis routes and a dedicated `/api/replay/analysis-runs` artifact replay route | Explicit runtime vs artifact access | Runtime routes are DB-only. Artifact replay uses the replay prefix. |
 | `backend/services/analysis_artifact_service.py` | Artifact-backed analysis run read/write and comparison model | Replay/import/export source | Keep domain language, restrict live authority role. |
 | `backend/services/anomaly_artifact_service.py` | Artifact-backed anomaly review workbench source | Future `QualitySignal` import/evaluation source | Do not prematurely create `QualitySignal`; document future migration. |
 | `backend/services/review_queue_service.py` | Builds review queue items and persists `ValidationLog` rows | Compatibility projection and bridge support | Do not treat `ValidationLog` as canonical review state. |
@@ -384,9 +384,12 @@ Do not directly insert `AnalysisReviewEvent` from:
 
 Artifact data is useful and should remain useful. But artifact data is not live runtime authority until it passes through an explicit importer or runtime command.
 
-`ANALYSIS_READ_SOURCE=artifact` is acceptable only as a legacy transitional/demo mode. New artifact replay access should use `/api/replay/analysis-runs`. It should not be treated as the production authority model.
+`/api/analysis-runs` is DB-only. Artifact replay access uses
+`/api/replay/analysis-runs` and must not be treated as the production authority
+model.
 
-During the transition, `ANALYSIS_READ_SOURCE` is a deployment-level compatibility switch, not a per-request authority decision. A runtime command path must not silently change its authority model because a replay source is enabled.
+Runtime command paths must not silently change their authority model because a
+replay source is configured.
 
 Dashboard inspection/demo mode is also explicit. `NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE=true` enables inspection fallback data; the default dashboard mode is live so demo rows do not silently mask missing backend wiring. The dashboard client component references `process.env.NEXT_PUBLIC_DASHBOARD_INSPECTION_MODE` directly so Next.js can inline the public build-time value, and Docker Compose passes the same value as a frontend build arg with a `false` default. In live mode, the dashboard waits for auth hydration and redirects unauthenticated sessions to `/login`; inspection mode is the only frontend bypass for local/demo review. The governance dashboard also uses API rows or an empty table in live mode instead of substituting demo submissions when live rows are missing.
 
@@ -535,14 +538,15 @@ Make runtime analysis APIs DB-backed by default and expose artifact replay/impor
 Current temporary substitute:
 
 ```text
-ANALYSIS_ACCESS_MODE=legacy|runtime
-ANALYSIS_READ_SOURCE=artifact|db
 ANALYSIS_ARTIFACT_WRITE_MODE=replay|test
 ```
 
-With no environment override, the current cutover behavior is equivalent to `ANALYSIS_ACCESS_MODE=runtime` and `ANALYSIS_READ_SOURCE=db`.
+With no environment override, `/api/analysis-runs` reads and writes DB-backed
+runtime state.
 
-`ANALYSIS_ACCESS_MODE=runtime` requires `ANALYSIS_READ_SOURCE=db`. Artifact reads remain available through the explicit `/api/replay/analysis-runs` route, and legacy transitional reads remain available only with `ANALYSIS_ACCESS_MODE=legacy` plus `ANALYSIS_READ_SOURCE=artifact`. Artifact writes still require explicit `ANALYSIS_ARTIFACT_WRITE_MODE=replay|test`.
+Artifact reads are available through the explicit `/api/replay/analysis-runs`
+route. Artifact writes still require explicit
+`ANALYSIS_ARTIFACT_WRITE_MODE=replay|test`.
 
 Trigger to implement:
 
@@ -553,7 +557,7 @@ Future direction:
 - runtime analysis APIs read/write DB-backed runtime state,
 - artifact APIs expose replay/import/export explicitly,
 - `/api/replay/analysis-runs` owns analysis artifact replay access,
-- runtime write commands do not target artifact storage except in an explicit legacy replay/test mode.
+- runtime write commands do not target artifact storage.
 
 ### ValidationLog removal or rename
 
@@ -738,7 +742,8 @@ Artifact source is enabled for replay/demo access
 
 Purpose:
 
-This prevents `ANALYSIS_READ_SOURCE` or future artifact access switches from turning replay state into implicit production authority.
+This prevents artifact access switches from turning replay state into implicit
+production authority.
 
 ## Later PR Sequence
 
