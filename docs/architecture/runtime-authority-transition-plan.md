@@ -200,7 +200,8 @@ New runtime authority consumers must not call `ReviewQueueService.from_validatio
 | `Submission` / `ActivityData` | Live supplier claim and submitted activity rows; currently also carry calculated totals and workflow status | Claim authority, not final emission authority | Do not add new final-emission semantics here. Keep legacy fields working until `AcceptedEmission` exists. |
 | `backend/services/analysis_runtime_service.py` | Creates DB-backed `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` for PCF submissions | Runtime analysis application boundary | Keep growing as runtime creation boundary, but address ID generation later. |
 | `backend/services/analysis_review_command_service.py` | Appends DB review events, applied results, and validates review transitions | Only live review command boundary | New live review decisions should route through this service. |
-| `backend/routes/analysis_runs.py` | Exposes DB-backed runtime analysis routes and a dedicated `/api/replay/analysis-runs` artifact replay route | Explicit runtime vs artifact access | Runtime routes are DB-only. Artifact replay uses the replay prefix. |
+| `backend/routes/analysis_runs.py` | Exposes DB-backed runtime analysis routes | Runtime analysis API | Keep runtime routes DB-only and do not import artifact replay services. |
+| `backend/routes/analysis_replay.py` | Exposes `/api/replay/analysis-runs` artifact replay routes | Explicit artifact replay API | Keep artifact replay behind the replay prefix and explicit write-mode guard. |
 | `backend/services/analysis_artifact_service.py` | Artifact-backed analysis run read/write and comparison model | Replay/import/export source | Keep domain language, restrict live authority role. |
 | `backend/services/anomaly_artifact_service.py` | Artifact-backed anomaly review workbench source | Future `QualitySignal` import/evaluation source | Do not prematurely create `QualitySignal`; document future migration. |
 | `backend/services/review_queue_service.py` | Builds review queue items and persists `ValidationLog` rows | Compatibility projection and bridge support | Do not treat `ValidationLog` as canonical review state. |
@@ -545,7 +546,7 @@ With no environment override, `/api/analysis-runs` reads and writes DB-backed
 runtime state.
 
 Artifact reads are available through the explicit `/api/replay/analysis-runs`
-route. Artifact writes still require explicit
+route owned by `backend/routes/analysis_replay.py`. Artifact writes still require explicit
 `ANALYSIS_ARTIFACT_WRITE_MODE=replay|test`.
 
 Trigger to implement:
@@ -557,6 +558,7 @@ Future direction:
 - runtime analysis APIs read/write DB-backed runtime state,
 - artifact APIs expose replay/import/export explicitly,
 - `/api/replay/analysis-runs` owns analysis artifact replay access,
+- `backend/routes/analysis_runs.py` stays free of artifact service imports,
 - runtime write commands do not target artifact storage.
 
 ### ValidationLog removal or rename

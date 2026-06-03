@@ -25,3 +25,20 @@ def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
             offenders.append(rel_path)
 
     assert offenders == []
+
+
+def test_analysis_runtime_route_module_does_not_import_artifact_replay_service():
+    text = (REPO_ROOT / "backend" / "routes" / "analysis_runs.py").read_text(encoding="utf-8")
+
+    assert "services.analysis_artifact_service" not in text
+    assert "AnalysisArtifactService" not in text
+    assert "replay_router" not in text
+    assert "/api/replay/analysis-runs" not in text
+
+
+def test_analysis_replay_route_module_owns_artifact_replay_surface():
+    text = (REPO_ROOT / "backend" / "routes" / "analysis_replay.py").read_text(encoding="utf-8")
+
+    assert 'APIRouter(prefix="/api/replay/analysis-runs"' in text
+    assert "services.analysis_artifact_service" in text
+    assert "AnalysisArtifactService" in text
