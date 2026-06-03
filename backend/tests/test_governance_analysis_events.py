@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from services.governance_service import GovernanceService
 from services.integrity_commit_service import (
     COMMIT_PAYLOAD_SCHEMA_VERSION,
     COMMIT_PAYLOAD_SCHEMA_VERSION_V1,
+    COMMIT_PAYLOAD_SCHEMA_VERSION_V2,
     build_committed_payload,
     canonical_hash,
     canonical_json,
@@ -53,43 +55,50 @@ def test_governance_approve_resolves_linked_analysis_review_items():
         reviewer_id="buyer-admin@local",
     )
 
-    events = session.query(AnalysisReviewEvent).order_by(AnalysisReviewEvent.review_event_id).all()
-    assert [event.review_event_id for event in events] == ["REV-0001", "REV-0002"]
+    links = runtime_links_for_submission(session, submission)
+    material_link, power_link = links
+
+    events = session.query(AnalysisReviewEvent).all()
+    assert len(events) == 2
+    for event in events:
+        assert_runtime_id(event.review_event_id, "REV")
     assert {event.synthetic_bundle_id for event in events} == {"pcf_runtime"}
-    assert {event.analysis_run_id for event in events} == {"AR-0001"}
-    assert {event.queue_item_id for event in events} == {"RQ-0001", "RQ-0002"}
+    assert {event.analysis_run_id for event in events} == {material_link.analysis_run_id}
+    assert {event.queue_item_id for event in events} == {link.queue_item_id for link in links}
     assert {event.reviewer_id for event in events} == {"buyer-admin@local"}
     assert {event.action for event in events} == {"APPROVE_SUBMISSION"}
     assert {event.review_status for event in events} == {"HUMAN_CONFIRMED"}
     assert {event.resolution_status for event in events} == {"RESOLVED"}
     assert {event.review_reason for event in events} == {"submission_approved"}
 
-    applied_results = session.query(AnalysisAppliedResult).order_by(AnalysisAppliedResult.applied_id).all()
-    assert [result.applied_id for result in applied_results] == ["APP-0001", "APP-0002"]
+    applied_results = session.query(AnalysisAppliedResult).all()
+    assert len(applied_results) == 2
+    for result in applied_results:
+        assert_runtime_id(result.applied_id, "APP")
     assert {result.synthetic_bundle_id for result in applied_results} == {"pcf_runtime"}
-    assert {result.analysis_run_id for result in applied_results} == {"AR-0001"}
-    assert {result.queue_item_id for result in applied_results} == {"RQ-0001", "RQ-0002"}
+    assert {result.analysis_run_id for result in applied_results} == {material_link.analysis_run_id}
+    assert {result.queue_item_id for result in applied_results} == {link.queue_item_id for link in links}
     assert {result.applied_policy for result in applied_results} == {"ACCEPT_INITIAL"}
     assert {result.applied_by for result in applied_results} == {"buyer-admin@local"}
 
     applied_by_queue = {result.queue_item_id: result for result in applied_results}
-    assert applied_by_queue["RQ-0001"].applied_value == "mystery laminate"
-    assert applied_by_queue["RQ-0001"].applied_unit == ""
-    assert applied_by_queue["RQ-0002"].applied_value == "12000.0"
-    assert applied_by_queue["RQ-0002"].applied_unit == "MWh"
+    assert applied_by_queue[material_link.queue_item_id].applied_value == "mystery laminate"
+    assert applied_by_queue[material_link.queue_item_id].applied_unit == ""
+    assert applied_by_queue[power_link.queue_item_id].applied_value == "12000.0"
+    assert applied_by_queue[power_link.queue_item_id].applied_unit == "MWh"
 
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
-    queue_items = service.list_review_queue_items("AR-0001")
+    queue_items = service.list_review_queue_items(material_link.analysis_run_id)
     assert {item["review_status"] for item in queue_items} == {"HUMAN_CONFIRMED"}
     assert {item["resolution_status"] for item in queue_items} == {"RESOLVED"}
 
-    material_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0001")
+    material_comparison = service.get_review_queue_comparison(material_link.analysis_run_id, material_link.queue_item_id)
     assert material_comparison["initial_value"] == "mystery laminate"
     assert material_comparison["final_value"] == "mystery laminate"
     assert material_comparison["applied_policy"] == "ACCEPT_INITIAL"
     assert material_comparison["difference_type"] == "NO_VALUE_CHANGE"
 
-    power_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0002")
+    power_comparison = service.get_review_queue_comparison(power_link.analysis_run_id, power_link.queue_item_id)
     assert power_comparison["initial_value"] == "12000.0"
     assert power_comparison["final_value"] == "12000.0"
     assert power_comparison["applied_policy"] == "ACCEPT_INITIAL"
@@ -106,6 +115,8 @@ def test_approve_submission_writes_audit_trail_commit_payload_without_audit_log_
         reviewer_id="buyer-admin@local",
     )
 
+    links = runtime_links_for_submission(session, submission)
+    applied_results = applied_results_for_links(session, links)
     audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
     payload = json.loads(audit_trail.snapshot_json)
     assert payload["schema_version"] == COMMIT_PAYLOAD_SCHEMA_VERSION
@@ -130,76 +141,131 @@ def test_approve_submission_writes_audit_trail_commit_payload_without_audit_log_
         }
     ]
     assert payload["applied_factors"]["electricity_kr"] == 0.45
-    assert payload["review_trace"] == {
-        "canonical": {
-            "runtime_links": [
-                {
-                    "synthetic_bundle_id": "pcf_runtime",
-                    "analysis_run_id": "AR-0001",
-                    "queue_item_id": "RQ-0001",
-                    "initial_result_id": "IAR-0001",
-                },
-                {
-                    "synthetic_bundle_id": "pcf_runtime",
-                    "analysis_run_id": "AR-0001",
-                    "queue_item_id": "RQ-0002",
-                    "initial_result_id": "IAR-0002",
-                },
-            ],
-            "applied_results": [
-                {
-                    "synthetic_bundle_id": "pcf_runtime",
-                    "applied_id": "APP-0001",
-                    "review_event_id": "REV-0001",
-                    "analysis_run_id": "AR-0001",
-                    "queue_item_id": "RQ-0001",
-                    "initial_result_id": "IAR-0001",
-                    "applied_value": "mystery laminate",
-                    "applied_unit": "",
-                    "applied_policy": "ACCEPT_INITIAL",
-                },
-                {
-                    "synthetic_bundle_id": "pcf_runtime",
-                    "applied_id": "APP-0002",
-                    "review_event_id": "REV-0002",
-                    "analysis_run_id": "AR-0001",
-                    "queue_item_id": "RQ-0002",
-                    "initial_result_id": "IAR-0002",
-                    "applied_value": "12000.0",
-                    "applied_unit": "MWh",
-                    "applied_policy": "ACCEPT_INITIAL",
-                },
-            ],
-        },
-        "record": {
-            "review_events": [
-                {
-                    "synthetic_bundle_id": "pcf_runtime",
-                    "review_event_id": "REV-0001",
-                    "analysis_run_id": "AR-0001",
-                    "queue_item_id": "RQ-0001",
-                    "action": "APPROVE_SUBMISSION",
-                    "review_status": "HUMAN_CONFIRMED",
-                    "resolution_status": "RESOLVED",
-                },
-                {
-                    "synthetic_bundle_id": "pcf_runtime",
-                    "review_event_id": "REV-0002",
-                    "analysis_run_id": "AR-0001",
-                    "queue_item_id": "RQ-0002",
-                    "action": "APPROVE_SUBMISSION",
-                    "review_status": "HUMAN_CONFIRMED",
-                    "resolution_status": "RESOLVED",
-                },
-            ],
-        },
-        "legacy_bridge": {
-            "validation_log_ids": [1, 2],
-            "deprecated": True,
-        },
+    review_trace = payload["review_trace"]
+    assert review_trace["canonical"]["runtime_links"] == [
+        {
+            "synthetic_bundle_id": link.synthetic_bundle_id,
+            "analysis_run_id": link.analysis_run_id,
+            "queue_item_id": link.queue_item_id,
+            "initial_result_id": link.initial_result_id,
+        }
+        for link in links
+    ]
+    assert review_trace["canonical"]["applied_results"] == [
+        {
+            "synthetic_bundle_id": result.synthetic_bundle_id,
+            "applied_id": result.applied_id,
+            "review_event_id": result.review_event_id,
+            "analysis_run_id": result.analysis_run_id,
+            "queue_item_id": result.queue_item_id,
+            "initial_result_id": result.initial_result_id,
+            "applied_value": result.applied_value,
+            "applied_unit": result.applied_unit,
+            "applied_policy": result.applied_policy,
+        }
+        for result in applied_results
+    ]
+    for result in applied_results:
+        assert_runtime_id(result.applied_id, "APP")
+        assert_runtime_id(result.review_event_id, "REV")
+    events_by_id = {event.review_event_id: event for event in session.query(AnalysisReviewEvent).all()}
+    assert review_trace["record"]["review_events"] == [
+        {
+            "synthetic_bundle_id": event.synthetic_bundle_id,
+            "review_event_id": event.review_event_id,
+            "analysis_run_id": event.analysis_run_id,
+            "queue_item_id": event.queue_item_id,
+            "action": event.action,
+            "review_status": event.review_status,
+            "resolution_status": event.resolution_status,
+        }
+        for event in (events_by_id[result.review_event_id] for result in applied_results)
+    ]
+    assert review_trace["legacy_bridge"] == {
+        "validation_log_ids": [1, 2],
+        "deprecated": True,
     }
     assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
     assert json.loads(audit_trail.applied_ef) == payload["applied_factors"]
+
+
+def test_commit_payload_v2_orders_applied_results_by_applied_time_before_random_id():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    link = runtime_links_for_submission(session, submission)[0]
+    older_event = AnalysisReviewEvent(
+        synthetic_bundle_id=link.synthetic_bundle_id,
+        review_event_id="REV-ffffffffffffffff",
+        analysis_run_id=link.analysis_run_id,
+        queue_item_id=link.queue_item_id,
+        reviewer_id="buyer-admin@local",
+        action="APPROVE_SUBMISSION",
+        review_status="HUMAN_CONFIRMED",
+        resolution_status="RESOLVED",
+        review_reason="submission_approved",
+        comment="",
+        created_at="2026-06-01T10:00:00",
+    )
+    newer_event = AnalysisReviewEvent(
+        synthetic_bundle_id=link.synthetic_bundle_id,
+        review_event_id="REV-0000000000000001",
+        analysis_run_id=link.analysis_run_id,
+        queue_item_id=link.queue_item_id,
+        reviewer_id="buyer-admin@local",
+        action="APPROVE_SUBMISSION",
+        review_status="HUMAN_CONFIRMED",
+        resolution_status="RESOLVED",
+        review_reason="submission_approved",
+        comment="",
+        created_at="2026-06-01T10:01:00",
+    )
+    session.add_all([older_event, newer_event])
+    session.add_all(
+        [
+            AnalysisAppliedResult(
+                synthetic_bundle_id=link.synthetic_bundle_id,
+                applied_id="APP-ffffffffffffffff",
+                review_event_id=older_event.review_event_id,
+                analysis_run_id=link.analysis_run_id,
+                queue_item_id=link.queue_item_id,
+                initial_result_id=link.initial_result_id,
+                applied_value="mystery laminate",
+                applied_unit="",
+                applied_policy="ACCEPT_INITIAL",
+                applied_by="buyer-admin@local",
+                applied_at="2026-06-01T10:00:00",
+            ),
+            AnalysisAppliedResult(
+                synthetic_bundle_id=link.synthetic_bundle_id,
+                applied_id="APP-0000000000000001",
+                review_event_id=newer_event.review_event_id,
+                analysis_run_id=link.analysis_run_id,
+                queue_item_id=link.queue_item_id,
+                initial_result_id=link.initial_result_id,
+                applied_value="mystery laminate",
+                applied_unit="",
+                applied_policy="ACCEPT_INITIAL",
+                applied_by="buyer-admin@local",
+                applied_at="2026-06-01T10:01:00",
+            ),
+        ]
+    )
+    session.commit()
+
+    payload = build_committed_payload(
+        session,
+        submission.sub_id,
+        schema_version=COMMIT_PAYLOAD_SCHEMA_VERSION_V2,
+    )
+
+    assert [
+        row["applied_id"]
+        for row in payload["review_trace"]["canonical"]["applied_results"]
+    ] == ["APP-ffffffffffffffff", "APP-0000000000000001"]
+    assert [
+        row["review_event_id"]
+        for row in payload["review_trace"]["record"]["review_events"]
+    ] == ["REV-ffffffffffffffff", "REV-0000000000000001"]
 
 
 def test_commit_payload_review_trace_keeps_legacy_validation_log_ids_through_context():
@@ -221,6 +287,8 @@ def test_commit_payload_review_trace_keeps_legacy_validation_log_ids_through_con
         reviewer_id="buyer-admin@local",
     )
 
+    links = runtime_links_for_submission(session, submission)
+    applied_result_ids = [result.applied_id for result in session.query(AnalysisAppliedResult).all()]
     audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
     payload = json.loads(audit_trail.snapshot_json)
 
@@ -229,9 +297,15 @@ def test_commit_payload_review_trace_keeps_legacy_validation_log_ids_through_con
         "deprecated": True,
     }
     assert [row["queue_item_id"] for row in payload["review_trace"]["canonical"]["runtime_links"]] == [
-        "RQ-0001",
-        "RQ-0002",
+        link.queue_item_id for link in links
     ]
+    trace_applied_ids = [
+        row["applied_id"]
+        for row in payload["review_trace"]["canonical"]["applied_results"]
+    ]
+    assert set(trace_applied_ids) == set(applied_result_ids)
+    for applied_id in trace_applied_ids:
+        assert_runtime_id(applied_id, "APP")
     assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
 
 
@@ -395,12 +469,13 @@ def test_validation_log_status_does_not_override_review_event_projection():
         submission.sub_id,
         reviewer_id="buyer-admin@local",
     )
-    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0001").one()
+    material_link = runtime_links_for_submission(session, submission)[0]
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id=material_link.queue_item_id).one()
     validation_log.status = "RFI_PENDING"
     session.commit()
 
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
-    queue_item = service.get_review_queue_item("AR-0001", "RQ-0001")
+    queue_item = service.get_review_queue_item(material_link.analysis_run_id, material_link.queue_item_id)
 
     assert ReviewQueueService.from_validation_log(validation_log)["queue_status"] == "RFI_PENDING"
     assert queue_item["review_status"] == "HUMAN_CONFIRMED"
@@ -415,7 +490,8 @@ def test_governance_review_queue_labels_validation_log_status_as_bridge_state():
         submission.sub_id,
         reviewer_id="buyer-admin@local",
     )
-    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0001").one()
+    material_link = runtime_links_for_submission(session, submission)[0]
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id=material_link.queue_item_id).one()
     validation_log.status = "RFI_PENDING"
     session.commit()
     app = FastAPI()
@@ -427,7 +503,7 @@ def test_governance_review_queue_labels_validation_log_status_as_bridge_state():
     response = client.get("/api/governance/review-queue")
 
     assert response.status_code == 200
-    item = next(row for row in response.json()["items"] if row["queue_item_id"] == "RQ-0001")
+    item = next(row for row in response.json()["items"] if row["queue_item_id"] == material_link.queue_item_id)
     assert item["bridge_status"] == "RFI_PENDING"
     assert item["bridge_status_source"] == "validation_log"
     assert item["review_status"] == "HUMAN_CONFIRMED"
@@ -443,7 +519,8 @@ def test_governance_review_queue_keeps_closed_bridge_status_separate_from_runtim
         submission.sub_id,
         reviewer_id="buyer-admin@local",
     )
-    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0001").one()
+    material_link = runtime_links_for_submission(session, submission)[0]
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id=material_link.queue_item_id).one()
     validation_log.status = "CLOSED"
     session.commit()
 
@@ -456,7 +533,7 @@ def test_governance_review_queue_keeps_closed_bridge_status_separate_from_runtim
     response = client.get("/api/governance/review-queue")
 
     assert response.status_code == 200
-    item = next(row for row in response.json()["items"] if row["queue_item_id"] == "RQ-0001")
+    item = next(row for row in response.json()["items"] if row["queue_item_id"] == material_link.queue_item_id)
     assert item["queue_status"] == "CLOSED"
     assert item["bridge_status"] == "CLOSED"
     assert item["bridge_status_source"] == "validation_log"
@@ -507,11 +584,16 @@ def test_reject_submission_records_rfi_review_events_for_linked_validation_logs(
         reviewer_id="buyer-admin@local",
     )
 
-    events = session.query(AnalysisReviewEvent).order_by(AnalysisReviewEvent.review_event_id).all()
-    assert [event.review_event_id for event in events] == ["REV-0001", "REV-0002"]
+    links = runtime_links_for_submission(session, submission)
+    material_link, power_link = links
+
+    events = session.query(AnalysisReviewEvent).all()
+    assert len(events) == 2
+    for event in events:
+        assert_runtime_id(event.review_event_id, "REV")
     assert {event.synthetic_bundle_id for event in events} == {"pcf_runtime"}
-    assert {event.analysis_run_id for event in events} == {"AR-0001"}
-    assert {event.queue_item_id for event in events} == {"RQ-0001", "RQ-0002"}
+    assert {event.analysis_run_id for event in events} == {material_link.analysis_run_id}
+    assert {event.queue_item_id for event in events} == {link.queue_item_id for link in links}
     assert {event.reviewer_id for event in events} == {"buyer-admin@local"}
     assert {event.action for event in events} == {"REJECT_SUBMISSION"}
     assert {event.review_status for event in events} == {"NEEDS_EVIDENCE"}
@@ -520,18 +602,18 @@ def test_reject_submission_records_rfi_review_events_for_linked_validation_logs(
     assert session.query(AnalysisAppliedResult).count() == 0
 
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
-    queue_items = service.list_review_queue_items("AR-0001")
+    queue_items = service.list_review_queue_items(material_link.analysis_run_id)
     assert {item["review_status"] for item in queue_items} == {"NEEDS_EVIDENCE"}
     assert {item["resolution_status"] for item in queue_items} == {"RFI_PENDING"}
 
-    material_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0001")
+    material_comparison = service.get_review_queue_comparison(material_link.analysis_run_id, material_link.queue_item_id)
     assert material_comparison["final_value"] == ""
     assert material_comparison["applied_policy"] == ""
     assert material_comparison["review_status"] == "NEEDS_EVIDENCE"
     assert material_comparison["resolution_status"] == "RFI_PENDING"
     assert material_comparison["difference_type"] == "UNRESOLVED"
 
-    power_comparison = service.get_review_queue_comparison("AR-0001", "RQ-0002")
+    power_comparison = service.get_review_queue_comparison(power_link.analysis_run_id, power_link.queue_item_id)
     assert power_comparison["final_value"] == ""
     assert power_comparison["applied_policy"] == ""
     assert power_comparison["review_status"] == "NEEDS_EVIDENCE"
@@ -547,7 +629,8 @@ def test_governance_review_queue_comparison_route_resolves_linked_validation_log
         submission.sub_id,
         reviewer_id="buyer-admin@local",
     )
-    validation_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0002").one()
+    power_link = runtime_links_for_submission(session, submission)[1]
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id=power_link.queue_item_id).one()
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_db] = lambda: session
@@ -560,8 +643,8 @@ def test_governance_review_queue_comparison_route_resolves_linked_validation_log
     comparison = response.json()
     assert comparison["review_item_id"] == validation_log.log_id
     assert comparison["sub_id"] == submission.sub_id
-    assert comparison["analysis_run_id"] == "AR-0001"
-    assert comparison["queue_item_id"] == "RQ-0002"
+    assert comparison["analysis_run_id"] == power_link.analysis_run_id
+    assert comparison["queue_item_id"] == power_link.queue_item_id
     assert comparison["initial_value"] == "12000.0"
     assert comparison["final_value"] == "12000.0"
     assert comparison["applied_policy"] == "ACCEPT_INITIAL"
@@ -592,9 +675,10 @@ def test_approve_submission_uses_analysis_resolution_command_for_linked_logs(mon
         reviewer_id="buyer-admin@local",
     )
 
-    assert [call["queue_item_id"] for call in calls] == ["RQ-0001", "RQ-0002"]
+    links = runtime_links_for_submission(session, submission)
+    assert [call["queue_item_id"] for call in calls] == [link.queue_item_id for link in links]
     assert {call["bundle_id"] for call in calls} == {"pcf_runtime"}
-    assert {call["analysis_run_id"] for call in calls} == {"AR-0001"}
+    assert {call["analysis_run_id"] for call in calls} == {links[0].analysis_run_id}
     assert {call["command"]["action"] for call in calls} == {"APPROVE_SUBMISSION"}
     assert {call["command"]["review_status"] for call in calls} == {"HUMAN_CONFIRMED"}
     assert {call["command"]["resolution_status"] for call in calls} == {"RESOLVED"}
@@ -627,7 +711,8 @@ def test_reject_submission_uses_analysis_resolution_command_without_applied_resu
         reviewer_id="buyer-admin@local",
     )
 
-    assert [call["queue_item_id"] for call in calls] == ["RQ-0001", "RQ-0002"]
+    links = runtime_links_for_submission(session, submission)
+    assert [call["queue_item_id"] for call in calls] == [link.queue_item_id for link in links]
     assert {call["bundle_id"] for call in calls} == {"pcf_runtime"}
     assert {call["command"]["action"] for call in calls} == {"REJECT_SUBMISSION"}
     assert {call["command"]["review_status"] for call in calls} == {"NEEDS_EVIDENCE"}
@@ -639,7 +724,7 @@ def test_reject_submission_uses_analysis_resolution_command_without_applied_resu
 def test_approve_submission_rolls_back_when_linked_analysis_queue_item_is_missing():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
-    stale_link = session.query(SubmissionAnalysisQueueLink).filter_by(queue_item_id="RQ-0002").one()
+    stale_link = runtime_links_for_submission(session, submission)[1]
     stale_link.queue_item_id = "RQ-MISSING"
     session.commit()
 
@@ -700,6 +785,31 @@ def create_pcf_runtime_submission(session):
     return submission
 
 
+def runtime_links_for_submission(session, submission):
+    return (
+        session.query(SubmissionAnalysisQueueLink)
+        .filter(SubmissionAnalysisQueueLink.sub_id == submission.sub_id)
+        .order_by(SubmissionAnalysisQueueLink.link_id)
+        .all()
+    )
+
+
+def applied_results_for_links(session, links):
+    results = []
+    for link in links:
+        results.extend(
+            session.query(AnalysisAppliedResult)
+            .filter(
+                AnalysisAppliedResult.synthetic_bundle_id == link.synthetic_bundle_id,
+                AnalysisAppliedResult.analysis_run_id == link.analysis_run_id,
+                AnalysisAppliedResult.queue_item_id == link.queue_item_id,
+            )
+            .order_by(AnalysisAppliedResult.applied_at, AnalysisAppliedResult.applied_id)
+            .all()
+        )
+    return results
+
+
 def make_session():
     engine = create_engine(
         "sqlite://",
@@ -709,6 +819,10 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
 
 
 def fake_buyer_user():

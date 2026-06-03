@@ -15,6 +15,7 @@ from services.analysis_review_transition_rules import (
     AnalysisReviewTransitionRule,
     load_analysis_review_transition_rules,
 )
+from services.runtime_id_generation import generate_unique_runtime_id
 
 
 class InvalidAnalysisReviewTransition(ValueError):
@@ -80,7 +81,12 @@ class AnalysisReviewCommandService:
             self._validate_review_event_command(event)
             review_event = AnalysisReviewEvent(
                 synthetic_bundle_id=self._required_bundle_id(),
-                review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
+                review_event_id=generate_unique_runtime_id(
+                    self.db,
+                    AnalysisReviewEvent,
+                    "review_event_id",
+                    "REV",
+                ),
                 analysis_run_id=analysis_run_id,
                 queue_item_id=queue_item_id,
                 reviewer_id=event.reviewer_id,
@@ -110,7 +116,12 @@ class AnalysisReviewCommandService:
 
             applied_result = AnalysisAppliedResult(
                 synthetic_bundle_id=self._required_bundle_id(),
-                applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
+                applied_id=generate_unique_runtime_id(
+                    self.db,
+                    AnalysisAppliedResult,
+                    "applied_id",
+                    "APP",
+                ),
                 review_event_id=review_event.review_event_id,
                 analysis_run_id=analysis_run_id,
                 queue_item_id=queue_item_id,
@@ -139,7 +150,12 @@ class AnalysisReviewCommandService:
             self._validate_resolution_command(command)
             review_event = AnalysisReviewEvent(
                 synthetic_bundle_id=self._required_bundle_id(),
-                review_event_id=f"REV-{self._next_scoped_sequence(AnalysisReviewEvent, 'review_event_id', 'REV'):04d}",
+                review_event_id=generate_unique_runtime_id(
+                    self.db,
+                    AnalysisReviewEvent,
+                    "review_event_id",
+                    "REV",
+                ),
                 analysis_run_id=analysis_run_id,
                 queue_item_id=queue_item_id,
                 reviewer_id=command.reviewer_id,
@@ -161,7 +177,12 @@ class AnalysisReviewCommandService:
                     )
                 applied_result = AnalysisAppliedResult(
                     synthetic_bundle_id=self._required_bundle_id(),
-                    applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
+                    applied_id=generate_unique_runtime_id(
+                        self.db,
+                        AnalysisAppliedResult,
+                        "applied_id",
+                        "APP",
+                    ),
                     review_event_id=review_event.review_event_id,
                     analysis_run_id=analysis_run_id,
                     queue_item_id=queue_item_id,
@@ -223,7 +244,7 @@ class AnalysisReviewCommandService:
                 AnalysisReviewEvent.analysis_run_id == queue_item.analysis_run_id,
                 AnalysisReviewEvent.queue_item_id == queue_item.queue_item_id,
             )
-            .order_by(AnalysisReviewEvent.review_event_id.desc())
+            .order_by(AnalysisReviewEvent.created_at.desc(), AnalysisReviewEvent.review_event_id.desc())
             .first()
         )
 
@@ -285,15 +306,3 @@ class AnalysisReviewCommandService:
                 self.db.refresh(row)
             return
         self.db.flush()
-
-    def _next_scoped_sequence(self, entity: type, id_attribute: str, prefix: str) -> int:
-        max_sequence = 0
-        id_prefix = f"{prefix}-"
-        for row in self._scoped(self.db.query(entity)).all():
-            value = str(getattr(row, id_attribute))
-            if not value.startswith(id_prefix):
-                continue
-            sequence_text = value.removeprefix(id_prefix)
-            if sequence_text.isdigit():
-                max_sequence = max(max_sequence, int(sequence_text))
-        return max_sequence + 1

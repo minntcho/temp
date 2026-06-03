@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from services.x_resolution_service import (
 
 def test_x_resolution_tasks_route_lists_pending_material_tasks():
     session = make_session()
-    seed_material_x_resolution_task(session)
+    seeded_task = seed_material_x_resolution_task(session)
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_current_user] = fake_buyer_user
     client = TestClient(app)
@@ -40,11 +41,14 @@ def test_x_resolution_tasks_route_lists_pending_material_tasks():
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
+    assert_runtime_id(seeded_task.task_id, "XRT")
+    assert_runtime_id(seeded_task.analysis_run_id, "AR")
+    assert_runtime_id(seeded_task.queue_item_id, "RQ")
     assert response.json() == {
         "items": [
             {
                 "synthetic_bundle_id": "pcf_runtime",
-                "task_id": "XRT-0001",
+                "task_id": seeded_task.task_id,
                 "x_type": "material",
                 "raw_value": "mystery laminate",
                 "target_governance_id_type": "material_id",
@@ -56,8 +60,8 @@ def test_x_resolution_tasks_route_lists_pending_material_tasks():
                 "review_status": "pending",
                 "apply_status": "not_applied",
                 "impact_level": "medium",
-                "analysis_run_id": "AR-0001",
-                "queue_item_id": "RQ-0001",
+                "analysis_run_id": seeded_task.analysis_run_id,
+                "queue_item_id": seeded_task.queue_item_id,
                 "validation_log_id": 1,
                 "created_at": "2026-06-01T10:00:00",
             }
@@ -67,20 +71,20 @@ def test_x_resolution_tasks_route_lists_pending_material_tasks():
 
 def test_x_resolution_packet_route_builds_material_decision_packet():
     session = make_session()
-    seed_material_x_resolution_task(session)
+    seeded_task = seed_material_x_resolution_task(session)
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_current_user] = fake_buyer_user
     client = TestClient(app)
 
     try:
-        response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+        response = client.get(f"/api/x-resolution/tasks/{seeded_task.task_id}/packet?bundle_id=pcf_runtime")
     finally:
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
     packet = response.json()
     assert len(packet["packet_hash"]) == 64
-    assert packet["task"]["task_id"] == "XRT-0001"
+    assert packet["task"]["task_id"] == seeded_task.task_id
     assert packet["task"]["x_type"] == "material"
     assert packet["raw_input"] == {
         "raw_value": "mystery laminate",
@@ -93,9 +97,9 @@ def test_x_resolution_packet_route_builds_material_decision_packet():
         "candidate_count": 0,
         "ai_recommendation": "recommended",
     }
-    assert packet["analysis_queue_item"]["queue_item_id"] == "RQ-0001"
+    assert packet["analysis_queue_item"]["queue_item_id"] == seeded_task.queue_item_id
     assert packet["analysis_queue_item"]["review_status"] == "UNREVIEWED"
-    assert packet["initial_result"]["initial_result_id"] == "IAR-0001"
+    assert_runtime_id(packet["initial_result"]["initial_result_id"], "IAR")
     assert packet["initial_result"]["raw_value"] == "mystery laminate"
     assert packet["review_item"]["field_path"] == "activity_data.raw_input"
     assert packet["review_item"]["admin_action"] == "request_evidence"
@@ -112,7 +116,7 @@ def test_x_resolution_packet_route_builds_material_decision_packet():
 
 def test_material_x_resolution_task_stores_packet_input_snapshot():
     session = make_session()
-    seed_material_x_resolution_task(session)
+    seeded_task = seed_material_x_resolution_task(session)
 
     task = session.query(XResolutionTask).one()
     snapshot = stored_packet_input_snapshot(task)
@@ -121,7 +125,7 @@ def test_material_x_resolution_task_stores_packet_input_snapshot():
     assert task.input_snapshot_json is not None
     assert snapshot is not None
     assert task.input_snapshot_hash_sha256 == packet_hash(snapshot)
-    assert snapshot["task"]["task_id"] == "XRT-0001"
+    assert snapshot["task"]["task_id"] == seeded_task.task_id
     assert snapshot["task"]["validation_log_id"] == 1
     assert "ai_request_status" not in snapshot["task"]
     assert "review_status" not in snapshot["task"]
@@ -209,7 +213,7 @@ def test_x_resolution_packet_route_prefers_stored_snapshot_after_bridge_payload_
     client = TestClient(app)
 
     try:
-        response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+        response = client.get(f"/api/x-resolution/tasks/{task.task_id}/packet?bundle_id=pcf_runtime")
     finally:
         app.dependency_overrides.clear()
 
@@ -250,7 +254,7 @@ def test_x_resolution_packet_route_rejects_unsnapshotted_legacy_tasks():
     client = TestClient(app)
 
     try:
-        response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+        response = client.get(f"/api/x-resolution/tasks/{task.task_id}/packet?bundle_id=pcf_runtime")
     finally:
         app.dependency_overrides.clear()
 
@@ -260,25 +264,25 @@ def test_x_resolution_packet_route_rejects_unsnapshotted_legacy_tasks():
 
 def test_ai_assist_request_route_records_requester_and_marks_task_queued():
     session = make_session()
-    seed_material_x_resolution_task(session)
+    seeded_task = seed_material_x_resolution_task(session)
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_current_user] = fake_buyer_user
     client = TestClient(app)
 
     try:
         response = client.post(
-            "/api/x-resolution/tasks/XRT-0001/ai-assist-requests?bundle_id=pcf_runtime",
+            f"/api/x-resolution/tasks/{seeded_task.task_id}/ai-assist-requests?bundle_id=pcf_runtime",
             json={"purpose": "new_governance_candidate_packet"},
         )
         tasks_response = client.get("/api/x-resolution/tasks?bundle_id=pcf_runtime")
-        packet_response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+        packet_response = client.get(f"/api/x-resolution/tasks/{seeded_task.task_id}/packet?bundle_id=pcf_runtime")
     finally:
         app.dependency_overrides.clear()
 
     assert response.status_code == 201
     payload = response.json()
-    assert payload["request_id"] == "AIR-0001"
-    assert payload["task_id"] == "XRT-0001"
+    assert_runtime_id(payload["request_id"], "AIR")
+    assert payload["task_id"] == seeded_task.task_id
     assert payload["target_type"] == "x_resolution_task"
     assert payload["purpose"] == "new_governance_candidate_packet"
     assert payload["requested_by"] == "buyer-admin@local"
@@ -295,7 +299,7 @@ def test_ai_assist_request_route_records_requester_and_marks_task_queued():
 
 def test_ai_assist_result_route_records_result_without_deciding_task():
     session = make_session()
-    seed_material_x_resolution_task(session)
+    seeded_task = seed_material_x_resolution_task(session)
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_current_user] = fake_buyer_user
     client = TestClient(app)
@@ -316,24 +320,25 @@ def test_ai_assist_result_route_records_result_without_deciding_task():
 
     try:
         request_response = client.post(
-            "/api/x-resolution/tasks/XRT-0001/ai-assist-requests?bundle_id=pcf_runtime",
+            f"/api/x-resolution/tasks/{seeded_task.task_id}/ai-assist-requests?bundle_id=pcf_runtime",
             json={"purpose": "new_governance_candidate_packet"},
         )
+        request_id = request_response.json()["request_id"]
         result_response = client.post(
-            "/api/x-resolution/ai-assist-requests/AIR-0001/result?bundle_id=pcf_runtime",
+            f"/api/x-resolution/ai-assist-requests/{request_id}/result?bundle_id=pcf_runtime",
             json=result_payload,
         )
         tasks_response = client.get("/api/x-resolution/tasks?bundle_id=pcf_runtime")
-        packet_response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+        packet_response = client.get(f"/api/x-resolution/tasks/{seeded_task.task_id}/packet?bundle_id=pcf_runtime")
     finally:
         app.dependency_overrides.clear()
 
     assert request_response.status_code == 201
     assert result_response.status_code == 201
     result = result_response.json()
-    assert result["result_id"] == "AIRR-0001"
-    assert result["request_id"] == "AIR-0001"
-    assert result["task_id"] == "XRT-0001"
+    assert_runtime_id(result["result_id"], "AIRR")
+    assert result["request_id"] == request_id
+    assert result["task_id"] == seeded_task.task_id
     assert result["recommended_action"] == "recommend_request_evidence"
     assert result["candidate_ranking"] == []
     assert result["evidence_backed_findings"] == result_payload["evidence_backed_findings"]
@@ -399,6 +404,11 @@ def seed_material_x_resolution_task(session):
         validation_logs=validation_logs,
     )
     session.commit()
+    return session.query(XResolutionTask).one()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
 
 
 def make_session():

@@ -13,6 +13,7 @@ from database.models import (
     SubmissionAnalysisQueueLink,
 )
 from services.review_queue_service import ReviewQueueService
+from services.runtime_id_generation import generate_unique_runtime_id
 
 ANALYSIS_RUNTIME_BUNDLE_ID_ENV = "ANALYSIS_RUNTIME_BUNDLE_ID"
 ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
@@ -36,7 +37,7 @@ class AnalysisRuntimeService:
             review_items = ReviewQueueService.build_mock_review_items(payload)
         created_at = utc_timestamp()
 
-        analysis_run_id = f"AR-{next_scoped_sequence(db, resolved_bundle_id, AnalysisRun, 'analysis_run_id', 'AR'):04d}"
+        analysis_run_id = generate_unique_runtime_id(db, AnalysisRun, "analysis_run_id", "AR")
         analysis_run = AnalysisRun(
             synthetic_bundle_id=resolved_bundle_id,
             analysis_run_id=analysis_run_id,
@@ -49,26 +50,19 @@ class AnalysisRuntimeService:
         )
         db.add(analysis_run)
 
-        next_initial_sequence = next_scoped_sequence(
-            db,
-            resolved_bundle_id,
-            InitialAnalysisResult,
-            "initial_result_id",
-            "IAR",
-        )
-        next_queue_sequence = next_scoped_sequence(
-            db,
-            resolved_bundle_id,
-            AnalysisReviewQueueItem,
-            "queue_item_id",
-            "RQ",
-        )
-
         for review_item in review_items:
-            initial_result_id = f"IAR-{next_initial_sequence:04d}"
-            queue_item_id = f"RQ-{next_queue_sequence:04d}"
-            next_initial_sequence += 1
-            next_queue_sequence += 1
+            initial_result_id = generate_unique_runtime_id(
+                db,
+                InitialAnalysisResult,
+                "initial_result_id",
+                "IAR",
+            )
+            queue_item_id = generate_unique_runtime_id(
+                db,
+                AnalysisReviewQueueItem,
+                "queue_item_id",
+                "RQ",
+            )
 
             target_id = target_id_for(activity.act_id, review_item)
             auto_status = auto_status_for(review_item)
@@ -135,25 +129,6 @@ class AnalysisRuntimeService:
             or os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV)
             or DEFAULT_ANALYSIS_RUNTIME_BUNDLE_ID
         )
-
-
-def next_scoped_sequence(
-    db: Session,
-    bundle_id: str,
-    entity: type,
-    id_attribute: str,
-    prefix: str,
-) -> int:
-    max_sequence = 0
-    id_prefix = f"{prefix}-"
-    for row in db.query(entity).filter(entity.synthetic_bundle_id == bundle_id).all():
-        value = str(getattr(row, id_attribute))
-        if not value.startswith(id_prefix):
-            continue
-        sequence_text = value.removeprefix(id_prefix)
-        if sequence_text.isdigit():
-            max_sequence = max(max_sequence, int(sequence_text))
-    return max_sequence + 1
 
 
 def target_id_for(activity_id: int, review_item: dict[str, Any]) -> str:

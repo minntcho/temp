@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from database.models import AcceptedEmission, Submission
 from services.accepted_emission_eligibility_service import AcceptedEmissionEligibilityService
+from services.runtime_id_generation import generate_unique_runtime_id
 
 
 class AcceptedEmissionPromotionError(ValueError):
@@ -39,7 +40,12 @@ class AcceptedEmissionCommandService:
                 raise AcceptedEmissionPromotionError(str(eligibility["reason"]))
 
             accepted_emission = AcceptedEmission(
-                accepted_emission_id=AcceptedEmissionCommandService._next_id(db),
+                accepted_emission_id=generate_unique_runtime_id(
+                    db,
+                    AcceptedEmission,
+                    "accepted_emission_id",
+                    "AE",
+                ),
                 sub_id=submission.sub_id,
                 product_id=submission.product_id,
                 company_id=submission.company_id,
@@ -65,16 +71,6 @@ class AcceptedEmissionCommandService:
         except Exception:
             db.rollback()
             raise
-
-    @staticmethod
-    def _next_id(db: Session) -> str:
-        max_sequence = 0
-        for row in db.query(AcceptedEmission).all():
-            value = str(row.accepted_emission_id)
-            if value.startswith("AE-") and value.removeprefix("AE-").isdigit():
-                max_sequence = max(max_sequence, int(value.removeprefix("AE-")))
-        return f"AE-{max_sequence + 1:04d}"
-
 
 def accepted_emission_to_dict(row: AcceptedEmission) -> dict[str, int | float | str | dict[str, int | bool | str]]:
     return {

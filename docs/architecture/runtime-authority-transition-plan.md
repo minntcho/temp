@@ -202,6 +202,11 @@ Current committed payload trace identity boundary:
 |---|---|---|
 | `docs/superpowers/plans/2026-06-03-review-trace-identity-contract.md` / `AnalysisAppliedResult.review_event_id` | Separates committed integrity trace ids from review queue projection shape. Historical `pcf_committed_payload.v1` carries top-level `review_trace.validation_log_ids`; current `pcf_committed_payload.v2` puts runtime links and applied-result-to-review-event linkage under canonical trace, with legacy validation ids isolated under `legacy_bridge`. | Keep v1 verification compatible through stored-schema dispatch. Remove legacy validation ids only after committed payload hashes no longer include them and historical compatibility has an explicit retirement path; do not infer historical links. |
 
+Runtime commit hashes are execution-bound. Random runtime IDs are part of the
+committed v2 trace, so live re-execution of the same input is not expected to
+produce the same hash. Synthetic and replay artifacts may keep deterministic IDs
+as a separate fixture contract.
+
 ## Current Code Mapping
 
 | Surface | Current role | Target direction | Near-term treatment |

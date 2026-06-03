@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -363,8 +364,10 @@ def test_analysis_runtime_write_routes_ignore_legacy_artifact_source(monkeypatch
         )
 
         assert response.status_code == 201
-        assert response.json()["reviewer_id"] == "admin@local"
-        assert session.query(AnalysisReviewEvent).filter_by(review_event_id="REV-0001").one()
+        created = response.json()
+        assert created["reviewer_id"] == "admin@local"
+        assert_runtime_id(created["review_event_id"], "REV")
+        assert session.query(AnalysisReviewEvent).filter_by(review_event_id=created["review_event_id"]).one()
 
 
 def test_analysis_runtime_read_routes_ignore_runtime_artifact_source(monkeypatch):
@@ -416,7 +419,7 @@ def test_analysis_runtime_write_routes_ignore_runtime_artifact_source(monkeypatc
         )
 
         assert response.status_code == 201
-        assert response.json()["review_event_id"] == "REV-0001"
+        assert_runtime_id(response.json()["review_event_id"], "REV")
 
 
 def test_analysis_replay_routes_return_artifacts_without_legacy_read_source(monkeypatch):
@@ -589,7 +592,7 @@ def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
         )
         assert create_response.status_code == 201
         created = create_response.json()
-        assert created["review_event_id"] == "REV-0001"
+        assert_runtime_id(created["review_event_id"], "REV")
         assert created["queue_item_id"] == "RQ-0005"
 
         list_response = client.get("/api/analysis-runs/AR-0002/review-queue/RQ-0005/review-events")
@@ -612,7 +615,7 @@ def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
             },
         )
         assert apply_response.status_code == 201
-        assert apply_response.json()["applied_id"] == "APP-0001"
+        assert_runtime_id(apply_response.json()["applied_id"], "APP")
         assert apply_response.json()["initial_result_id"] == "IAR-0006"
 
         comparison_response = client.get("/api/analysis-runs/AR-0002/review-queue/RQ-0005/comparison")
@@ -652,9 +655,9 @@ def test_analysis_run_write_routes_default_to_db_projection(monkeypatch):
 
         assert response.status_code == 201
         created = response.json()
-        assert created["review_event_id"] == "REV-0001"
+        assert_runtime_id(created["review_event_id"], "REV")
         assert created["reviewer_id"] == "admin@local"
-        assert session.query(AnalysisReviewEvent).filter_by(review_event_id="REV-0001").one()
+        assert session.query(AnalysisReviewEvent).filter_by(review_event_id=created["review_event_id"]).one()
 
 
 def test_analysis_run_db_review_event_route_uses_authenticated_reviewer_identity(monkeypatch):
@@ -798,8 +801,8 @@ def test_analysis_run_db_resolve_route_records_review_and_apply_in_one_request(m
 
         assert response.status_code == 201
         resolved = response.json()
-        assert resolved["review_event"]["review_event_id"] == "REV-0001"
-        assert resolved["applied_result"]["applied_id"] == "APP-0001"
+        assert_runtime_id(resolved["review_event"]["review_event_id"], "REV")
+        assert_runtime_id(resolved["applied_result"]["applied_id"], "APP")
         assert session.query(AnalysisReviewEvent).count() == 1
         assert session.query(AnalysisAppliedResult).count() == 1
 
@@ -1078,6 +1081,10 @@ def fake_tier0_user(email: str = "admin@local"):
     user = User()
     user.email = email
     return user
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
 
 
 def fail_if_db_session_is_used():

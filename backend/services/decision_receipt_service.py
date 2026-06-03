@@ -12,6 +12,7 @@ from database.models import (
     RollupSnapshotStatusEvent,
 )
 from services.integrity_commit_service import canonical_hash
+from services.runtime_id_generation import generate_unique_runtime_id
 
 
 ROLLUP_PUBLISH_ACTION = "rollup_snapshot.publish"
@@ -60,7 +61,12 @@ class DecisionReceiptService:
             status_event=status_event,
         )
         receipt = DecisionReceipt(
-            decision_receipt_id=DecisionReceiptService._next_id(db),
+            decision_receipt_id=generate_unique_runtime_id(
+                db,
+                DecisionReceipt,
+                "decision_receipt_id",
+                "DR",
+            ),
             status_event_id=status_event.event_id,
             action=ROLLUP_PUBLISH_ACTION,
             subject_type="RollupSnapshot",
@@ -109,7 +115,11 @@ class DecisionReceiptService:
                 RollupSnapshotItem.accepted_emission_id == AcceptedEmission.accepted_emission_id,
             )
             .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
-            .order_by(RollupSnapshotItem.snapshot_item_id)
+            .order_by(
+                RollupSnapshotItem.product_id,
+                RollupSnapshotItem.bom_edge_id,
+                RollupSnapshotItem.accepted_emission_id,
+            )
             .all()
         )
         return {
@@ -146,12 +156,3 @@ class DecisionReceiptService:
             },
             "status_event_id": status_event.event_id,
         }
-
-    @staticmethod
-    def _next_id(db: Session) -> str:
-        max_sequence = 0
-        for row in db.query(DecisionReceipt).all():
-            value = str(row.decision_receipt_id)
-            if value.startswith("DR-") and value.removeprefix("DR-").isdigit():
-                max_sequence = max(max_sequence, int(value.removeprefix("DR-")))
-        return f"DR-{max_sequence + 1:04d}"

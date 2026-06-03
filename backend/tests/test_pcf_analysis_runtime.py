@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -49,24 +50,28 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     )
 
     assert response.status_code == 200
-    assert response.json()["data"]["analysis_run_id"] == "AR-0001"
+    analysis_run_id = response.json()["data"]["analysis_run_id"]
+    assert_runtime_id(analysis_run_id, "AR")
     assert session.query(ValidationLog).count() == 2
     assert session.query(SubmissionAnalysisQueueLink).count() == 2
 
     analysis_run = session.query(AnalysisRun).one()
     assert analysis_run.synthetic_bundle_id == "pcf_runtime"
-    assert analysis_run.analysis_run_id == "AR-0001"
+    assert analysis_run.analysis_run_id == analysis_run_id
     assert analysis_run.artifact_run_id == "pcf-submission-1"
     assert analysis_run.profile_name == "pcf_submission"
     assert analysis_run.input_source == "pcf_calculate"
     assert analysis_run.status == "COMPLETED"
 
     initial_results = session.query(InitialAnalysisResult).order_by(InitialAnalysisResult.initial_result_id).all()
-    assert [row.initial_result_id for row in initial_results] == ["IAR-0001", "IAR-0002"]
+    assert len(initial_results) == 2
+    assert {row.initial_result_id for row in initial_results}
+    for row in initial_results:
+        assert_runtime_id(row.initial_result_id, "IAR")
     assert {row.reason_code for row in initial_results} == {"evidence_required", "numeric_outlier"}
 
     material_result = next(row for row in initial_results if row.reason_code == "evidence_required")
-    assert material_result.analysis_run_id == "AR-0001"
+    assert material_result.analysis_run_id == analysis_run_id
     assert material_result.target_type == "activity_data"
     assert material_result.target_id == "ACT-1:activity_data.raw_input"
     assert material_result.metric == "activity_data.raw_input"
@@ -74,7 +79,9 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     assert material_result.auto_status == "AUTO_BLOCKED"
 
     queue_items = session.query(AnalysisReviewQueueItem).order_by(AnalysisReviewQueueItem.queue_item_id).all()
-    assert [row.queue_item_id for row in queue_items] == ["RQ-0001", "RQ-0002"]
+    assert len(queue_items) == 2
+    for row in queue_items:
+        assert_runtime_id(row.queue_item_id, "RQ")
     assert {row.item_type for row in queue_items} == {"MATERIAL_REVIEW", "ANOMALY_REVIEW"}
     assert {row.review_status for row in queue_items} == {"UNREVIEWED"}
     assert {row.resolution_status for row in queue_items} == {"OPEN"}
@@ -91,11 +98,11 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     direct_links_by_field = {row.field_path: row for row in direct_links}
 
     assert {row.synthetic_bundle_id for row in validation_logs} == {"pcf_runtime"}
-    assert {row.analysis_run_id for row in validation_logs} == {"AR-0001"}
+    assert {row.analysis_run_id for row in validation_logs} == {analysis_run_id}
     assert {row.sub_id for row in direct_links} == {1}
     assert {row.act_id for row in direct_links} == {1}
     assert {row.synthetic_bundle_id for row in direct_links} == {"pcf_runtime"}
-    assert {row.analysis_run_id for row in direct_links} == {"AR-0001"}
+    assert {row.analysis_run_id for row in direct_links} == {analysis_run_id}
     assert {row.source for row in direct_links} == {"pcf_runtime"}
     assert set(direct_links_by_field) == {"activity_data.raw_input", "activity_data.total_power"}
     assert (
@@ -127,7 +134,7 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     assert len(x_tasks) == 1
     material_task = x_tasks[0]
     assert material_task.synthetic_bundle_id == "pcf_runtime"
-    assert material_task.task_id == "XRT-0001"
+    assert_runtime_id(material_task.task_id, "XRT")
     assert material_task.x_type == "material"
     assert material_task.raw_value == "mystery laminate"
     assert material_task.target_governance_id_type == "material_id"
@@ -139,7 +146,7 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     assert material_task.review_status == "pending"
     assert material_task.apply_status == "not_applied"
     assert material_task.impact_level == "medium"
-    assert material_task.analysis_run_id == "AR-0001"
+    assert material_task.analysis_run_id == analysis_run_id
     assert material_task.queue_item_id == queue_items_by_metric["activity_data.raw_input"].queue_item_id
     assert material_task.validation_log_id == validation_logs_by_field["activity_data.raw_input"].log_id
     assert material_task.input_snapshot_schema_version == "x_resolution_packet_input_snapshot.v1"
@@ -196,3 +203,7 @@ def fake_supplier_user():
         company = Company()
 
     return User()
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)

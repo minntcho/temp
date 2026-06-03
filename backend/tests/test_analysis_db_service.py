@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from database.connection import Base
 from database.models import AnalysisAppliedResult, AnalysisReviewEvent, InitialAnalysisResult
+import services.runtime_id_generation as runtime_id_generation
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_review_command_service import (
@@ -105,8 +107,9 @@ def test_analysis_review_command_service_appends_review_events_and_projects_queu
             ),
         )
 
+        assert_runtime_id(event["review_event_id"], "REV")
         assert event == {
-            "review_event_id": "REV-0001",
+            "review_event_id": event["review_event_id"],
             "analysis_run_id": "AR-0002",
             "queue_item_id": "RQ-0005",
             "reviewer_id": "admin@local",
@@ -208,7 +211,7 @@ def test_analysis_review_command_service_appends_applied_result_and_builds_compa
         read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
         command_service = AnalysisReviewCommandService(session, bundle_id="anomaly_mvp_v1_seed_1")
 
-        command_service.append_review_event(
+        event = command_service.append_review_event(
             analysis_run_id="AR-0002",
             queue_item_id="RQ-0005",
             event=ReviewEventCommand(
@@ -233,9 +236,10 @@ def test_analysis_review_command_service_appends_applied_result_and_builds_compa
             ),
         )
 
+        assert_runtime_id(applied["applied_id"], "APP")
         assert applied == {
-            "applied_id": "APP-0001",
-            "review_event_id": "REV-0001",
+            "applied_id": applied["applied_id"],
+            "review_event_id": event["review_event_id"],
             "analysis_run_id": "AR-0002",
             "queue_item_id": "RQ-0005",
             "initial_result_id": "IAR-0006",
@@ -257,7 +261,7 @@ def test_analysis_review_command_service_appends_applied_result_and_builds_compa
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
 
 
-def test_analysis_review_command_service_continues_ids_after_existing_runtime_records():
+def test_analysis_review_command_service_does_not_reuse_existing_runtime_record_ids():
     with tempfile.TemporaryDirectory() as tmpdir:
         session = make_session()
         import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
@@ -280,6 +284,7 @@ def test_analysis_review_command_service_continues_ids_after_existing_runtime_re
             AnalysisAppliedResult(
                 synthetic_bundle_id="anomaly_mvp_v1_seed_1",
                 applied_id="APP-0003",
+                review_event_id="REV-0003",
                 analysis_run_id="AR-0002",
                 queue_item_id="RQ-0005",
                 initial_result_id="IAR-0006",
@@ -317,9 +322,11 @@ def test_analysis_review_command_service_continues_ids_after_existing_runtime_re
             ),
         )
 
-        assert event["review_event_id"] == "REV-0004"
-        assert applied["applied_id"] == "APP-0004"
-        assert applied["review_event_id"] == "REV-0004"
+        assert_runtime_id(event["review_event_id"], "REV")
+        assert_runtime_id(applied["applied_id"], "APP")
+        assert event["review_event_id"] != "REV-0003"
+        assert applied["applied_id"] != "APP-0003"
+        assert applied["review_event_id"] == event["review_event_id"]
 
 
 def test_analysis_review_command_service_rejects_apply_before_review_resolution():
@@ -411,9 +418,9 @@ def test_analysis_review_command_service_applies_after_resolved_review_event():
             ),
         )
 
-        assert event["review_event_id"] == "REV-0001"
-        assert applied["applied_id"] == "APP-0001"
-        assert applied["review_event_id"] == "REV-0001"
+        assert_runtime_id(event["review_event_id"], "REV")
+        assert_runtime_id(applied["applied_id"], "APP")
+        assert applied["review_event_id"] == event["review_event_id"]
         read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
         comparison = read_service.get_review_queue_comparison("AR-0002", "RQ-0005")
         assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
@@ -512,9 +519,9 @@ def test_analysis_review_command_service_resolves_review_item_with_single_comman
             ),
         )
 
-        assert result["review_event"]["review_event_id"] == "REV-0001"
-        assert result["applied_result"]["applied_id"] == "APP-0001"
-        assert result["applied_result"]["review_event_id"] == "REV-0001"
+        assert_runtime_id(result["review_event"]["review_event_id"], "REV")
+        assert_runtime_id(result["applied_result"]["applied_id"], "APP")
+        assert result["applied_result"]["review_event_id"] == result["review_event"]["review_event_id"]
         assert result["applied_result"]["initial_result_id"] == "IAR-0006"
 
         read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
@@ -523,6 +530,63 @@ def test_analysis_review_command_service_resolves_review_item_with_single_comman
         assert comparison["resolution_status"] == "RESOLVED"
         assert comparison["final_value"] == "12300"
         assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+
+
+@pytest.mark.parametrize("autocommit", [True, False])
+def test_resolve_review_item_rolls_back_if_applied_runtime_id_generation_fails(monkeypatch, autocommit):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        session = make_session()
+        import_analysis_artifact_bundle(session, generate_analyzed_run(Path(tmpdir)))
+        session.add(
+            AnalysisAppliedResult(
+                synthetic_bundle_id="anomaly_mvp_v1_seed_1",
+                applied_id="APP-cccccccccccccccc",
+                review_event_id="REV-existing",
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                initial_result_id="IAR-0006",
+                applied_value="12200",
+                applied_unit="kWh",
+                applied_policy="CORRECT_VALUE",
+                applied_by="admin@local",
+                applied_at="2026-06-01T10:11:00",
+            )
+        )
+        session.commit()
+        tokens = iter(["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", *(["cccccccccccccccccccccccccccccccc"] * 20)])
+        monkeypatch.setattr(runtime_id_generation, "_uuid_hex", lambda: next(tokens))
+        command_service = AnalysisReviewCommandService(
+            session,
+            bundle_id="anomaly_mvp_v1_seed_1",
+            autocommit=autocommit,
+        )
+
+        with pytest.raises(RuntimeError, match="could not generate unique runtime id for prefix APP"):
+            command_service.resolve_review_item(
+                analysis_run_id="AR-0002",
+                queue_item_id="RQ-0005",
+                command=ResolveReviewItemCommand(
+                    reviewer_id="admin@local",
+                    action="ACCEPT_PROXY",
+                    review_status="ACCEPTED_EXCEPTION",
+                    resolution_status="RESOLVED",
+                    review_reason="proxy_reasonable",
+                    comment="accepted baseline proxy",
+                    created_at="2026-06-01T10:15:00",
+                    applied_result=AppliedResultCommand(
+                        applied_value="12300",
+                        applied_unit="kWh",
+                        applied_policy="ACCEPT_PROXY",
+                        applied_by="admin@local",
+                        applied_at="2026-06-01T10:16:00",
+                    ),
+                ),
+            )
+
+        assert session.query(AnalysisReviewEvent).count() == 0
+        assert [row.applied_id for row in session.query(AnalysisAppliedResult).all()] == [
+            "APP-cccccccccccccccc"
+        ]
 
 
 def test_request_evidence_does_not_allow_applied_result():
@@ -607,3 +671,7 @@ def generate_analyzed_run(tmpdir: Path, *, run_name: str = "anomaly_mvp_v1_seed_
     )
     analyze_injection_batch(run_dir=run_dir, batch_id=batch.batch_id)
     return run_dir
+
+
+def assert_runtime_id(value: str, prefix: str) -> None:
+    assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
