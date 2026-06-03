@@ -117,6 +117,67 @@ def test_review_runtime_context_prefers_direct_submission_analysis_links():
     assert links[0].source == "pcf_runtime"
 
 
+def test_review_runtime_context_enriches_direct_links_with_matching_legacy_ids():
+    session = make_session()
+    submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")
+    session.add(submission)
+    session.flush()
+    activity = ActivityData(sub_id=submission.sub_id, raw_input="material")
+    session.add(activity)
+    session.flush()
+    first_log = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="material",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        queue_item_id="RQ-0001",
+    )
+    duplicate_log = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="material duplicate",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        queue_item_id="RQ-0001",
+    )
+    unlinked_log = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="legacy",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+    )
+    direct_link = SubmissionAnalysisQueueLink(
+        sub_id=submission.sub_id,
+        act_id=activity.act_id,
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        initial_result_id="IAR-0001",
+        queue_item_id="RQ-0001",
+        field_path="activity_data.raw_input",
+        source="pcf_runtime",
+        created_at="2026-06-01T10:00:00",
+    )
+    session.add_all([first_log, duplicate_log, unlinked_log, direct_link])
+    session.commit()
+
+    links = ReviewRuntimeContextService.list_links_for_submission(session, submission.sub_id)
+    legacy_review_item_ids = ReviewRuntimeContextService.list_legacy_review_item_ids_for_submission(
+        session,
+        submission.sub_id,
+    )
+
+    assert len(links) == 1
+    assert links[0].queue_item_id == "RQ-0001"
+    assert links[0].legacy_validation_log_id == first_log.log_id
+    assert legacy_review_item_ids == [first_log.log_id, duplicate_log.log_id, unlinked_log.log_id]
+
+
 def test_review_runtime_context_resolves_legacy_review_item_link_context():
     session = make_session()
     submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")

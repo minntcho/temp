@@ -63,7 +63,7 @@ ReviewRuntimeContextService
 `SubmissionAnalysisQueueLink` is an internal storage detail of this boundary.
 Consumers should not query it directly.
 
-Current link-only consumers:
+Current boundary consumers:
 
 ```text
 AcceptedEmissionEligibilityService
@@ -74,11 +74,19 @@ GovernanceService
 
 Governance review comparison route
 -> ReviewRuntimeContextService.get_legacy_review_item_context()
+
+IntegrityCommitService
+-> ReviewRuntimeContextService.list_links_for_submission()
+-> ReviewRuntimeContextService.list_legacy_review_item_ids_for_submission()
 ```
 
 Accepted-emission eligibility and governance approval/rejection are link-only.
 They need runtime queue item keys so they can verify or update runtime review
 state. They do not need legacy review payload.
+
+Integrity commit payloads are trace consumers. They use runtime links for
+analysis run, queue item, and applied result trace fields, while keeping the
+existing `validation_log_ids` payload field through legacy id context.
 
 The governance comparison route still accepts the legacy `review_item_id`, so
 the context service preserves `legacy_validation_log_id` compatibility while
@@ -101,8 +109,9 @@ source
 ```
 
 `legacy_validation_log_id` remains part of the boundary because current
-governance routes still use legacy review item ids. It is compatibility context,
-not a new authority.
+governance routes and committed payloads still use legacy review item ids. It is
+compatibility context, not a new authority. Direct links may be enriched with a
+matching legacy id when the bridge row still exists.
 
 ## Migration Order
 
@@ -111,10 +120,12 @@ not a new authority.
    `SubmissionAnalysisQueueLink`.
 3. Make the service prefer direct links and keep `ValidationLog` fallback. Done
    for submission-level link lookup.
-4. Move payload consumers to task or review item snapshots.
-5. Retire bridge projection once route/UI compatibility no longer depends on
+4. Route integrity review trace through the context boundary while preserving
+   the committed payload shape. Done.
+5. Move payload consumers to task or review item snapshots.
+6. Retire bridge projection once route/UI compatibility no longer depends on
    `ValidationLog`.
-6. Delete or rename `ValidationLog` only after the deletion registry conditions
+7. Delete or rename `ValidationLog` only after the deletion registry conditions
    are satisfied.
 
 ## Non-Goals
