@@ -6,7 +6,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from database.models import ValidationLog
-from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
+from services.review_queue_projection_service import ReviewQueueProjectionService
+from services.review_runtime_context_service import ReviewRuntimeLink
 
 
 class ReviewQueueService:
@@ -126,56 +127,11 @@ class ReviewQueueService:
         db: Session | None = None,
         runtime_link: ReviewRuntimeLink | None = None,
     ) -> dict[str, Any]:
-        try:
-            item = json.loads(log.rfi_template_draft or "{}")
-        except json.JSONDecodeError:
-            item = {
-                "field_path": "unknown",
-                "raw_value": log.raw_input,
-                "engine": "legacy",
-                "decision": log.status or "open",
-                "candidate_json": [],
-                "confidence": None,
-                "ai_status": "not_run",
-            }
-
-        item["review_item_id"] = log.log_id
-        item["sub_id"] = log.sub_id
-        item["queue_status"] = log.status
-        item["created_at"] = log.created_at.isoformat() if log.created_at else None
-        item["synthetic_bundle_id"] = log.synthetic_bundle_id
-        item["analysis_run_id"] = log.analysis_run_id
-        item["queue_item_id"] = log.queue_item_id
-        item["bridge_status"] = log.status
-        item["bridge_status_source"] = "validation_log"
-        if db is not None:
-            if runtime_link is None:
-                context = ReviewRuntimeContextService.get_legacy_review_item_context(
-                    db,
-                    log.log_id,
-                )
-                runtime_link = context.link if context else None
-            if runtime_link is not None:
-                item.update(ReviewQueueService._runtime_review_projection(db, runtime_link))
-        return item
-
-    @staticmethod
-    def _runtime_review_projection(db: Session, link: ReviewRuntimeLink) -> dict[str, str]:
-        from services.analysis_db_service import AnalysisDbReadService
-
-        try:
-            queue_item = (
-                AnalysisDbReadService(db, bundle_id=link.synthetic_bundle_id)
-                .get_review_queue_item(link.analysis_run_id, link.queue_item_id)
-            )
-        except KeyError:
-            return {}
-
-        return {
-            "review_status": queue_item["review_status"],
-            "resolution_status": queue_item["resolution_status"],
-            "runtime_status_source": "analysis_review_event_projection",
-        }
+        return ReviewQueueProjectionService.legacy_flat_from_validation_log(
+            log,
+            db=db,
+            runtime_link=runtime_link,
+        )
 
     @classmethod
     def _build_material_review_item(cls, payload: dict[str, Any]) -> dict[str, Any] | None:

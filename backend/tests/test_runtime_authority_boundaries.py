@@ -22,11 +22,12 @@ REVIEW_TRACE_IDENTITY_PLAN_DOC = (
 # non-test backend callers must not depend on that bridge projection API.
 ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS: set[str] = set()
 ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
+    "backend/services/review_queue_projection_service.py",
     "backend/services/review_queue_service.py",
     "backend/services/synthetic_seed_importer.py",
 }
 ALLOWED_VALIDATION_LOG_STATUS_FILES = {
-    "backend/services/review_queue_service.py",
+    "backend/services/review_queue_projection_service.py",
 }
 ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES = {
     "backend/services/analysis_runtime_service.py",
@@ -88,6 +89,7 @@ def test_validation_log_bridge_retirement_doc_maps_current_consumers():
     text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
 
     expected_entries = {
+        "backend/services/review_queue_projection_service.py",
         "backend/services/review_queue_service.py",
         "backend/services/x_resolution_service.py",
         "backend/routes/governance.py",
@@ -130,14 +132,19 @@ def test_governance_link_consumers_use_review_runtime_context_boundary():
 
 
 def test_review_queue_runtime_projection_uses_review_runtime_context_boundary():
-    text = (REPO_ROOT / "backend" / "services" / "review_queue_service.py").read_text(
+    queue_service_text = (REPO_ROOT / "backend" / "services" / "review_queue_service.py").read_text(
         encoding="utf-8"
     )
+    projection_service_text = (
+        REPO_ROOT / "backend" / "services" / "review_queue_projection_service.py"
+    ).read_text(encoding="utf-8")
 
-    assert "ReviewRuntimeContextService.get_legacy_review_item_context" in text
-    assert "ReviewRuntimeLink" in text
-    assert "_runtime_review_projection(db, log)" not in text
-    assert "bundle_id=link.synthetic_bundle_id" in text
+    assert "ReviewQueueProjectionService.legacy_flat_from_validation_log" in queue_service_text
+    assert "ReviewRuntimeContextService.get_legacy_review_item_context" in projection_service_text
+    assert "ReviewRuntimeLink" in projection_service_text
+    assert "bundle_id=runtime_link.synthetic_bundle_id" in projection_service_text
+    assert "_runtime_review_projection(db, log)" not in queue_service_text
+    assert "_runtime_review_projection(db, log)" not in projection_service_text
 
 
 def test_integrity_review_trace_uses_review_runtime_context_boundary():
