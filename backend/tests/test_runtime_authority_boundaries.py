@@ -7,6 +7,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VALIDATION_LOG_BRIDGE_DOC = REPO_ROOT / "docs" / "architecture" / "validation-log-bridge-retirement.md"
 REVIEW_RUNTIME_CONTEXT_DOC = REPO_ROOT / "docs" / "architecture" / "review-runtime-context.md"
+REVIEW_QUEUE_PROJECTION_CONTRACT_DOC = (
+    REPO_ROOT / "docs" / "architecture" / "review-queue-projection-contract.md"
+)
 
 # review_queue_service.py owns ReviewQueueService.from_validation_log();
 # non-test backend callers must not depend on that bridge projection API.
@@ -87,6 +90,7 @@ def test_validation_log_bridge_retirement_doc_maps_current_consumers():
         "backend/services/synthetic_seed_importer.py",
         "ReviewRuntimeContextService",
         "review-runtime-context.md",
+        "review-queue-projection-contract.md",
         "SubmissionAnalysisQueueLink",
         "XResolutionTask.input_snapshot_json",
     }
@@ -188,6 +192,32 @@ def test_review_runtime_context_doc_defines_boundary_not_authority():
     missing = sorted(entry for entry in expected_entries if entry not in text)
 
     assert missing == []
+
+
+def test_review_queue_projection_contract_defines_projection_not_authority():
+    text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
+    readme_text = (REPO_ROOT / "docs" / "architecture" / "README.md").read_text(
+        encoding="utf-8"
+    )
+
+    expected_entries = {
+        "Review Queue Projection Contract",
+        "projection contract",
+        "identity",
+        "runtime_ref",
+        "target",
+        "observation",
+        "runtime_status",
+        "legacy_bridge",
+        "projection_meta",
+        "ValidationLog.status` may appear only under `legacy_bridge`",
+        "Do not change `/api/governance/review-queue` response shape",
+        "Do not treat frontend component fields as the source of truth",
+    }
+    missing = sorted(entry for entry in expected_entries if entry not in text)
+
+    assert missing == []
+    assert "review-queue-projection-contract.md" in readme_text
 
 
 def test_analysis_runtime_route_module_does_not_import_artifact_replay_service():

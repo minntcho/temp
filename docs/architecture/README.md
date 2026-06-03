@@ -62,11 +62,15 @@ Read in this order:
 
     The boundary for cross-cutting review context currently carried by `ValidationLog`. Read this before moving link-only consumers, adding direct submission-to-analysis links, or changing review context lookup behavior.
 
-11. [validation-log-bridge-retirement.md](validation-log-bridge-retirement.md)
+11. [review-queue-projection-contract.md](review-queue-projection-contract.md)
+
+    The backend contract for governance review queue projection. Read this before changing review queue response shape, legacy bridge fields, display payload sources, or `ReviewQueueService.from_validation_log()`.
+
+12. [validation-log-bridge-retirement.md](validation-log-bridge-retirement.md)
 
     The Wave 4 scout map for retiring the `ValidationLog` bridge. Read this before changing governance review queue projection, X-resolution packet inputs, accepted-emission eligibility linkage, or any new submission-to-analysis association.
 
-12. [authority-contracts.md](authority-contracts.md)
+13. [authority-contracts.md](authority-contracts.md)
 
     The active contract-pinning plan. Defines the Principal/AuthZ contract (action seam, two-layer principal), the integrity commit contract (`build_committed_payload`), and the policy catalog extension point. Read this before touching auth guards, `TierChecker`/`allowed_tiers`, registration, integrity hashing, or `AuditTrail`/`AuditLog`.
 
