@@ -342,6 +342,7 @@ class AnalysisAppliedResult(Base):
 
     synthetic_bundle_id = Column(String(100), primary_key=True, index=True)
     applied_id = Column(String(32), primary_key=True, index=True)
+    review_event_id = Column(String(32), index=True, nullable=True)
     analysis_run_id = Column(String(32), index=True, nullable=False)
     queue_item_id = Column(String(32), index=True, nullable=False)
     initial_result_id = Column(String(32), index=True, nullable=False)
