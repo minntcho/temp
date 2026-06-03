@@ -91,3 +91,13 @@ def test_audit_log_wave_marks_verify_authority_pinned_without_retirement():
     assert "AuditTrail-only verify/read authority is pinned by tests" in wave_2_section
     assert "`AuditLog` is still written as a compatibility mirror" in wave_2_section
     assert "not retired" in wave_2_section
+
+
+def test_artifact_route_split_wave_marks_replay_surface_without_retirement():
+    text = DOC_PATH.read_text(encoding="utf-8")
+    wave_3_section = text.split("### Wave 3: Replay/artifact route split", maxsplit=1)[1]
+    wave_3_section = wave_3_section.split("### Wave 4:", maxsplit=1)[0]
+
+    assert "`/api/replay/analysis-runs` is the explicit artifact replay surface" in wave_3_section
+    assert "legacy `ANALYSIS_READ_SOURCE=artifact` switch remains" in wave_3_section
+    assert "do not delete yet" in wave_3_section

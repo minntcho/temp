@@ -30,6 +30,7 @@ app.include_router(governance.router)
 app.include_router(accepted_emissions.router)
 app.include_router(anomalies.router)
 app.include_router(analysis_runs.router)
+app.include_router(analysis_runs.replay_router)
 app.include_router(x_resolution.router)
 app.include_router(rollup_snapshots.router)
 
