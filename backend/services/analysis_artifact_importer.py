@@ -191,6 +191,7 @@ def build_applied_result(*, row: dict[str, Any], bundle_id: str) -> AnalysisAppl
     return AnalysisAppliedResult(
         synthetic_bundle_id=bundle_id,
         applied_id=str(row["applied_id"]),
+        review_event_id=none_if_missing(row.get("review_event_id")),
         analysis_run_id=str(row["analysis_run_id"]),
         queue_item_id=str(row["queue_item_id"]),
         initial_result_id=str(row["initial_result_id"]),

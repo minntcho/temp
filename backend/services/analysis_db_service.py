@@ -256,6 +256,7 @@ def review_event_to_dict(row: AnalysisReviewEvent) -> dict[str, str]:
 def applied_result_to_dict(row: AnalysisAppliedResult) -> dict[str, str]:
     return {
         "applied_id": row.applied_id,
+        "review_event_id": string_or_blank(row.review_event_id),
         "analysis_run_id": row.analysis_run_id,
         "queue_item_id": row.queue_item_id,
         "initial_result_id": row.initial_result_id,

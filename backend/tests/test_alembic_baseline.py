@@ -29,40 +29,9 @@ def test_alembic_upgrade_head_creates_runtime_authority_tables(tmp_path):
             column["name"]
             for column in inspector.get_columns("x_resolution_tasks")
         }
-    finally:
-        engine.dispose()
-
-    assert {
-        "analysis_runs",
-        "analysis_review_events",
-        "analysis_applied_results",
-        "submission_analysis_queue_links",
-        "accepted_emissions",
-        "rollup_snapshots",
-        "rollup_snapshot_items",
-    }.issubset(tables)
-    assert {
-        "input_snapshot_schema_version",
-        "input_snapshot_json",
-        "input_snapshot_hash_sha256",
-    }.issubset(x_resolution_columns)
-    assert "audit_logs" not in tables
-
-
-def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path):
-    db_url = f"sqlite:///{tmp_path / 'backend-local-baseline.db'}"
-    config = service.build_alembic_config(app_root=REPO_ROOT / "backend")
-    config.set_main_option("sqlalchemy.url", db_url)
-
-    command.upgrade(config, "head")
-
-    engine = create_engine(db_url)
-    try:
-        inspector = inspect(engine)
-        tables = set(inspector.get_table_names())
-        x_resolution_columns = {
+        applied_result_columns = {
             column["name"]
-            for column in inspector.get_columns("x_resolution_tasks")
+            for column in inspector.get_columns("analysis_applied_results")
         }
     finally:
         engine.dispose()
@@ -81,4 +50,45 @@ def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path)
         "input_snapshot_json",
         "input_snapshot_hash_sha256",
     }.issubset(x_resolution_columns)
+    assert "review_event_id" in applied_result_columns
+    assert "audit_logs" not in tables
+
+
+def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'backend-local-baseline.db'}"
+    config = service.build_alembic_config(app_root=REPO_ROOT / "backend")
+    config.set_main_option("sqlalchemy.url", db_url)
+
+    command.upgrade(config, "head")
+
+    engine = create_engine(db_url)
+    try:
+        inspector = inspect(engine)
+        tables = set(inspector.get_table_names())
+        x_resolution_columns = {
+            column["name"]
+            for column in inspector.get_columns("x_resolution_tasks")
+        }
+        applied_result_columns = {
+            column["name"]
+            for column in inspector.get_columns("analysis_applied_results")
+        }
+    finally:
+        engine.dispose()
+
+    assert {
+        "analysis_runs",
+        "analysis_review_events",
+        "analysis_applied_results",
+        "submission_analysis_queue_links",
+        "accepted_emissions",
+        "rollup_snapshots",
+        "rollup_snapshot_items",
+    }.issubset(tables)
+    assert {
+        "input_snapshot_schema_version",
+        "input_snapshot_json",
+        "input_snapshot_hash_sha256",
+    }.issubset(x_resolution_columns)
+    assert "review_event_id" in applied_result_columns
     assert "audit_logs" not in tables

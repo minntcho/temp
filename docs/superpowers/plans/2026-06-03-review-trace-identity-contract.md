@@ -24,7 +24,10 @@ The remaining trace problem is different: `AuditTrail` committed payloads still 
 3. Current verification rebuilds the payload from live DB state via `build_committed_payload(db, submission_id)` and compares the computed hash to `AuditTrail.payload_hash_sha256`.
 4. Current `pcf_committed_payload.v1` includes `review_trace.validation_log_ids` as a legacy bridge trace field.
 5. `ValidationLog` is not the formal review authority. Formal review authority lives in runtime review records such as `AnalysisReviewEvent` and `AnalysisAppliedResult`.
-6. `AnalysisAppliedResult` currently has no explicit `review_event_id` linkage column. `resolve_review_item()` creates review events and applied results in the same command, but the applied result does not store the review event id.
+6. `AnalysisAppliedResult.review_event_id` exists for new explicit runtime
+   linkage. `resolve_review_item()` stores the review event id on the applied
+   result it creates, and `append_applied_result()` links to the latest
+   resolved review event only when that origin is explicit and deterministic.
 
 These facts mean committed payload shape changes are not harmless refactors. Because verification recomputes from live state, changing `build_committed_payload()` can affect verification of already committed `AuditTrail` rows.
 
@@ -155,9 +158,9 @@ Rationale:
 - a separate link table would recreate a bridge pattern similar to the one being retired;
 - canonical integrity should not rely on loose matching by queue item and timestamp.
 
-`resolve_review_item()` can populate `review_event_id` when it creates both the review event and applied result in the same command.
+`resolve_review_item()` populates `review_event_id` when it creates both the review event and applied result in the same command.
 
-`append_applied_result()` must not create an applied result without a resolved review event origin. It should link to the latest resolved review event only if that relation is explicit and deterministic.
+`append_applied_result()` must not create an applied result without a resolved review event origin. It links to the latest resolved review event only if that relation is explicit and deterministic.
 
 ## Historical Backfill Stance
 
@@ -212,6 +215,8 @@ Projection work can proceed independently from trace identity work.
 - Populate it for new applied results created by `resolve_review_item()`.
 - Define deterministic rules for `append_applied_result()`.
 - Do not infer historical links.
+- Keep `pcf_committed_payload.v1` unchanged; the new linkage is a prerequisite
+  for v2 canonical trace, not v2 itself.
 
 ### PR152: `pcf_committed_payload.v2`
 

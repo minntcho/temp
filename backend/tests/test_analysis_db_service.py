@@ -235,6 +235,7 @@ def test_analysis_review_command_service_appends_applied_result_and_builds_compa
 
         assert applied == {
             "applied_id": "APP-0001",
+            "review_event_id": "REV-0001",
             "analysis_run_id": "AR-0002",
             "queue_item_id": "RQ-0005",
             "initial_result_id": "IAR-0006",
@@ -318,6 +319,7 @@ def test_analysis_review_command_service_continues_ids_after_existing_runtime_re
 
         assert event["review_event_id"] == "REV-0004"
         assert applied["applied_id"] == "APP-0004"
+        assert applied["review_event_id"] == "REV-0004"
 
 
 def test_analysis_review_command_service_rejects_apply_before_review_resolution():
@@ -411,6 +413,7 @@ def test_analysis_review_command_service_applies_after_resolved_review_event():
 
         assert event["review_event_id"] == "REV-0001"
         assert applied["applied_id"] == "APP-0001"
+        assert applied["review_event_id"] == "REV-0001"
         read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")
         comparison = read_service.get_review_queue_comparison("AR-0002", "RQ-0005")
         assert comparison["review_status"] == "ACCEPTED_EXCEPTION"
@@ -511,6 +514,7 @@ def test_analysis_review_command_service_resolves_review_item_with_single_comman
 
         assert result["review_event"]["review_event_id"] == "REV-0001"
         assert result["applied_result"]["applied_id"] == "APP-0001"
+        assert result["applied_result"]["review_event_id"] == "REV-0001"
         assert result["applied_result"]["initial_result_id"] == "IAR-0006"
 
         read_service = AnalysisDbReadService(session, bundle_id="anomaly_mvp_v1_seed_1")

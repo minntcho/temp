@@ -106,11 +106,12 @@ class AnalysisReviewCommandService:
     ) -> dict[str, str]:
         try:
             queue_item = self._get_queue_item(analysis_run_id, queue_item_id)
-            self._require_resolved_review_state(queue_item)
+            review_event = self._require_resolved_review_event_origin(queue_item)
 
             applied_result = AnalysisAppliedResult(
                 synthetic_bundle_id=self._required_bundle_id(),
                 applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
+                review_event_id=review_event.review_event_id,
                 analysis_run_id=analysis_run_id,
                 queue_item_id=queue_item_id,
                 initial_result_id=queue_item.initial_result_id,
@@ -161,6 +162,7 @@ class AnalysisReviewCommandService:
                 applied_result = AnalysisAppliedResult(
                     synthetic_bundle_id=self._required_bundle_id(),
                     applied_id=f"APP-{self._next_scoped_sequence(AnalysisAppliedResult, 'applied_id', 'APP'):04d}",
+                    review_event_id=review_event.review_event_id,
                     analysis_run_id=analysis_run_id,
                     queue_item_id=queue_item_id,
                     initial_result_id=queue_item.initial_result_id,
@@ -194,16 +196,28 @@ class AnalysisReviewCommandService:
             raise KeyError(f"review queue item not found: {queue_item_id}")
         return queue_item
 
-    def _require_resolved_review_state(self, queue_item: AnalysisReviewQueueItem) -> None:
-        review_status, resolution_status = self._projected_review_state(queue_item)
-        if resolution_status != "RESOLVED":
+    def _require_resolved_review_event_origin(self, queue_item: AnalysisReviewQueueItem) -> AnalysisReviewEvent:
+        latest_event = self._latest_review_event(queue_item)
+        if latest_event is None:
+            raise InvalidAnalysisReviewTransition(
+                "apply requires a RESOLVED review state with a review event origin; "
+                f"current state is {queue_item.review_status}/{queue_item.resolution_status}"
+            )
+        if latest_event.resolution_status != "RESOLVED":
             raise InvalidAnalysisReviewTransition(
                 "apply requires a RESOLVED review state; "
-                f"current state is {review_status}/{resolution_status}"
+                f"current state is {latest_event.review_status}/{latest_event.resolution_status}"
             )
+        return latest_event
 
     def _projected_review_state(self, queue_item: AnalysisReviewQueueItem) -> tuple[str, str]:
-        latest_event = (
+        latest_event = self._latest_review_event(queue_item)
+        if latest_event is not None:
+            return latest_event.review_status, latest_event.resolution_status
+        return queue_item.review_status, queue_item.resolution_status
+
+    def _latest_review_event(self, queue_item: AnalysisReviewQueueItem) -> AnalysisReviewEvent | None:
+        return (
             self._scoped(self.db.query(AnalysisReviewEvent))
             .filter(
                 AnalysisReviewEvent.analysis_run_id == queue_item.analysis_run_id,
@@ -212,9 +226,6 @@ class AnalysisReviewCommandService:
             .order_by(AnalysisReviewEvent.review_event_id.desc())
             .first()
         )
-        if latest_event is not None:
-            return latest_event.review_status, latest_event.resolution_status
-        return queue_item.review_status, queue_item.resolution_status
 
     def _validate_review_event_command(self, event: ReviewEventCommand) -> None:
         self._validate_review_transition(

@@ -87,6 +87,7 @@ def test_import_analysis_artifact_bundle_loads_review_events_and_applied_results
 
         applied = session.query(AnalysisAppliedResult).filter_by(applied_id="APP-0001").one()
         assert applied.synthetic_bundle_id == "anomaly_mvp_v1_seed_1"
+        assert applied.review_event_id == "REV-0001"
         assert applied.analysis_run_id == "AR-0002"
         assert applied.queue_item_id == "RQ-0004"
         assert applied.initial_result_id == "IAR-0004"
@@ -148,6 +149,7 @@ def add_review_and_applied_artifacts(run_dir: Path) -> None:
         [
             {
                 "applied_id": "APP-0001",
+                "review_event_id": "REV-0001",
                 "analysis_run_id": "AR-0002",
                 "queue_item_id": "RQ-0004",
                 "initial_result_id": "IAR-0004",

@@ -200,7 +200,7 @@ Current committed payload trace identity boundary:
 
 | Surface | Reason | Delete condition |
 |---|---|---|
-| `docs/superpowers/plans/2026-06-03-review-trace-identity-contract.md` | Separates committed integrity trace ids from review queue projection shape. Current `pcf_committed_payload.v1` still includes `review_trace.validation_log_ids` as legacy bridge trace. | Replace legacy trace ids only with version-aware payload verification and explicit runtime review evidence linkage, such as `AnalysisAppliedResult.review_event_id`; do not infer historical links. |
+| `docs/superpowers/plans/2026-06-03-review-trace-identity-contract.md` / `AnalysisAppliedResult.review_event_id` | Separates committed integrity trace ids from review queue projection shape. Current `pcf_committed_payload.v1` still includes `review_trace.validation_log_ids` as legacy bridge trace. New runtime applied results carry explicit review-event linkage. | Replace legacy trace ids only in a future payload version that uses version-aware verification and explicit runtime review evidence linkage; do not infer historical links. |
 
 ## Current Code Mapping
 
@@ -210,7 +210,7 @@ Current committed payload trace identity boundary:
 | `backend/services/pcf_submission_command_service.py` | PCF submission persistence, activity persistence, analysis runtime creation, validation bridge creation, and X Resolution task creation | PCF submission command boundary | Preserve current behavior while splitting later hardcoded input and bridge responsibilities into narrower services. |
 | `Submission` / `ActivityData` | Live supplier claim and submitted activity rows; currently also carry calculated totals and workflow status | Claim authority, not final emission authority | Do not add new final-emission semantics here. Keep legacy fields working until `AcceptedEmission` exists. |
 | `backend/services/analysis_runtime_service.py` | Creates DB-backed `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` for PCF submissions | Runtime analysis application boundary | Keep growing as runtime creation boundary, but address ID generation later. |
-| `backend/services/analysis_review_command_service.py` | Appends DB review events, applied results, and validates review transitions | Only live review command boundary | New live review decisions should route through this service. |
+| `backend/services/analysis_review_command_service.py` | Appends DB review events, applied results, links new applied results to their review-event origin, and validates review transitions | Only live review command boundary | New live review decisions should route through this service. New applied results must not be created without an explicit resolved review event origin. |
 | `backend/routes/analysis_runs.py` | Exposes DB-backed runtime analysis routes | Runtime analysis API | Keep runtime routes DB-only and do not import artifact replay services. |
 | `backend/routes/analysis_replay.py` | Exposes `/api/replay/analysis-runs` artifact replay routes | Explicit artifact replay API | Keep artifact replay behind the replay prefix and explicit write-mode guard. |
 | `backend/services/analysis_artifact_service.py` | Artifact-backed analysis run read/write and comparison model | Replay/import/export source | Keep domain language, restrict live authority role. |
