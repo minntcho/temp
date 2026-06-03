@@ -463,6 +463,9 @@ class XResolutionTask(Base):
     analysis_run_id = Column(String(32), index=True, nullable=False)
     queue_item_id = Column(String(32), index=True, nullable=False)
     validation_log_id = Column(Integer, ForeignKey("validation_logs.log_id"), index=True, nullable=True)
+    input_snapshot_schema_version = Column(String(80), nullable=True)
+    input_snapshot_json = Column(Text, nullable=True)
+    input_snapshot_hash_sha256 = Column(String(64), nullable=True)
     created_at = Column(String(32), nullable=False)
 
 

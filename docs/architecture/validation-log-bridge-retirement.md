@@ -37,7 +37,7 @@ be retired.
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
 | `backend/services/review_queue_service.py` | projection owner and bridge writer | Creates `ValidationLog` rows, reads `rfi_template_draft`, labels `bridge_status_source=validation_log`, and projects runtime review state when runtime ids exist. | Governance review queue must read direct runtime associations while preserving response compatibility. |
-| `backend/services/x_resolution_service.py` | payload consumer | Calls `ReviewQueueService.from_validation_log()` and stores `validation_log_id` on `XResolutionTask`. Material packets still derive raw value, candidates, and source column from the legacy payload. | X-resolution task creation must store or derive its own packet input snapshot without `ValidationLog.rfi_template_draft`. |
+| `backend/services/x_resolution_service.py` | payload consumer | Material task creation still calls `ReviewQueueService.from_validation_log()` and stores `validation_log_id` on `XResolutionTask`. New material tasks also store `input_snapshot_json` and `input_snapshot_hash_sha256`, and packet reads prefer that stored snapshot. | X-resolution task creation must stop deriving the initial packet input from `ValidationLog.rfi_template_draft`. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
@@ -88,19 +88,23 @@ changing review decision authority.
 ## Payload Consumers
 
 `x_resolution_service.py` is the only allowed external payload consumer today.
-It does not read `rfi_template_draft` directly, but it calls
-`ReviewQueueService.from_validation_log()` to reconstruct the packet context.
+It does not read `rfi_template_draft` directly, but task creation still calls
+`ReviewQueueService.from_validation_log()` to build the initial material packet
+input.
 
-The next X-resolution migration should give `XResolutionTask` its own stable
-input source. Two acceptable shapes are:
+New material tasks store their own stable packet input fields:
 
-- `XResolutionTask.input_snapshot_json`, written when the task is created, or
-- a packet builder that derives raw value, field path, candidates, and initial
-  result context from runtime queue and resolver records.
+```text
+XResolutionTask.input_snapshot_schema_version
+XResolutionTask.input_snapshot_json
+XResolutionTask.input_snapshot_hash_sha256
+```
 
-For the current codebase, storing an input snapshot on `XResolutionTask` is the
-smaller cut. X-resolution packets need "what was known when this work item was
-created" more than they need a live bridge row.
+Packet reads prefer the stored snapshot and only fall back to the legacy
+`ValidationLog` payload for older unsnapshotted tasks. The next X-resolution
+migration should move task creation itself to a packet builder that derives raw
+value, field path, candidates, and initial result context from runtime queue and
+resolver records.
 
 ## Bridge Status
 
@@ -140,8 +144,9 @@ Wave 4 should split into small implementation PRs:
    Done for submission-level lookup.
 5. Route integrity committed payload trace through the context boundary while
    preserving `review_trace.validation_log_ids`. Done.
-6. Add an X-resolution packet input snapshot or runtime packet source.
-7. Move X-resolution task creation and packet reads off
+6. Add an X-resolution packet input snapshot or runtime packet source. Done for
+   material task packet reads with `XResolutionTask.input_snapshot_json`.
+7. Move X-resolution task creation off
    `ReviewQueueService.from_validation_log()`.
 8. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`.
