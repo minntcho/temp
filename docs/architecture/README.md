@@ -58,11 +58,15 @@ Read in this order:
 
    The current migration guardrail for live authority writes, artifact/replay state, and legacy bridge state. Read this before changing PCF submission orchestration, analysis review commands, artifact runtime access, `ValidationLog`, or rollup authority.
 
-10. [validation-log-bridge-retirement.md](validation-log-bridge-retirement.md)
+10. [review-runtime-context.md](review-runtime-context.md)
+
+    The boundary for cross-cutting review context currently carried by `ValidationLog`. Read this before moving link-only consumers, adding direct submission-to-analysis links, or changing review context lookup behavior.
+
+11. [validation-log-bridge-retirement.md](validation-log-bridge-retirement.md)
 
     The Wave 4 scout map for retiring the `ValidationLog` bridge. Read this before changing governance review queue projection, X-resolution packet inputs, accepted-emission eligibility linkage, or any new submission-to-analysis association.
 
-11. [authority-contracts.md](authority-contracts.md)
+12. [authority-contracts.md](authority-contracts.md)
 
     The active contract-pinning plan. Defines the Principal/AuthZ contract (action seam, two-layer principal), the integrity commit contract (`build_committed_payload`), and the policy catalog extension point. Read this before touching auth guards, `TierChecker`/`allowed_tiers`, registration, integrity hashing, or `AuditTrail`/`AuditLog`.
 
@@ -90,6 +94,7 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 - `backend/routes/accepted_emissions.py`: Tier-0 eligibility preview and explicit promotion from reviewed submissions into rollup-eligible `AcceptedEmission` rows.
 - `alembic.ini` and `backend/alembic/`: schema migration control plane for the current backend metadata baseline.
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
+- `backend/services/review_runtime_context_service.py`: boundary for review runtime links currently backed by the legacy `ValidationLog` bridge.
 - `backend/services/review_queue_service.py`: current governance review queue projection.
 - `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, and emerging analysis/review models.
 - `frontend/src/components/dashboard/ReviewQueuePanel.tsx`: current review queue UI.

@@ -4,8 +4,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from database.models import AnalysisAppliedResult, Submission, ValidationLog
+from database.models import AnalysisAppliedResult, Submission
 from services.analysis_db_service import AnalysisDbReadService
+from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
 
 
 @dataclass(frozen=True)
@@ -23,8 +24,8 @@ class AcceptedEmissionEligibilityService:
         if submission is None:
             raise KeyError(f"submission not found: {submission_id}")
 
-        linked_logs = AcceptedEmissionEligibilityService._linked_validation_logs(db, submission_id)
-        trace = AcceptedEmissionEligibilityService._review_trace_summary(db, linked_logs)
+        links = ReviewRuntimeContextService.list_links_for_submission(db, submission_id)
+        trace = AcceptedEmissionEligibilityService._review_trace_summary(db, links)
         result = {
             "submission_id": submission.sub_id,
             "eligible": False,
@@ -50,25 +51,10 @@ class AcceptedEmissionEligibilityService:
         return {**result, "eligible": True, "reason": "eligible_for_accepted_emission"}
 
     @staticmethod
-    def _linked_validation_logs(db: Session, submission_id: int) -> list[ValidationLog]:
-        return (
-            db.query(ValidationLog)
-            .filter(
-                ValidationLog.sub_id == submission_id,
-                ValidationLog.synthetic_bundle_id.isnot(None),
-                ValidationLog.analysis_run_id.isnot(None),
-                ValidationLog.queue_item_id.isnot(None),
-            )
-            .order_by(ValidationLog.log_id)
-            .all()
-        )
-
-    @staticmethod
-    def _review_trace_summary(db: Session, linked_logs: list[ValidationLog]) -> ReviewTraceSummary:
+    def _review_trace_summary(db: Session, links: list[ReviewRuntimeLink]) -> ReviewTraceSummary:
         queue_item_keys = [
-            (log.synthetic_bundle_id, log.analysis_run_id, log.queue_item_id)
-            for log in linked_logs
-            if log.synthetic_bundle_id and log.analysis_run_id and log.queue_item_id
+            (link.synthetic_bundle_id, link.analysis_run_id, link.queue_item_id)
+            for link in links
         ]
         unique_queue_item_keys = list(dict.fromkeys(queue_item_keys))
         reviewed_queue_item_count = 0
