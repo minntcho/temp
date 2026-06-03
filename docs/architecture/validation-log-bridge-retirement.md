@@ -1,6 +1,6 @@
 # ValidationLog Bridge Retirement
 
-Status: boundary started for Wave 4. This document does not authorize deletion.
+Status: direct link storage started for Wave 4. This document does not authorize deletion.
 
 `ValidationLog` is currently named like a log, but it still carries bridge
 responsibilities between submitted PCF claims and DB-backed analysis runtime
@@ -8,9 +8,9 @@ objects. The retirement goal is to move each responsibility to its proper
 runtime owner before deleting or renaming the bridge.
 
 The first boundary is `ReviewRuntimeContextService`, documented in
-`review-runtime-context.md`. Its v0 implementation is still
-`ValidationLog`-backed, but link-only consumers should depend on that context
-service instead of querying `ValidationLog` directly.
+`review-runtime-context.md`. It now prefers direct `SubmissionAnalysisQueueLink`
+rows for submission-level lookup and keeps `ValidationLog` fallback for legacy
+rows and legacy review item id compatibility.
 
 ## Current Responsibilities
 
@@ -40,7 +40,7 @@ be retired.
 | `backend/services/x_resolution_service.py` | payload consumer | Calls `ReviewQueueService.from_validation_log()` and stores `validation_log_id` on `XResolutionTask`. Material packets still derive raw value, candidates, and source column from the legacy payload. | X-resolution task creation must store or derive its own packet input snapshot without `ValidationLog.rfi_template_draft`. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
-| `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. The v0 context adapter still reads `ValidationLog`. | Move the context service from legacy bridge lookup to direct runtime association storage. |
+| `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
 | `backend/services/integrity_commit_service.py` | trace/link consumer | Adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Integrity payloads need a replacement trace id or link source after direct associations exist. |
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
 
@@ -58,12 +58,14 @@ Submission
 ```
 
 They should not need the legacy review payload. A future runtime association can
-be either:
+now exists as:
 
-- a dedicated `SubmissionAnalysisQueueLink` table, or
-- direct submission/activity linkage columns on `AnalysisReviewQueueItem`.
+```text
+SubmissionAnalysisQueueLink
+```
 
-Prefer a dedicated link table if the association remains PCF-submission specific.
+The dedicated link table was chosen because the association remains
+PCF-submission specific.
 `AnalysisReviewQueueItem` also serves imported and replayed analysis contexts, so
 adding submission-only semantics there may blur its role.
 
@@ -80,7 +82,7 @@ field_path
 source
 ```
 
-This would let link-only consumers stop querying `ValidationLog` without
+This lets link-only consumers stop querying `ValidationLog` without
 changing review decision authority.
 
 ## Payload Consumers
@@ -132,8 +134,10 @@ Wave 4 should split into small implementation PRs:
 1. Introduce `ReviewRuntimeContextService` as the boundary and move one
    link-only consumer behind it.
 2. Move remaining link-only consumers to the context boundary.
-3. Add direct submission-to-analysis queue association behind the boundary.
+3. Add direct submission-to-analysis queue association behind the boundary. Done
+   with `SubmissionAnalysisQueueLink`.
 4. Make the context service prefer direct links while keeping legacy fallback.
+   Done for submission-level lookup.
 5. Add an X-resolution packet input snapshot or runtime packet source.
 6. Move X-resolution task creation and packet reads off
    `ReviewQueueService.from_validation_log()`.

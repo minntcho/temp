@@ -94,9 +94,9 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 - `backend/routes/accepted_emissions.py`: Tier-0 eligibility preview and explicit promotion from reviewed submissions into rollup-eligible `AcceptedEmission` rows.
 - `alembic.ini` and `backend/alembic/`: schema migration control plane for the current backend metadata baseline.
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
-- `backend/services/review_runtime_context_service.py`: boundary for review runtime links currently backed by the legacy `ValidationLog` bridge.
+- `backend/services/review_runtime_context_service.py`: boundary for review runtime links backed by `SubmissionAnalysisQueueLink` with legacy `ValidationLog` fallback.
 - `backend/services/review_queue_service.py`: current governance review queue projection.
-- `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, and emerging analysis/review models.
+- `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, `SubmissionAnalysisQueueLink`, and emerging analysis/review models.
 - `frontend/src/components/dashboard/ReviewQueuePanel.tsx`: current review queue UI.
 - `frontend/src/components/dashboard/TransformationDashboard.tsx`: current transformation/audit UI that should narrow toward comparison/audit.
 - `frontend/src/components/dashboard/AnomalyReviewQueuePanel.tsx`: anomaly workbench surface.

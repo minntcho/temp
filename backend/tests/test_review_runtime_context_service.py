@@ -12,7 +12,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import Submission, ValidationLog
+from database.models import ActivityData, Submission, SubmissionAnalysisQueueLink, ValidationLog
 from services.review_runtime_context_service import ReviewRuntimeContextService
 
 
@@ -73,6 +73,50 @@ def test_review_runtime_context_lists_unique_legacy_validation_log_links():
     assert {link.source for link in links} == {"validation_log_bridge"}
 
 
+def test_review_runtime_context_prefers_direct_submission_analysis_links():
+    session = make_session()
+    submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")
+    session.add(submission)
+    session.flush()
+    activity = ActivityData(sub_id=submission.sub_id, raw_input="material")
+    session.add(activity)
+    session.flush()
+    direct_link = SubmissionAnalysisQueueLink(
+        sub_id=submission.sub_id,
+        act_id=activity.act_id,
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        initial_result_id="IAR-0001",
+        queue_item_id="RQ-0001",
+        field_path="activity_data.raw_input",
+        source="pcf_runtime",
+        created_at="2026-06-01T10:00:00",
+    )
+    stale_legacy_link = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="material",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        queue_item_id="RQ-STALE",
+    )
+    session.add_all([direct_link, stale_legacy_link])
+    session.commit()
+
+    links = ReviewRuntimeContextService.list_links_for_submission(session, submission.sub_id)
+
+    assert len(links) == 1
+    assert links[0].analysis_run_id == "AR-0001"
+    assert links[0].queue_item_id == "RQ-0001"
+    assert links[0].initial_result_id == "IAR-0001"
+    assert links[0].activity_id == activity.act_id
+    assert links[0].field_path == "activity_data.raw_input"
+    assert links[0].legacy_validation_log_id is None
+    assert links[0].source == "pcf_runtime"
+
+
 def test_review_runtime_context_resolves_legacy_review_item_link_context():
     session = make_session()
     submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")
@@ -115,6 +159,49 @@ def test_review_runtime_context_resolves_legacy_review_item_link_context():
     assert unlinked_context.link is None
 
     assert missing_context is None
+
+
+def test_review_runtime_context_enriches_legacy_review_item_with_direct_link():
+    session = make_session()
+    submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")
+    session.add(submission)
+    session.flush()
+    activity = ActivityData(sub_id=submission.sub_id, raw_input="material")
+    session.add(activity)
+    session.flush()
+    validation_log = ValidationLog(
+        sub_id=submission.sub_id,
+        raw_input="material",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        queue_item_id="RQ-0001",
+    )
+    direct_link = SubmissionAnalysisQueueLink(
+        sub_id=submission.sub_id,
+        act_id=activity.act_id,
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        initial_result_id="IAR-0001",
+        queue_item_id="RQ-0001",
+        field_path="activity_data.raw_input",
+        source="pcf_runtime",
+        created_at="2026-06-01T10:00:00",
+    )
+    session.add_all([validation_log, direct_link])
+    session.commit()
+
+    context = ReviewRuntimeContextService.get_legacy_review_item_context(session, validation_log.log_id)
+
+    assert context is not None
+    assert context.link is not None
+    assert context.link.queue_item_id == "RQ-0001"
+    assert context.link.initial_result_id == "IAR-0001"
+    assert context.link.activity_id == activity.act_id
+    assert context.link.legacy_validation_log_id == validation_log.log_id
+    assert context.link.source == "pcf_runtime"
 
 
 def make_session():

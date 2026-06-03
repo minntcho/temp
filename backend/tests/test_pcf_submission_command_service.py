@@ -12,7 +12,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base
-from database.models import ActivityData, AnalysisRun, Submission, ValidationLog, XResolutionTask
+from database.models import (
+    ActivityData,
+    AnalysisRun,
+    Submission,
+    SubmissionAnalysisQueueLink,
+    ValidationLog,
+    XResolutionTask,
+)
 from services.pcf_submission_command_service import PcfSubmissionCommandService
 
 
@@ -39,6 +46,7 @@ def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_
     assert session.query(Submission).count() == 1
     assert session.query(ActivityData).count() == 1
     assert session.query(AnalysisRun).count() == 1
+    assert session.query(SubmissionAnalysisQueueLink).count() == 2
     assert session.query(ValidationLog).count() == 2
     assert session.query(XResolutionTask).count() == 1
 

@@ -1,6 +1,6 @@
 # Review Runtime Context
 
-Status: boundary v0.
+Status: boundary with direct link storage.
 
 `ReviewRuntimeContext` is the anti-corruption boundary for review context that
 currently leaks through `ValidationLog`.
@@ -49,18 +49,19 @@ serve it.
 Runtime review state remains owned by `AnalysisReviewEvent` projection and
 explicit runtime queue state.
 
-## v0 Implementation
+## Current Implementation
 
-The v0 implementation is a legacy adapter:
+The current implementation uses direct links first and keeps a legacy fallback:
 
 ```text
 ReviewRuntimeContextService
--> ValidationLog-backed link lookup
+-> SubmissionAnalysisQueueLink
+-> fallback: ValidationLog-backed link lookup
 -> ReviewRuntimeLink[]
 ```
 
-This is intentional. The first goal is to move consumers behind the boundary
-without changing schema or runtime behavior. Storage can move later.
+`SubmissionAnalysisQueueLink` is an internal storage detail of this boundary.
+Consumers should not query it directly.
 
 Current link-only consumers:
 
@@ -106,8 +107,10 @@ not a new authority.
 ## Migration Order
 
 1. Move link-only consumers behind `ReviewRuntimeContextService`.
-2. Add direct link storage only after the boundary is stable.
-3. Make the service prefer direct links and keep `ValidationLog` fallback.
+2. Add direct link storage only after the boundary is stable. Done with
+   `SubmissionAnalysisQueueLink`.
+3. Make the service prefer direct links and keep `ValidationLog` fallback. Done
+   for submission-level link lookup.
 4. Move payload consumers to task or review item snapshots.
 5. Retire bridge projection once route/UI compatibility no longer depends on
    `ValidationLog`.
@@ -116,7 +119,6 @@ not a new authority.
 
 ## Non-Goals
 
-- Do not add schema in the boundary v0 PR.
 - Do not delete or rename `ValidationLog`.
 - Do not move X-resolution packet building yet.
 - Do not change governance review queue response shape.
