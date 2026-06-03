@@ -14,7 +14,12 @@ from services.analysis_review_command_service import (
     AppliedResultCommand,
     ResolveReviewItemCommand,
 )
-from services.integrity_commit_service import build_committed_payload, canonical_hash, canonical_json
+from services.integrity_commit_service import (
+    build_committed_payload,
+    canonical_hash,
+    canonical_json,
+    verify_live_state_integrity,
+)
 from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
 
 
@@ -113,15 +118,13 @@ class GovernanceService:
         if not submission or not audit_trail:
             raise HTTPException(status_code=404, detail="Submission or Audit Trail missing")
 
-        current_payload = build_committed_payload(db, submission_id)
-        current_hash = canonical_hash(current_payload)
-        is_tampered = current_hash != audit_trail.payload_hash_sha256
+        live_integrity = verify_live_state_integrity(db, audit_trail, submission_id)
 
         return {
             "sub_id": submission_id,
-            "is_tampered": is_tampered,
-            "stored_hash": audit_trail.payload_hash_sha256,
-            "computed_hash": current_hash,
+            "is_tampered": live_integrity["is_tampered"],
+            "stored_hash": live_integrity["stored_hash"],
+            "computed_hash": live_integrity["computed_hash"],
             "status": submission.workflow_status,
             "integrity_source": "audit_trail",
         }

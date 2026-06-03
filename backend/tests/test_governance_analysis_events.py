@@ -31,7 +31,12 @@ from services.analysis_db_service import AnalysisDbReadService
 from services.analysis_review_command_service import AnalysisReviewCommandService
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
-from services.integrity_commit_service import COMMIT_PAYLOAD_SCHEMA_VERSION, canonical_hash
+from services.integrity_commit_service import (
+    COMMIT_PAYLOAD_SCHEMA_VERSION,
+    canonical_hash,
+    canonical_json,
+    verify_stored_snapshot_integrity,
+)
 from services.review_queue_service import ReviewQueueService
 from services.review_runtime_context_service import ReviewRuntimeContextService
 
@@ -193,6 +198,47 @@ def test_verify_integrity_uses_audit_trail_when_audit_log_is_missing():
     assert result["is_tampered"] is False
     assert result["integrity_source"] == "audit_trail"
     assert result["stored_hash"] == result["computed_hash"]
+
+
+def test_stored_snapshot_integrity_hashes_audit_trail_snapshot_json():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
+
+    result = verify_stored_snapshot_integrity(audit_trail)
+
+    assert result["verification_mode"] == "stored_snapshot"
+    assert result["schema_version"] == COMMIT_PAYLOAD_SCHEMA_VERSION
+    assert result["is_tampered"] is False
+    assert result["stored_hash"] == result["computed_hash"]
+
+
+def test_stored_snapshot_integrity_is_separate_from_live_state_integrity():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
+    tampered_payload = json.loads(audit_trail.snapshot_json)
+    tampered_payload["submission"]["total_tco2eq"] = 99.0
+    audit_trail.snapshot_json = canonical_json(tampered_payload)
+    session.commit()
+
+    stored_result = verify_stored_snapshot_integrity(audit_trail)
+    live_result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert stored_result["is_tampered"] is True
+    assert stored_result["stored_hash"] != stored_result["computed_hash"]
+    assert live_result["is_tampered"] is False
+    assert live_result["stored_hash"] == live_result["computed_hash"]
 
 
 def test_verify_integrity_detects_submission_total_tco2eq_tamper():
