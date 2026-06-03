@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -13,12 +14,17 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base, get_db
-from database.models import ActivityData, Submission
+from database.models import ActivityData, Submission, ValidationLog, XResolutionTask
 from main import app
 from routes.auth import get_current_user
 from services.analysis_runtime_service import AnalysisRuntimeService
 from services.review_queue_service import ReviewQueueService
-from services.x_resolution_service import XResolutionService
+from services.x_resolution_service import (
+    X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION,
+    XResolutionService,
+    packet_hash,
+    stored_packet_input_snapshot,
+)
 
 
 def test_x_resolution_tasks_route_lists_pending_material_tasks():
@@ -104,6 +110,108 @@ def test_x_resolution_packet_route_builds_material_decision_packet():
     ]
 
 
+def test_material_x_resolution_task_stores_packet_input_snapshot():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+
+    task = session.query(XResolutionTask).one()
+    snapshot = stored_packet_input_snapshot(task)
+
+    assert task.input_snapshot_schema_version == X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION
+    assert task.input_snapshot_json is not None
+    assert snapshot is not None
+    assert task.input_snapshot_hash_sha256 == packet_hash(snapshot)
+    assert snapshot["task"]["task_id"] == "XRT-0001"
+    assert snapshot["task"]["validation_log_id"] == 1
+    assert "ai_request_status" not in snapshot["task"]
+    assert "review_status" not in snapshot["task"]
+    assert "apply_status" not in snapshot["task"]
+    assert snapshot["raw_input"] == {
+        "raw_value": "mystery laminate",
+        "source_column": "activity_data.raw_input",
+        "source_system": "pcf_calculate",
+    }
+    assert snapshot["review_item"]["field_path"] == "activity_data.raw_input"
+    assert snapshot["review_item"]["raw_value"] == "mystery laminate"
+    assert snapshot["candidates"] == []
+
+
+def test_x_resolution_packet_route_prefers_stored_snapshot_after_bridge_payload_changes():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+    task = session.query(XResolutionTask).one()
+    original_hash = task.input_snapshot_hash_sha256
+    validation_log = session.query(ValidationLog).filter(ValidationLog.log_id == task.validation_log_id).one()
+    validation_log.rfi_template_draft = json.dumps(
+        {
+            "field_path": "legacy.mutated",
+            "raw_value": "changed material",
+            "candidate_json": [{"entity_id": "MAT_CHANGED"}],
+            "admin_action": "mutated",
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    session.commit()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    packet = response.json()
+    assert packet["packet_hash"] == original_hash
+    assert packet["raw_input"] == {
+        "raw_value": "mystery laminate",
+        "source_column": "activity_data.raw_input",
+        "source_system": "pcf_calculate",
+    }
+    assert packet["review_item"]["field_path"] == "activity_data.raw_input"
+    assert packet["review_item"]["raw_value"] == "mystery laminate"
+    assert packet["candidates"] == []
+
+
+def test_x_resolution_packet_route_falls_back_for_unsnapshotted_legacy_tasks():
+    session = make_session()
+    seed_material_x_resolution_task(session)
+    task = session.query(XResolutionTask).one()
+    task.input_snapshot_schema_version = None
+    task.input_snapshot_json = None
+    task.input_snapshot_hash_sha256 = None
+    validation_log = session.query(ValidationLog).filter(ValidationLog.log_id == task.validation_log_id).one()
+    validation_log.rfi_template_draft = json.dumps(
+        {
+            "field_path": "legacy.changed",
+            "raw_value": "legacy material",
+            "candidate_json": [{"entity_id": "MAT_LEGACY"}],
+            "admin_action": "legacy_action",
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    session.commit()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get("/api/x-resolution/tasks/XRT-0001/packet?bundle_id=pcf_runtime")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    packet = response.json()
+    assert len(packet["packet_hash"]) == 64
+    assert packet["raw_input"]["source_column"] == "legacy.changed"
+    assert packet["review_item"]["field_path"] == "legacy.changed"
+    assert packet["review_item"]["raw_value"] == "legacy material"
+    assert packet["candidates"] == [{"entity_id": "MAT_LEGACY"}]
+
+
 def test_ai_assist_request_route_records_requester_and_marks_task_queued():
     session = make_session()
     seed_material_x_resolution_task(session)
@@ -132,6 +240,7 @@ def test_ai_assist_request_route_records_requester_and_marks_task_queued():
     assert payload["model_version"] == "not_assigned"
     assert payload["prompt_version"] == "x_resolution_packet:v1"
     assert len(payload["input_snapshot_id"]) == 64
+    assert payload["input_snapshot_id"] == session.query(XResolutionTask).one().input_snapshot_hash_sha256
     assert tasks_response.json()["items"][0]["ai_request_status"] == "queued"
     packet = packet_response.json()
     assert packet["packet_hash"] == payload["input_snapshot_id"]

@@ -96,6 +96,7 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
 - `backend/services/review_runtime_context_service.py`: boundary for review runtime links backed by `SubmissionAnalysisQueueLink` with legacy `ValidationLog` fallback.
 - `backend/services/review_queue_service.py`: current governance review queue projection.
+- `backend/services/x_resolution_service.py`: material X-resolution tasks with stored packet input snapshots and legacy bridge fallback for task creation.
 - `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, `SubmissionAnalysisQueueLink`, and emerging analysis/review models.
 - `frontend/src/components/dashboard/ReviewQueuePanel.tsx`: current review queue UI.
 - `frontend/src/components/dashboard/TransformationDashboard.tsx`: current transformation/audit UI that should narrow toward comparison/audit.

@@ -137,6 +137,7 @@ def test_validation_log_wave_points_to_bridge_retirement_map():
     assert "direct link storage started; do not delete yet" in wave_4_section
     assert "`ReviewRuntimeContextService` now owns accepted-emission and" in wave_4_section
     assert "prefers `SubmissionAnalysisQueueLink`" in wave_4_section
+    assert "X-resolution material tasks store packet input snapshots" in wave_4_section
     assert "`docs/architecture/validation-log-bridge-retirement.md`" in wave_4_section
     assert "`docs/architecture/review-runtime-context.md`" in wave_4_section
     assert "review queue and X-resolution read direct runtime" in wave_4_section

@@ -142,6 +142,11 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     assert material_task.analysis_run_id == "AR-0001"
     assert material_task.queue_item_id == queue_items_by_metric["activity_data.raw_input"].queue_item_id
     assert material_task.validation_log_id == validation_logs_by_field["activity_data.raw_input"].log_id
+    assert material_task.input_snapshot_schema_version == "x_resolution_packet_input_snapshot.v1"
+    assert len(material_task.input_snapshot_hash_sha256) == 64
+    input_snapshot = json.loads(material_task.input_snapshot_json)
+    assert input_snapshot["review_item"]["field_path"] == "activity_data.raw_input"
+    assert input_snapshot["raw_input"]["raw_value"] == "mystery laminate"
 
 
 def test_pcf_submission_skips_x_resolution_for_resolved_material_alias():

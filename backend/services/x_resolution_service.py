@@ -19,6 +19,9 @@ from database.models import (
 from services.review_queue_service import ReviewQueueService
 
 
+X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION = "x_resolution_packet_input_snapshot.v1"
+
+
 class XResolutionService:
     MATERIAL_FIELD_PATH = "activity_data.raw_input"
     MATERIAL_ALLOWED_ACTIONS = [
@@ -136,40 +139,12 @@ class XResolutionService:
         bundle_id: str | None = None,
     ) -> dict[str, Any]:
         task = cls._get_task(db, task_id=task_id, bundle_id=bundle_id)
-        validation_log = cls._get_validation_log(db, task)
-        review_item = ReviewQueueService.from_validation_log(validation_log) if validation_log else {}
-        queue_item = cls._get_queue_item(db, task)
-        initial_result = cls._get_initial_result(db, task, queue_item)
-        analysis_run = cls._get_analysis_run(db, task)
-
-        packet = {
-            "task": task_to_dict(task),
-            "raw_input": {
-                "raw_value": string_or_blank(task.raw_value),
-                "source_column": string_or_blank(review_item.get("field_path")),
-                "source_system": analysis_run.input_source if analysis_run else "",
-            },
-            "program_resolver": {
-                "program_status": task.program_status,
-                "failure_reason": task.failure_reason,
-                "candidate_count": task.candidate_count,
-                "ai_recommendation": task.ai_recommendation,
-            },
-            "review_item": review_item,
-            "analysis_queue_item": queue_item_to_dict(queue_item) if queue_item else {},
-            "initial_result": initial_result_to_dict(initial_result) if initial_result else {},
-            "candidates": review_item.get("candidate_json") or [],
-            "allowed_actions": cls.MATERIAL_ALLOWED_ACTIONS if task.x_type == "material" else [],
-            "ai_assist_requests": [
-                ai_assist_request_to_dict(row)
-                for row in cls._list_ai_assist_requests(db, task)
-            ],
-            "ai_assist_results": [
-                ai_assist_result_to_dict(row)
-                for row in cls._list_ai_assist_results(db, task)
-            ],
+        snapshot = stored_packet_input_snapshot(task) or cls._build_packet_input_snapshot(db, task)
+        packet = cls._packet_from_input_snapshot(db, task, snapshot)
+        return {
+            "packet_hash": task.input_snapshot_hash_sha256 or packet_hash(snapshot),
+            **packet,
         }
-        return {"packet_hash": packet_hash(packet_input_snapshot(packet)), **packet}
 
     @classmethod
     def create_material_tasks_for_validation_logs(
@@ -216,6 +191,10 @@ class XResolutionService:
                 validation_log_id=log.log_id,
                 created_at=timestamp_from_log(log),
             )
+            input_snapshot = cls._build_packet_input_snapshot(db, task, review_item=review_item)
+            task.input_snapshot_schema_version = X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION
+            task.input_snapshot_json = packet_json(input_snapshot)
+            task.input_snapshot_hash_sha256 = packet_hash(input_snapshot)
             db.add(task)
             tasks.append(task)
             next_sequences[bundle_id] += 1
@@ -370,6 +349,74 @@ class XResolutionService:
         if request is None:
             raise KeyError(f"ai assist request not found: {request_id}")
         return request
+
+    @classmethod
+    def _build_packet_input_snapshot(
+        cls,
+        db: Session,
+        task: XResolutionTask,
+        *,
+        review_item: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if review_item is None:
+            validation_log = cls._get_validation_log(db, task)
+            review_item = ReviewQueueService.from_validation_log(validation_log) if validation_log else {}
+        queue_item = cls._get_queue_item(db, task)
+        initial_result = cls._get_initial_result(db, task, queue_item)
+        analysis_run = cls._get_analysis_run(db, task)
+
+        return packet_input_snapshot(
+            {
+                "task": task_to_dict(task),
+                "raw_input": {
+                    "raw_value": string_or_blank(task.raw_value),
+                    "source_column": string_or_blank(review_item.get("field_path")),
+                    "source_system": analysis_run.input_source if analysis_run else "",
+                },
+                "program_resolver": {
+                    "program_status": task.program_status,
+                    "failure_reason": task.failure_reason,
+                    "candidate_count": task.candidate_count,
+                    "ai_recommendation": task.ai_recommendation,
+                },
+                "review_item": review_item,
+                "analysis_queue_item": queue_item_to_dict(queue_item) if queue_item else {},
+                "initial_result": initial_result_to_dict(initial_result) if initial_result else {},
+                "candidates": review_item.get("candidate_json") or [],
+                "allowed_actions": cls.MATERIAL_ALLOWED_ACTIONS if task.x_type == "material" else [],
+            }
+        )
+
+    @classmethod
+    def _packet_from_input_snapshot(
+        cls,
+        db: Session,
+        task: XResolutionTask,
+        snapshot: dict[str, Any],
+    ) -> dict[str, Any]:
+        task_payload = dict(snapshot["task"])
+        task_payload["ai_request_status"] = task.ai_request_status
+        task_payload["review_status"] = task.review_status
+        task_payload["apply_status"] = task.apply_status
+
+        return {
+            "task": task_payload,
+            "raw_input": snapshot["raw_input"],
+            "program_resolver": snapshot["program_resolver"],
+            "review_item": snapshot["review_item"],
+            "analysis_queue_item": snapshot["analysis_queue_item"],
+            "initial_result": snapshot["initial_result"],
+            "candidates": snapshot["candidates"],
+            "allowed_actions": snapshot["allowed_actions"],
+            "ai_assist_requests": [
+                ai_assist_request_to_dict(row)
+                for row in cls._list_ai_assist_requests(db, task)
+            ],
+            "ai_assist_results": [
+                ai_assist_result_to_dict(row)
+                for row in cls._list_ai_assist_results(db, task)
+            ],
+        }
 
     @staticmethod
     def _next_task_sequence(db: Session, bundle_id: str) -> int:
@@ -538,6 +585,19 @@ def packet_input_snapshot(packet: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def stored_packet_input_snapshot(row: XResolutionTask) -> dict[str, Any] | None:
+    if (
+        row.input_snapshot_schema_version != X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION
+        or not row.input_snapshot_json
+    ):
+        return None
+    return json.loads(row.input_snapshot_json)
+
+
+def packet_json(packet: dict[str, Any]) -> str:
+    return json.dumps(packet, ensure_ascii=False, sort_keys=True, default=str)
+
+
 def packet_hash(packet: dict[str, Any]) -> str:
-    encoded = json.dumps(packet, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    encoded = packet_json(packet).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
