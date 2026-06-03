@@ -17,6 +17,12 @@ The second boundary is the review queue projection contract, documented in
 payload, and legacy bridge compatibility should be separated before the
 projection owner can stop depending on `ValidationLog`.
 
+The committed payload trace identity plan is documented in
+`../superpowers/plans/2026-06-03-review-trace-identity-contract.md`. Projection
+work does not replace `review_trace.validation_log_ids` in
+`pcf_committed_payload.v1`; that requires a separate versioned trace identity
+contract.
+
 ## Current Responsibilities
 
 `ValidationLog` currently carries four distinct responsibilities:
@@ -46,7 +52,7 @@ be retired.
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
-| `backend/services/integrity_commit_service.py` | trace/link consumer | Uses `ReviewRuntimeContextService` for runtime links and legacy review item ids, then adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Keep the committed payload shape stable until a replacement trace id or link source is introduced. |
+| `backend/services/integrity_commit_service.py` | committed payload trace consumer | Uses `ReviewRuntimeContextService` for runtime links and legacy review item ids, then adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Keep the committed payload shape stable until version-aware verification and an explicit runtime review trace id replacement, such as applied-result-to-review-event linkage, are introduced. |
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
 
 ## Link-Only Consumers
@@ -166,8 +172,10 @@ Wave 4 should split into small implementation PRs:
    adapter that no longer depends on `ValidationLog`. Started for runtime status
    overlay; `review-queue-projection-contract.md` now defines the target split,
    while legacy payload and bridge status fields remain bridge projection.
-10. Retire fixture/import paths that still create `ValidationLog`.
-11. Delete or rename `database.models.ValidationLog` only after the registry
+10. Define committed payload trace identity replacement before removing
+   `review_trace.validation_log_ids`.
+11. Retire fixture/import paths that still create `ValidationLog`.
+12. Delete or rename `database.models.ValidationLog` only after the registry
    conditions and protecting tests are green.
 
 ## Non-Goals For The Next PR

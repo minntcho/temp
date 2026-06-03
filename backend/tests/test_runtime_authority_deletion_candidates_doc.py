@@ -141,4 +141,6 @@ def test_validation_log_wave_points_to_bridge_retirement_map():
     assert "`docs/architecture/validation-log-bridge-retirement.md`" in wave_4_section
     assert "`docs/architecture/review-runtime-context.md`" in wave_4_section
     assert "`docs/architecture/review-queue-projection-contract.md`" in wave_4_section
+    assert "`docs/superpowers/plans/2026-06-03-review-trace-identity-contract.md`" in wave_4_section
+    assert "committed payload trace identity no longer depends on `validation_log_ids`" in wave_4_section
     assert "review queue and X-resolution read direct runtime" in wave_4_section
