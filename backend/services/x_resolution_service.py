@@ -147,30 +147,30 @@ class XResolutionService:
         }
 
     @classmethod
-    def create_material_tasks_for_validation_logs(
+    def create_material_tasks_for_review_items(
         cls,
         db: Session,
-        validation_logs: list[ValidationLog],
+        review_items: list[dict[str, Any]],
+        *,
+        validation_logs: list[ValidationLog] | None = None,
     ) -> list[XResolutionTask]:
         tasks: list[XResolutionTask] = []
         next_sequences: dict[str, int] = {}
+        legacy_logs_by_queue_key = validation_logs_by_queue_key(validation_logs or [])
 
-        for log in validation_logs:
-            review_item = ReviewQueueService.from_validation_log(log)
+        for review_item in review_items:
             failure_reason = cls.material_failure_reason(review_item)
-            if (
-                failure_reason is None
-                or not log.synthetic_bundle_id
-                or not log.analysis_run_id
-                or not log.queue_item_id
-            ):
+            bundle_id = string_or_none(review_item.get("synthetic_bundle_id"))
+            analysis_run_id = string_or_none(review_item.get("analysis_run_id"))
+            queue_item_id = string_or_none(review_item.get("queue_item_id"))
+            if failure_reason is None or not bundle_id or not analysis_run_id or not queue_item_id:
                 continue
-            if cls._existing_task(db, log) is not None:
+            if cls._existing_task_for_queue_item(db, bundle_id, analysis_run_id, queue_item_id) is not None:
                 continue
 
-            bundle_id = str(log.synthetic_bundle_id)
             if bundle_id not in next_sequences:
                 next_sequences[bundle_id] = cls._next_task_sequence(db, bundle_id)
+            legacy_log = legacy_logs_by_queue_key.get((bundle_id, analysis_run_id, queue_item_id))
 
             task = XResolutionTask(
                 synthetic_bundle_id=bundle_id,
@@ -186,10 +186,10 @@ class XResolutionService:
                 review_status="pending",
                 apply_status="not_applied",
                 impact_level=cls.impact_level_for(review_item),
-                analysis_run_id=str(log.analysis_run_id),
-                queue_item_id=str(log.queue_item_id),
-                validation_log_id=log.log_id,
-                created_at=timestamp_from_log(log),
+                analysis_run_id=analysis_run_id,
+                queue_item_id=queue_item_id,
+                validation_log_id=legacy_log.log_id if legacy_log else None,
+                created_at=timestamp_from_log(legacy_log),
             )
             input_snapshot = cls._build_packet_input_snapshot(db, task, review_item=review_item)
             task.input_snapshot_schema_version = X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION
@@ -243,13 +243,18 @@ class XResolutionService:
         return "low"
 
     @staticmethod
-    def _existing_task(db: Session, log: ValidationLog) -> XResolutionTask | None:
+    def _existing_task_for_queue_item(
+        db: Session,
+        bundle_id: str,
+        analysis_run_id: str,
+        queue_item_id: str,
+    ) -> XResolutionTask | None:
         return (
             db.query(XResolutionTask)
             .filter(
-                XResolutionTask.synthetic_bundle_id == log.synthetic_bundle_id,
-                XResolutionTask.analysis_run_id == log.analysis_run_id,
-                XResolutionTask.queue_item_id == log.queue_item_id,
+                XResolutionTask.synthetic_bundle_id == bundle_id,
+                XResolutionTask.analysis_run_id == analysis_run_id,
+                XResolutionTask.queue_item_id == queue_item_id,
             )
             .first()
         )
@@ -455,8 +460,8 @@ class XResolutionService:
         return f"AIRR-{max_sequence + 1:04d}"
 
 
-def timestamp_from_log(log: ValidationLog) -> str:
-    if log.created_at is not None:
+def timestamp_from_log(log: ValidationLog | None) -> str:
+    if log is not None and log.created_at is not None:
         return log.created_at.replace(microsecond=0).isoformat()
     return datetime.utcnow().replace(microsecond=0).isoformat()
 
@@ -472,6 +477,18 @@ def string_or_blank(value: Any) -> str:
     if value is None:
         return ""
     return str(value)
+
+
+def validation_logs_by_queue_key(
+    validation_logs: list[ValidationLog],
+) -> dict[tuple[str, str, str], ValidationLog]:
+    result: dict[tuple[str, str, str], ValidationLog] = {}
+    for log in validation_logs:
+        if not log.synthetic_bundle_id or not log.analysis_run_id or not log.queue_item_id:
+            continue
+        key = (str(log.synthetic_bundle_id), str(log.analysis_run_id), str(log.queue_item_id))
+        result.setdefault(key, log)
+    return result
 
 
 def task_to_dict(row: XResolutionTask) -> dict[str, Any]:

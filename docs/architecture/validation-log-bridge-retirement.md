@@ -37,7 +37,7 @@ be retired.
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
 | `backend/services/review_queue_service.py` | projection owner and bridge writer | Creates `ValidationLog` rows, reads `rfi_template_draft`, labels `bridge_status_source=validation_log`, and projects runtime review state when runtime ids exist. | Governance review queue must read direct runtime associations while preserving response compatibility. |
-| `backend/services/x_resolution_service.py` | payload consumer | Material task creation still calls `ReviewQueueService.from_validation_log()` and stores `validation_log_id` on `XResolutionTask`. New material tasks also store `input_snapshot_json` and `input_snapshot_hash_sha256`, and packet reads prefer that stored snapshot. | X-resolution task creation must stop deriving the initial packet input from `ValidationLog.rfi_template_draft`. |
+| `backend/services/x_resolution_service.py` | payload consumer | Material task creation reads runtime `review_items` directly and uses `ValidationLog` only to preserve optional `validation_log_id` compatibility. Packet reads prefer `input_snapshot_json` and only call `ReviewQueueService.from_validation_log()` for older unsnapshotted tasks. | Old unsnapshotted tasks need migration or explicit unsupported handling before the legacy packet fallback can be deleted. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
@@ -88,9 +88,9 @@ changing review decision authority.
 ## Payload Consumers
 
 `x_resolution_service.py` is the only allowed external payload consumer today.
-It does not read `rfi_template_draft` directly, but task creation still calls
-`ReviewQueueService.from_validation_log()` to build the initial material packet
-input.
+It does not read `rfi_template_draft` directly. New material task creation reads
+runtime `review_items` directly and uses `ValidationLog` only to keep the
+optional legacy `validation_log_id`.
 
 New material tasks store their own stable packet input fields:
 
@@ -102,9 +102,8 @@ XResolutionTask.input_snapshot_hash_sha256
 
 Packet reads prefer the stored snapshot and only fall back to the legacy
 `ValidationLog` payload for older unsnapshotted tasks. The next X-resolution
-migration should move task creation itself to a packet builder that derives raw
-value, field path, candidates, and initial result context from runtime queue and
-resolver records.
+migration should either migrate those old tasks or explicitly stop supporting
+unsnapshotted packet reads before removing the fallback.
 
 ## Bridge Status
 
@@ -147,7 +146,8 @@ Wave 4 should split into small implementation PRs:
 6. Add an X-resolution packet input snapshot or runtime packet source. Done for
    material task packet reads with `XResolutionTask.input_snapshot_json`.
 7. Move X-resolution task creation off
-   `ReviewQueueService.from_validation_log()`.
+   `ReviewQueueService.from_validation_log()`. Done for PCF runtime material
+   tasks.
 8. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`.
 9. Retire fixture/import paths that still create `ValidationLog`.
@@ -158,7 +158,8 @@ Wave 4 should split into small implementation PRs:
 
 - Do not delete or rename `ValidationLog`.
 - Do not change governance review queue response shape.
-- Do not rewrite X-resolution task behavior.
+- Do not remove the legacy X-resolution packet fallback for older unsnapshotted
+  tasks.
 - Do not change accepted-emission eligibility behavior.
 - Do not change schema bootstrap or trigger bootstrap.
 - Do not delete `AnalysisArtifactService`.

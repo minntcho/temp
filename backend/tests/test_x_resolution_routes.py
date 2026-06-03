@@ -136,6 +136,57 @@ def test_material_x_resolution_task_stores_packet_input_snapshot():
     assert snapshot["candidates"] == []
 
 
+def test_material_x_resolution_task_creation_uses_review_items_without_bridge_projection(monkeypatch):
+    session = make_session()
+    payload = {
+        "reporting_month": "2026-06",
+        "rawInputMaterial": "mystery laminate",
+        "totalFactoryPower": 12000,
+    }
+    submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")
+    session.add(submission)
+    session.flush()
+    activity = ActivityData(
+        sub_id=submission.sub_id,
+        raw_input=payload["rawInputMaterial"],
+        normalized_material="UNKNOWN",
+        raw_input_data=100.0,
+        total_power=payload["totalFactoryPower"],
+    )
+    session.add(activity)
+    session.flush()
+    review_items = ReviewQueueService.build_mock_review_items(payload)
+    AnalysisRuntimeService.create_for_pcf_submission(
+        session,
+        submission=submission,
+        activity=activity,
+        payload=payload,
+        review_items=review_items,
+    )
+    validation_logs = ReviewQueueService.create_review_logs(
+        session,
+        submission.sub_id,
+        review_items=review_items,
+    )
+    session.flush()
+
+    def fail_from_validation_log(*args, **kwargs):
+        raise AssertionError("runtime X-resolution task creation must not read bridge payload")
+
+    monkeypatch.setattr(ReviewQueueService, "from_validation_log", fail_from_validation_log)
+
+    tasks = XResolutionService.create_material_tasks_for_review_items(
+        session,
+        review_items,
+        validation_logs=validation_logs,
+    )
+
+    assert len(tasks) == 1
+    assert tasks[0].raw_value == "mystery laminate"
+    assert tasks[0].validation_log_id == validation_logs[0].log_id
+    assert tasks[0].input_snapshot_hash_sha256 == packet_hash(stored_packet_input_snapshot(tasks[0]))
+
+
 def test_x_resolution_packet_route_prefers_stored_snapshot_after_bridge_payload_changes():
     session = make_session()
     seed_material_x_resolution_task(session)
@@ -347,7 +398,11 @@ def seed_material_x_resolution_task(session):
     session.flush()
     for log in validation_logs:
         log.created_at = log.created_at.replace(year=2026, month=6, day=1, hour=10, minute=0, second=0, microsecond=0)
-    XResolutionService.create_material_tasks_for_validation_logs(session, validation_logs)
+    XResolutionService.create_material_tasks_for_review_items(
+        session,
+        review_items,
+        validation_logs=validation_logs,
+    )
     session.commit()
 
 
