@@ -10,6 +10,13 @@ REVIEW_RUNTIME_CONTEXT_DOC = REPO_ROOT / "docs" / "architecture" / "review-runti
 REVIEW_QUEUE_PROJECTION_CONTRACT_DOC = (
     REPO_ROOT / "docs" / "architecture" / "review-queue-projection-contract.md"
 )
+REVIEW_TRACE_IDENTITY_PLAN_DOC = (
+    REPO_ROOT
+    / "docs"
+    / "superpowers"
+    / "plans"
+    / "2026-06-03-review-trace-identity-contract.md"
+)
 
 # review_queue_service.py owns ReviewQueueService.from_validation_log();
 # non-test backend callers must not depend on that bridge projection API.
@@ -211,13 +218,44 @@ def test_review_queue_projection_contract_defines_projection_not_authority():
         "legacy_bridge",
         "projection_meta",
         "ValidationLog.status` may appear only under `legacy_bridge`",
+        "Trace Identity Boundary",
+        "Observation Source Boundary",
+        "review_trace.validation_log_ids",
+        "AnalysisAppliedResult.review_event_id",
         "Do not change `/api/governance/review-queue` response shape",
         "Do not treat frontend component fields as the source of truth",
+        "Do not define or migrate `integrity_commit_service` committed payload trace",
+        "Do not choose the final replacement source for `observation` payloads",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)
 
     assert missing == []
     assert "review-queue-projection-contract.md" in readme_text
+
+
+def test_review_trace_identity_plan_is_linked_from_projection_and_transition_docs():
+    projection_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
+    transition_text = (
+        REPO_ROOT / "docs" / "architecture" / "runtime-authority-transition-plan.md"
+    ).read_text(encoding="utf-8")
+    bridge_text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
+    plan_text = REVIEW_TRACE_IDENTITY_PLAN_DOC.read_text(encoding="utf-8")
+
+    expected_plan_entries = {
+        "Review Trace Identity Contract Plan",
+        "projection contracts do not solve integrity trace identity",
+        "Current code implements live state integrity",
+        "pcf_committed_payload.v1",
+        "review_trace.validation_log_ids",
+        "AnalysisAppliedResult.review_event_id",
+        "Do not infer historical `review_event_id` linkage",
+    }
+    missing = sorted(entry for entry in expected_plan_entries if entry not in plan_text)
+
+    assert missing == []
+    assert "2026-06-03-review-trace-identity-contract.md" in projection_text
+    assert "2026-06-03-review-trace-identity-contract.md" in transition_text
+    assert "2026-06-03-review-trace-identity-contract.md" in bridge_text
 
 
 def test_analysis_runtime_route_module_does_not_import_artifact_replay_service():

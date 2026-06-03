@@ -126,6 +126,35 @@ The current flat fields should map into v1 sections like this:
    accepted emissions, audit records, or decision receipts.
 6. The projection layer must label legacy sources instead of hiding them.
 
+## Trace Identity Boundary
+
+This contract does not define committed integrity payload trace ids.
+
+`AuditTrail` currently hashes `pcf_committed_payload.v1`, and that payload still
+contains `review_trace.validation_log_ids` as a legacy bridge trace field. The
+review queue projection contract can decide how review items are assembled for
+API/UI consumption, but it cannot decide which ids are safe to commit into
+integrity hashes.
+
+The trace identity plan lives in
+`../superpowers/plans/2026-06-03-review-trace-identity-contract.md`.
+
+`ValidationLog` cannot be deleted only because projection work is complete. A
+separate committed payload trace-id replacement must decide how future payloads
+refer to runtime review evidence, including explicit
+`AnalysisAppliedResult.review_event_id` linkage before any
+`pcf_committed_payload.v2` canonical trace.
+
+## Observation Source Boundary
+
+This contract names the `observation` section, but it does not choose the final
+replacement source for observation payloads.
+
+Current display payloads may still read `ValidationLog.rfi_template_draft`.
+Future work must choose between a projection snapshot, runtime initial-result
+plus resolver output, or another explicit observation source before the legacy
+review payload responsibility can retire.
+
 ## Implementation Sequence
 
 1. Define this contract. Done by this document.
@@ -139,8 +168,9 @@ The current flat fields should map into v1 sections like this:
 6. Replace legacy display payload source with projection snapshot or runtime
    observation source.
 7. Retire `ReviewQueueService.from_validation_log()`.
-8. Revisit `ValidationLog` deletion only after fixture/import and legacy id
-   compatibility are retired.
+8. Revisit `ValidationLog` deletion only after fixture/import, legacy id
+   compatibility, committed payload trace ids, and observation source
+   replacement are retired or explicitly replaced.
 
 ## Non-Goals
 
@@ -152,3 +182,6 @@ The current flat fields should map into v1 sections like this:
 - Do not remove legacy review item ids yet.
 - Do not introduce ActionGate, AuthZ policy catalog, or decision policy logic.
 - Do not make projection output a new authority record.
+- Do not define or migrate `integrity_commit_service` committed payload trace
+  ids here.
+- Do not choose the final replacement source for `observation` payloads here.
