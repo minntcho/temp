@@ -99,7 +99,11 @@ class PcfSubmissionCommandService:
             review_items=review_items,
         )
         db.flush()
-        XResolutionService.create_material_tasks_for_validation_logs(db, validation_logs)
+        XResolutionService.create_material_tasks_for_review_items(
+            db,
+            review_items,
+            validation_logs=validation_logs,
+        )
         db.commit()
 
         return {

@@ -21,6 +21,7 @@ from database.models import (
     XResolutionTask,
 )
 from services.pcf_submission_command_service import PcfSubmissionCommandService
+from services.review_queue_service import ReviewQueueService
 
 
 def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_task():
@@ -49,6 +50,34 @@ def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_
     assert session.query(SubmissionAnalysisQueueLink).count() == 2
     assert session.query(ValidationLog).count() == 2
     assert session.query(XResolutionTask).count() == 1
+
+
+def test_pcf_submission_command_service_creates_x_task_without_bridge_projection(monkeypatch):
+    session = make_session()
+
+    def fail_from_validation_log(*args, **kwargs):
+        raise AssertionError("PCF runtime X-resolution creation must use review items directly")
+
+    monkeypatch.setattr(ReviewQueueService, "from_validation_log", fail_from_validation_log)
+
+    PcfSubmissionCommandService.submit(
+        session,
+        payload={
+            "reporting_month": "2026-08",
+            "rawInputMaterial": "mystery laminate",
+            "totalFactoryPower": 12000,
+            "totalFactoryOutput": 1000,
+            "targetLineOutput": 100,
+            "lineRetentionTime": 24,
+            "allocationMethod": "PHYSICAL_MASS",
+        },
+        current_user=fake_supplier_user(),
+    )
+
+    task = session.query(XResolutionTask).one()
+    assert task.raw_value == "mystery laminate"
+    assert task.validation_log_id is not None
+    assert task.input_snapshot_hash_sha256 is not None
 
 
 def test_pcf_submission_command_service_records_target_line_output_as_raw_input_data():

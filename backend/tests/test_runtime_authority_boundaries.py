@@ -130,6 +130,15 @@ def test_integrity_review_trace_uses_review_runtime_context_boundary():
     assert "SubmissionAnalysisQueueLink" not in text
 
 
+def test_pcf_x_resolution_task_creation_uses_review_items_not_bridge_logs():
+    text = (REPO_ROOT / "backend" / "services" / "pcf_submission_command_service.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "create_material_tasks_for_review_items" in text
+    assert "create_material_tasks_for_validation_logs" not in text
+
+
 def test_submission_analysis_queue_link_storage_stays_behind_context_boundary():
     offenders = []
     for path in (REPO_ROOT / "backend").rglob("*.py"):
