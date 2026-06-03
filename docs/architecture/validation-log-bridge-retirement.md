@@ -1,0 +1,145 @@
+# ValidationLog Bridge Retirement
+
+Status: scout map for Wave 4. This document does not authorize deletion.
+
+`ValidationLog` is currently named like a log, but it still carries bridge
+responsibilities between submitted PCF claims and DB-backed analysis runtime
+objects. The retirement goal is to move each responsibility to its proper
+runtime owner before deleting or renaming the bridge.
+
+## Current Responsibilities
+
+`ValidationLog` currently carries four distinct responsibilities:
+
+1. Submission-to-analysis links:
+   `sub_id`, `synthetic_bundle_id`, `analysis_run_id`, and `queue_item_id`.
+2. Legacy review payload:
+   `rfi_template_draft` stores the JSON review item used by older review queue
+   and X-resolution paths.
+3. Bridge status projection:
+   `status` is exposed as `bridge_status`, but it must not override runtime
+   review state projected from `AnalysisReviewEvent` and
+   `AnalysisReviewQueueItem`.
+4. Fixture/import shape:
+   seed and synthetic import fixtures still know how to create `ValidationLog`
+   rows.
+
+These responsibilities must be split before `database.models.ValidationLog` can
+be retired.
+
+## Consumer Taxonomy
+
+| Consumer | Category | Current dependency | Retirement blocker |
+|---|---|---|---|
+| `backend/services/review_queue_service.py` | projection owner and bridge writer | Creates `ValidationLog` rows, reads `rfi_template_draft`, labels `bridge_status_source=validation_log`, and projects runtime review state when runtime ids exist. | Governance review queue must read direct runtime associations while preserving response compatibility. |
+| `backend/services/x_resolution_service.py` | payload consumer | Calls `ReviewQueueService.from_validation_log()` and stores `validation_log_id` on `XResolutionTask`. Material packets still derive raw value, candidates, and source column from the legacy payload. | X-resolution task creation must store or derive its own packet input snapshot without `ValidationLog.rfi_template_draft`. |
+| `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as `ValidationLog.log_id` before calling runtime comparison reads. | The route needs a runtime queue item id, link id, or compatibility resolver that does not require `ValidationLog`. |
+| `backend/services/governance_service.py` | link-only consumer | Finds linked queue items for a submission through `ValidationLog` ids, then reads runtime review state. | Governance approval must resolve submission-linked runtime queue items through a direct association. |
+| `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ValidationLog` to find queue items, then checks runtime resolution and applied results. | Accepted-emission eligibility must query submission-linked runtime queue items directly. |
+| `backend/services/integrity_commit_service.py` | trace/link consumer | Adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Integrity payloads need a replacement trace id or link source after direct associations exist. |
+| `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
+
+## Link-Only Consumers
+
+Governance approval, accepted-emission eligibility, integrity commit payloads,
+and the governance comparison route mainly need this association:
+
+```text
+Submission
+-> ActivityData
+-> AnalysisRun
+-> AnalysisReviewQueueItem
+-> AnalysisAppliedResult
+```
+
+They should not need the legacy review payload. A future runtime association can
+be either:
+
+- a dedicated `SubmissionAnalysisQueueLink` table, or
+- direct submission/activity linkage columns on `AnalysisReviewQueueItem`.
+
+Prefer a dedicated link table if the association remains PCF-submission specific.
+`AnalysisReviewQueueItem` also serves imported and replayed analysis contexts, so
+adding submission-only semantics there may blur its role.
+
+Minimum association fields for a direct link are:
+
+```text
+sub_id
+act_id
+synthetic_bundle_id
+analysis_run_id
+initial_result_id
+queue_item_id
+field_path
+source
+```
+
+This would let link-only consumers stop querying `ValidationLog` without
+changing review decision authority.
+
+## Payload Consumers
+
+`x_resolution_service.py` is the only allowed external payload consumer today.
+It does not read `rfi_template_draft` directly, but it calls
+`ReviewQueueService.from_validation_log()` to reconstruct the packet context.
+
+The next X-resolution migration should give `XResolutionTask` its own stable
+input source. Two acceptable shapes are:
+
+- `XResolutionTask.input_snapshot_json`, written when the task is created, or
+- a packet builder that derives raw value, field path, candidates, and initial
+  result context from runtime queue and resolver records.
+
+For the current codebase, storing an input snapshot on `XResolutionTask` is the
+smaller cut. X-resolution packets need "what was known when this work item was
+created" more than they need a live bridge row.
+
+## Bridge Status
+
+`ValidationLog.status` is compatibility state only.
+
+Allowed use:
+
+```text
+ValidationLog.status
+-> ReviewQueueService.from_validation_log()
+-> bridge_status / queue_status compatibility fields
+```
+
+Disallowed use:
+
+```text
+ValidationLog.status
+-> canonical review_status
+-> canonical resolution_status
+-> accepted-emission eligibility
+-> rollup eligibility
+```
+
+Runtime review state must come from `AnalysisReviewEvent` projection or explicit
+runtime queue state.
+
+## Retirement Sequence
+
+Wave 4 should split into small implementation PRs:
+
+1. Add direct submission-to-analysis queue association.
+2. Move link-only consumers to the direct association.
+3. Add an X-resolution packet input snapshot or runtime packet source.
+4. Move X-resolution task creation and packet reads off
+   `ReviewQueueService.from_validation_log()`.
+5. Retire the governance review queue bridge projection or keep a compatibility
+   adapter that no longer depends on `ValidationLog`.
+6. Retire fixture/import paths that still create `ValidationLog`.
+7. Delete or rename `database.models.ValidationLog` only after the registry
+   conditions and protecting tests are green.
+
+## Non-Goals For The Next PR
+
+- Do not delete or rename `ValidationLog`.
+- Do not change governance review queue response shape.
+- Do not rewrite X-resolution task behavior.
+- Do not change accepted-emission eligibility behavior.
+- Do not change schema bootstrap or trigger bootstrap.
+- Do not delete `AnalysisArtifactService`.
