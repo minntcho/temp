@@ -131,20 +131,19 @@ The current flat fields should map into v1 sections like this:
 
 This contract does not define committed integrity payload trace ids.
 
-`AuditTrail` currently hashes `pcf_committed_payload.v1`, and that payload still
-contains `review_trace.validation_log_ids` as a legacy bridge trace field. The
-review queue projection contract can decide how review items are assembled for
-API/UI consumption, but it cannot decide which ids are safe to commit into
-integrity hashes.
+`AuditTrail` currently writes `pcf_committed_payload.v2` for new approvals while
+historical v1 payloads remain supported. The review queue projection contract can
+decide how review items are assembled for API/UI consumption, but it cannot
+decide which ids are safe to commit into integrity hashes.
 
 The trace identity plan lives in
 `../superpowers/plans/2026-06-03-review-trace-identity-contract.md`.
 
-`ValidationLog` cannot be deleted only because projection work is complete. A
-separate committed payload trace-id replacement must decide how future payloads
-refer to runtime review evidence, including explicit
-`AnalysisAppliedResult.review_event_id` linkage before any
-`pcf_committed_payload.v2` canonical trace.
+`ValidationLog` cannot be deleted only because projection work is complete.
+Committed payload v2 moves runtime evidence into canonical trace and isolates
+legacy validation ids under `legacy_bridge`, but those ids still remain hashed
+compatibility evidence until a separate retirement path removes them. The
+runtime evidence anchor includes `AnalysisAppliedResult.review_event_id`.
 
 ## Observation Source Boundary
 

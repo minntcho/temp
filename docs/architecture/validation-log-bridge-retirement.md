@@ -21,9 +21,10 @@ governance route still returns the legacy flat response.
 
 The committed payload trace identity plan is documented in
 `../superpowers/plans/2026-06-03-review-trace-identity-contract.md`. Projection
-work does not replace `review_trace.validation_log_ids` in
-`pcf_committed_payload.v1`; that requires a separate versioned trace identity
-contract.
+work does not remove legacy validation ids from committed hashes. Current
+`pcf_committed_payload.v2` moves runtime evidence into canonical trace and
+isolates validation ids under `legacy_bridge`, but removing them from the
+payload entirely requires a separate retirement path.
 
 ## Current Responsibilities
 
@@ -55,7 +56,7 @@ be retired.
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
-| `backend/services/integrity_commit_service.py` | committed payload trace consumer | Uses `ReviewRuntimeContextService` for runtime links and legacy review item ids, then adds `validation_log_ids`, analysis run ids, queue item ids, and applied result ids to the committed payload. | Keep the committed payload shape stable until version-aware verification and an explicit runtime review trace id replacement, such as applied-result-to-review-event linkage, are introduced. |
+| `backend/services/integrity_commit_service.py` | committed payload trace consumer | Uses `ReviewRuntimeContextService` for runtime links and legacy review item ids. v2 canonical trace records runtime links plus applied-result-to-review-event evidence, while legacy validation ids remain under `legacy_bridge`. | Keep legacy validation ids until committed payload hashes no longer include them and historical compatibility has an explicit retirement path. |
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
 
 ## Link-Only Consumers
@@ -162,8 +163,9 @@ Wave 4 should split into small implementation PRs:
    with `SubmissionAnalysisQueueLink`.
 4. Make the context service prefer direct links while keeping legacy fallback.
    Done for submission-level lookup.
-5. Route integrity committed payload trace through the context boundary while
-   preserving `review_trace.validation_log_ids`. Done.
+5. Route integrity committed payload trace through the context boundary. Done.
+   v2 canonical trace uses runtime evidence and preserves validation ids only
+   under `legacy_bridge`.
 6. Add an X-resolution packet input snapshot or runtime packet source. Done for
    material task packet reads with `XResolutionTask.input_snapshot_json`.
 7. Move X-resolution task creation off
