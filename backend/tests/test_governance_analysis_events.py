@@ -33,6 +33,7 @@ from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
 from services.integrity_commit_service import COMMIT_PAYLOAD_SCHEMA_VERSION, canonical_hash
 from services.review_queue_service import ReviewQueueService
+from services.review_runtime_context_service import ReviewRuntimeContextService
 
 
 def test_governance_approve_resolves_linked_analysis_review_items():
@@ -325,6 +326,37 @@ def test_governance_review_queue_keeps_closed_bridge_status_separate_from_runtim
     assert item["review_status"] == "HUMAN_CONFIRMED"
     assert item["resolution_status"] == "RESOLVED"
     assert item["runtime_status_source"] == "analysis_review_event_projection"
+
+
+def test_governance_review_queue_projection_uses_review_runtime_context_boundary(monkeypatch):
+    session = make_session()
+    create_pcf_runtime_submission(session)
+    validation_log_ids = [
+        row.log_id
+        for row in session.query(ValidationLog).order_by(ValidationLog.log_id).all()
+    ]
+    calls = []
+    original_get_context = ReviewRuntimeContextService.get_legacy_review_item_context
+
+    def tracking_get_context(db, review_item_id):
+        calls.append(review_item_id)
+        return original_get_context(db, review_item_id)
+
+    monkeypatch.setattr(
+        ReviewRuntimeContextService,
+        "get_legacy_review_item_context",
+        tracking_get_context,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get("/api/governance/review-queue")
+
+    assert response.status_code == 200
+    assert sorted(calls) == validation_log_ids
 
 
 def test_reject_submission_records_rfi_review_events_for_linked_validation_logs():

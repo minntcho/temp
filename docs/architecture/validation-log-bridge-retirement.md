@@ -36,7 +36,7 @@ be retired.
 
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
-| `backend/services/review_queue_service.py` | projection owner and bridge writer | Creates `ValidationLog` rows, reads `rfi_template_draft`, labels `bridge_status_source=validation_log`, and projects runtime review state when runtime ids exist. | Governance review queue must read direct runtime associations while preserving response compatibility. |
+| `backend/services/review_queue_service.py` | projection owner and bridge writer | Creates `ValidationLog` rows, reads `rfi_template_draft`, labels `bridge_status_source=validation_log`, and uses `ReviewRuntimeContextService` to project runtime review state when runtime links exist. | Governance review queue must stop depending on `ValidationLog` for payload and bridge status compatibility before the projection can be retired. |
 | `backend/services/x_resolution_service.py` | retired payload consumer | Material task creation reads runtime `review_items` directly, packet reads require `input_snapshot_json`, and `validation_log_id` is compatibility metadata only. | Keep `validation_log_id` nullable until task/list response compatibility is intentionally changed. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
@@ -115,6 +115,15 @@ ValidationLog.status
 -> bridge_status / queue_status compatibility fields
 ```
 
+Runtime overlay use:
+
+```text
+ReviewRuntimeContextService.get_legacy_review_item_context()
+-> ReviewRuntimeLink
+-> ReviewQueueService._runtime_review_projection()
+-> review_status / resolution_status compatibility fields
+```
+
 Disallowed use:
 
 ```text
@@ -149,7 +158,8 @@ Wave 4 should split into small implementation PRs:
 8. Remove the X-resolution packet fallback to
    `ReviewQueueService.from_validation_log()`. Done.
 9. Retire the governance review queue bridge projection or keep a compatibility
-   adapter that no longer depends on `ValidationLog`.
+   adapter that no longer depends on `ValidationLog`. Started for runtime status
+   overlay; legacy payload and bridge status fields remain bridge projection.
 10. Retire fixture/import paths that still create `ValidationLog`.
 11. Delete or rename `database.models.ValidationLog` only after the registry
    conditions and protecting tests are green.

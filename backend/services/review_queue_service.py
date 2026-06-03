@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from database.models import ValidationLog
+from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
 
 
 class ReviewQueueService:
@@ -120,7 +121,11 @@ class ReviewQueueService:
         )
 
     @staticmethod
-    def from_validation_log(log: ValidationLog, db: Session | None = None) -> dict[str, Any]:
+    def from_validation_log(
+        log: ValidationLog,
+        db: Session | None = None,
+        runtime_link: ReviewRuntimeLink | None = None,
+    ) -> dict[str, Any]:
         try:
             item = json.loads(log.rfi_template_draft or "{}")
         except json.JSONDecodeError:
@@ -143,18 +148,25 @@ class ReviewQueueService:
         item["queue_item_id"] = log.queue_item_id
         item["bridge_status"] = log.status
         item["bridge_status_source"] = "validation_log"
-        if db is not None and log.synthetic_bundle_id and log.analysis_run_id and log.queue_item_id:
-            item.update(ReviewQueueService._runtime_review_projection(db, log))
+        if db is not None:
+            if runtime_link is None:
+                context = ReviewRuntimeContextService.get_legacy_review_item_context(
+                    db,
+                    log.log_id,
+                )
+                runtime_link = context.link if context else None
+            if runtime_link is not None:
+                item.update(ReviewQueueService._runtime_review_projection(db, runtime_link))
         return item
 
     @staticmethod
-    def _runtime_review_projection(db: Session, log: ValidationLog) -> dict[str, str]:
+    def _runtime_review_projection(db: Session, link: ReviewRuntimeLink) -> dict[str, str]:
         from services.analysis_db_service import AnalysisDbReadService
 
         try:
             queue_item = (
-                AnalysisDbReadService(db, bundle_id=log.synthetic_bundle_id)
-                .get_review_queue_item(log.analysis_run_id, log.queue_item_id)
+                AnalysisDbReadService(db, bundle_id=link.synthetic_bundle_id)
+                .get_review_queue_item(link.analysis_run_id, link.queue_item_id)
             )
         except KeyError:
             return {}
