@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+VALIDATION_LOG_BRIDGE_DOC = REPO_ROOT / "docs" / "architecture" / "validation-log-bridge-retirement.md"
 
 # review_queue_service.py owns ReviewQueueService.from_validation_log(); this
 # allowlist is for other non-test backend callers of that bridge projection API.
 ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS = {
     "backend/services/x_resolution_service.py",
+}
+ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
+    "backend/services/review_queue_service.py",
+    "backend/services/synthetic_seed_importer.py",
+}
+ALLOWED_VALIDATION_LOG_STATUS_FILES = {
+    "backend/services/review_queue_service.py",
 }
 
 
@@ -25,6 +34,60 @@ def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
             offenders.append(rel_path)
 
     assert offenders == []
+
+
+def test_validation_log_payload_access_has_explicit_owner_allowlist():
+    offenders = []
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith(("backend/tests/", "backend/alembic/")):
+            continue
+        if rel_path == "backend/database/models.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "rfi_template_draft" not in text:
+            continue
+        if rel_path not in ALLOWED_VALIDATION_LOG_PAYLOAD_FILES:
+            offenders.append(rel_path)
+
+    assert offenders == []
+
+
+def test_validation_log_status_is_only_read_by_bridge_projection_owner():
+    offenders = []
+    status_pattern = re.compile(r"\blog\.status\b|ValidationLog\.status")
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith(("backend/tests/", "backend/alembic/")):
+            continue
+        if rel_path == "backend/database/models.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if status_pattern.search(text) is None:
+            continue
+        if rel_path not in ALLOWED_VALIDATION_LOG_STATUS_FILES:
+            offenders.append(rel_path)
+
+    assert offenders == []
+
+
+def test_validation_log_bridge_retirement_doc_maps_current_consumers():
+    text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
+
+    expected_entries = {
+        "backend/services/review_queue_service.py",
+        "backend/services/x_resolution_service.py",
+        "backend/routes/governance.py",
+        "backend/services/governance_service.py",
+        "backend/services/accepted_emission_eligibility_service.py",
+        "backend/services/integrity_commit_service.py",
+        "backend/services/synthetic_seed_importer.py",
+        "SubmissionAnalysisQueueLink",
+        "XResolutionTask.input_snapshot_json",
+    }
+    missing = sorted(entry for entry in expected_entries if entry not in text)
+
+    assert missing == []
 
 
 def test_analysis_runtime_route_module_does_not_import_artifact_replay_service():

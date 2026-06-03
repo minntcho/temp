@@ -46,14 +46,15 @@ import, and export ownership move to replacement artifact services.
 
 ### Wave 4: ValidationLog bridge retirement
 
-Status: do not delete yet.
+Status: blockers mapped; do not delete yet.
 
 - `database.models.ValidationLog`
 - `backend/services/review_queue_service.py:ValidationLog bridge projection`
 - `backend/services/x_resolution_service.py:ValidationLog bridge consumer`
 
 Delete only after review queue and X-resolution read direct runtime
-associations.
+associations. The current responsibility split is documented in
+`docs/architecture/validation-log-bridge-retirement.md`.
 
 ### Wave 5: Legacy schema bootstrap removal
 

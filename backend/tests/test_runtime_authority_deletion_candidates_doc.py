@@ -123,3 +123,13 @@ def test_artifact_route_split_wave_marks_runtime_fallback_retired():
     assert "`backend/routes/analysis_runs.py` no longer imports `AnalysisArtifactService`" in wave_3_section
     assert "`ANALYSIS_READ_SOURCE=artifact` runtime fallback is retired" in wave_3_section
     assert "do not delete yet" in wave_3_section
+
+
+def test_validation_log_wave_points_to_bridge_retirement_map():
+    text = DOC_PATH.read_text(encoding="utf-8")
+    wave_4_section = text.split("### Wave 4: ValidationLog bridge retirement", maxsplit=1)[1]
+    wave_4_section = wave_4_section.split("### Wave 5:", maxsplit=1)[0]
+
+    assert "blockers mapped; do not delete yet" in wave_4_section
+    assert "`docs/architecture/validation-log-bridge-retirement.md`" in wave_4_section
+    assert "review queue and X-resolution read direct runtime" in wave_4_section
