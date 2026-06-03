@@ -8,11 +8,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 VALIDATION_LOG_BRIDGE_DOC = REPO_ROOT / "docs" / "architecture" / "validation-log-bridge-retirement.md"
 REVIEW_RUNTIME_CONTEXT_DOC = REPO_ROOT / "docs" / "architecture" / "review-runtime-context.md"
 
-# review_queue_service.py owns ReviewQueueService.from_validation_log(); this
-# allowlist is for other non-test backend callers of that bridge projection API.
-ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS = {
-    "backend/services/x_resolution_service.py",
-}
+# review_queue_service.py owns ReviewQueueService.from_validation_log();
+# non-test backend callers must not depend on that bridge projection API.
+ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS: set[str] = set()
 ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
     "backend/services/review_queue_service.py",
     "backend/services/synthetic_seed_importer.py",
@@ -137,6 +135,15 @@ def test_pcf_x_resolution_task_creation_uses_review_items_not_bridge_logs():
 
     assert "create_material_tasks_for_review_items" in text
     assert "create_material_tasks_for_validation_logs" not in text
+
+
+def test_x_resolution_packet_reads_require_stored_snapshots():
+    text = (REPO_ROOT / "backend" / "services" / "x_resolution_service.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "stored_packet_input_snapshot" in text
+    assert "ReviewQueueService.from_validation_log" not in text
 
 
 def test_submission_analysis_queue_link_storage_stays_behind_context_boundary():

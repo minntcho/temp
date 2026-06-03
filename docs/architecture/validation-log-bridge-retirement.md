@@ -37,7 +37,7 @@ be retired.
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
 | `backend/services/review_queue_service.py` | projection owner and bridge writer | Creates `ValidationLog` rows, reads `rfi_template_draft`, labels `bridge_status_source=validation_log`, and projects runtime review state when runtime ids exist. | Governance review queue must read direct runtime associations while preserving response compatibility. |
-| `backend/services/x_resolution_service.py` | payload consumer | Material task creation reads runtime `review_items` directly and uses `ValidationLog` only to preserve optional `validation_log_id` compatibility. Packet reads prefer `input_snapshot_json` and only call `ReviewQueueService.from_validation_log()` for older unsnapshotted tasks. | Old unsnapshotted tasks need migration or explicit unsupported handling before the legacy packet fallback can be deleted. |
+| `backend/services/x_resolution_service.py` | retired payload consumer | Material task creation reads runtime `review_items` directly, packet reads require `input_snapshot_json`, and `validation_log_id` is compatibility metadata only. | Keep `validation_log_id` nullable until task/list response compatibility is intentionally changed. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
@@ -87,10 +87,9 @@ changing review decision authority.
 
 ## Payload Consumers
 
-`x_resolution_service.py` is the only allowed external payload consumer today.
-It does not read `rfi_template_draft` directly. New material task creation reads
-runtime `review_items` directly and uses `ValidationLog` only to keep the
-optional legacy `validation_log_id`.
+`x_resolution_service.py` no longer consumes legacy bridge payload. New material
+task creation reads runtime `review_items` directly and uses `ValidationLog`
+only to keep the optional legacy `validation_log_id`.
 
 New material tasks store their own stable packet input fields:
 
@@ -100,10 +99,9 @@ XResolutionTask.input_snapshot_json
 XResolutionTask.input_snapshot_hash_sha256
 ```
 
-Packet reads prefer the stored snapshot and only fall back to the legacy
-`ValidationLog` payload for older unsnapshotted tasks. The next X-resolution
-migration should either migrate those old tasks or explicitly stop supporting
-unsnapshotted packet reads before removing the fallback.
+Packet reads require the stored snapshot. Older unsnapshotted tasks return an
+explicit packet snapshot error instead of reconstructing input from
+`ValidationLog.rfi_template_draft`.
 
 ## Bridge Status
 
@@ -148,18 +146,19 @@ Wave 4 should split into small implementation PRs:
 7. Move X-resolution task creation off
    `ReviewQueueService.from_validation_log()`. Done for PCF runtime material
    tasks.
-8. Retire the governance review queue bridge projection or keep a compatibility
+8. Remove the X-resolution packet fallback to
+   `ReviewQueueService.from_validation_log()`. Done.
+9. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`.
-9. Retire fixture/import paths that still create `ValidationLog`.
-10. Delete or rename `database.models.ValidationLog` only after the registry
+10. Retire fixture/import paths that still create `ValidationLog`.
+11. Delete or rename `database.models.ValidationLog` only after the registry
    conditions and protecting tests are green.
 
 ## Non-Goals For The Next PR
 
 - Do not delete or rename `ValidationLog`.
 - Do not change governance review queue response shape.
-- Do not remove the legacy X-resolution packet fallback for older unsnapshotted
-  tasks.
+- Do not remove `XResolutionTask.validation_log_id`.
 - Do not change accepted-emission eligibility behavior.
 - Do not change schema bootstrap or trigger bootstrap.
 - Do not delete `AnalysisArtifactService`.
