@@ -99,6 +99,7 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 - `alembic.ini` and `backend/alembic/`: schema migration control plane for the current backend metadata baseline.
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
 - `backend/services/review_runtime_context_service.py`: boundary for review runtime links backed by `SubmissionAnalysisQueueLink` with legacy `ValidationLog` fallback.
+- `backend/services/review_queue_projection_service.py`: internal v1 governance review queue projection with a legacy flat adapter.
 - `backend/services/review_queue_service.py`: current governance review queue projection.
 - `backend/services/x_resolution_service.py`: material X-resolution tasks with required stored packet input snapshots and runtime review item based task creation.
 - `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, `SubmissionAnalysisQueueLink`, and emerging analysis/review models.

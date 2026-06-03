@@ -77,6 +77,7 @@ Governance review comparison route
 
 Governance review queue projection
 -> ReviewQueueService
+-> ReviewQueueProjectionService
 -> ReviewRuntimeContextService.get_legacy_review_item_context()
 
 IntegrityCommitService
@@ -97,8 +98,9 @@ the context service preserves `legacy_validation_log_id` compatibility while
 resolving the runtime queue item key behind the boundary.
 
 The governance review queue still owns the compatibility response shape through
-`ReviewQueueService`, including legacy payload and bridge status fields. Its
-runtime review status overlay now resolves through `ReviewRuntimeContextService`
+`ReviewQueueService`, including legacy payload and bridge status fields.
+`ReviewQueueProjectionService` now builds the internal v1 projection shape, and
+its runtime review status overlay resolves through `ReviewRuntimeContextService`
 instead of treating `ValidationLog` queue keys as the direct runtime context.
 The target response contract for splitting runtime status, display payload, and
 legacy bridge fields is documented in `review-queue-projection-contract.md`.

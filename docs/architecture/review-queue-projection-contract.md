@@ -1,6 +1,6 @@
 # Review Queue Projection Contract
 
-Status: planning contract for Wave 4.
+Status: internal projection service started for Wave 4.
 
 This document defines the backend contract for the governance review queue
 projection. It does not change the current `/api/governance/review-queue`
@@ -82,8 +82,9 @@ object:
 }
 ```
 
-The current route can keep returning its legacy flat response while an internal
-projection service starts producing this shape.
+The current route keeps returning its legacy flat response while
+`ReviewQueueProjectionService` produces this shape internally and adapts it back
+through a legacy flat response adapter.
 
 ## Source Rules
 
@@ -160,10 +161,11 @@ review payload responsibility can retire.
 1. Define this contract. Done by this document.
 2. Add `ReviewQueueProjectionService` that builds a v1 projection internally
    while preserving the current route response through a legacy flat adapter.
+   Done.
 3. Move `ReviewQueueService.from_validation_log()` transformation logic into
-   the projection service.
+   the projection service. Done.
 4. Add tests that runtime status is read from the v1 `runtime_status` section
-   and legacy bridge state is isolated under `legacy_bridge`.
+   and legacy bridge state is isolated under `legacy_bridge`. Started.
 5. Add a route or opt-in response version only after consumers are ready.
 6. Replace legacy display payload source with projection snapshot or runtime
    observation source.
