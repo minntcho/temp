@@ -121,5 +121,6 @@ def test_artifact_route_split_wave_marks_runtime_fallback_retired():
 
     assert "`/api/replay/analysis-runs` is the explicit artifact replay surface" in wave_3_section
     assert "`/api/analysis-runs` is DB-only" in wave_3_section
+    assert "`backend/routes/analysis_runs.py` no longer imports `AnalysisArtifactService`" in wave_3_section
     assert "`ANALYSIS_READ_SOURCE=artifact` runtime fallback is retired" in wave_3_section
     assert "do not delete yet" in wave_3_section

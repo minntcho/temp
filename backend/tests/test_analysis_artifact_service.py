@@ -18,11 +18,11 @@ from database.connection import Base
 from database.models import AnalysisAppliedResult, AnalysisReviewEvent
 from routes.auth import get_current_user
 from routes import analysis_runs as analysis_runs_route
-from routes.analysis_runs import (
+from routes.analysis_replay import (
     get_analysis_artifact_service,
-    replay_router,
-    router,
+    router as replay_router,
 )
+from routes.analysis_runs import router
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_artifact_service import AnalysisArtifactService
 from services.analysis_db_service import AnalysisDbReadService
@@ -322,7 +322,6 @@ def test_analysis_runtime_read_routes_ignore_legacy_artifact_source(monkeypatch)
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "artifact")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -344,7 +343,6 @@ def test_analysis_runtime_write_routes_ignore_legacy_artifact_source(monkeypatch
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setenv("ANALYSIS_ARTIFACT_WRITE_MODE", "test")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -377,7 +375,6 @@ def test_analysis_runtime_read_routes_ignore_runtime_artifact_source(monkeypatch
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "artifact")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -399,7 +396,6 @@ def test_analysis_runtime_write_routes_ignore_runtime_artifact_source(monkeypatc
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setenv("ANALYSIS_ARTIFACT_WRITE_MODE", "test")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -525,7 +521,6 @@ def test_analysis_run_read_routes_can_select_db_projection(monkeypatch):
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -554,7 +549,6 @@ def test_analysis_run_read_routes_default_to_db_projection(monkeypatch):
         clear_analysis_authority_env(monkeypatch)
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -575,7 +569,6 @@ def test_analysis_run_write_routes_can_select_db_projection(monkeypatch):
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -638,7 +631,6 @@ def test_analysis_run_write_routes_default_to_db_projection(monkeypatch):
         clear_analysis_authority_env(monkeypatch)
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -672,7 +664,6 @@ def test_analysis_run_db_review_event_route_uses_authenticated_reviewer_identity
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -704,7 +695,6 @@ def test_analysis_run_db_review_event_route_rejects_mismatched_action_transition
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -737,7 +727,6 @@ def test_analysis_run_db_apply_route_rejects_rfi_pending_review_item(monkeypatch
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -781,7 +770,6 @@ def test_analysis_run_db_resolve_route_records_review_and_apply_in_one_request(m
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -829,7 +817,6 @@ def test_analysis_run_db_resolve_route_uses_authenticated_reviewer_identity(monk
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -861,7 +848,6 @@ def test_analysis_run_db_apply_route_uses_authenticated_applied_by_identity(monk
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -904,7 +890,6 @@ def test_analysis_run_db_resolve_route_uses_authenticated_applied_by_identity(mo
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -944,7 +929,6 @@ def test_analysis_run_db_resolve_route_rejects_mismatched_action_transition(monk
         monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
         monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "anomaly_mvp_v1_seed_1")
         monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
-        monkeypatch.setattr(analysis_runs_route, "get_analysis_artifact_service", fail_if_artifact_service_is_used)
 
         app = FastAPI()
         app.include_router(router)
@@ -1094,10 +1078,6 @@ def fake_tier0_user(email: str = "admin@local"):
     user = User()
     user.email = email
     return user
-
-
-def fail_if_artifact_service_is_used():
-    raise AssertionError("expected analysis route to use selected DB service")
 
 
 def fail_if_db_session_is_used():
