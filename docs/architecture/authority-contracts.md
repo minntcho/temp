@@ -221,11 +221,11 @@ Today `backend/services/governance_service.py` hashes a constant `current_factor
 dict, so `verify_integrity` would report "not tampered" even if `total_tco2eq` or the
 activity rows were changed. The contract fixes *what* is hashed.
 
-### 2.2 `IntegrityCommitPayload` v1
+### 2.2 `IntegrityCommitPayload` v2
 
 ```json
 {
-  "schema_version": "pcf_committed_payload.v1",
+  "schema_version": "pcf_committed_payload.v2",
   "submission": {
     "sub_id": 0,
     "company_id": 0,
@@ -246,9 +246,46 @@ activity rows were changed. The contract fixes *what* is hashed.
   ],
   "applied_factors": { "...": "the EF set actually applied at acceptance" },
   "review_trace": {
-    "analysis_run_id": null,
-    "queue_item_id": null,
-    "applied_result_id": null
+    "canonical": {
+      "runtime_links": [
+        {
+          "synthetic_bundle_id": "pcf_runtime",
+          "analysis_run_id": "AR-0001",
+          "queue_item_id": "RQ-0001",
+          "initial_result_id": "IAR-0001"
+        }
+      ],
+      "applied_results": [
+        {
+          "synthetic_bundle_id": "pcf_runtime",
+          "applied_id": "APP-0001",
+          "review_event_id": "REV-0001",
+          "analysis_run_id": "AR-0001",
+          "queue_item_id": "RQ-0001",
+          "initial_result_id": "IAR-0001",
+          "applied_value": "reviewed value",
+          "applied_unit": "",
+          "applied_policy": "ACCEPT_INITIAL"
+        }
+      ]
+    },
+    "record": {
+      "review_events": [
+        {
+          "synthetic_bundle_id": "pcf_runtime",
+          "review_event_id": "REV-0001",
+          "analysis_run_id": "AR-0001",
+          "queue_item_id": "RQ-0001",
+          "action": "APPROVE_SUBMISSION",
+          "review_status": "HUMAN_CONFIRMED",
+          "resolution_status": "RESOLVED"
+        }
+      ]
+    },
+    "legacy_bridge": {
+      "validation_log_ids": [1],
+      "deprecated": true
+    }
   }
 }
 ```
@@ -265,8 +302,8 @@ verify_live_state_integrity(db, audit_trail, sub_id) -> dict # rebuild current D
 Contract statements:
 
 - `schema_version` is mandatory. Stored-snapshot verification reports it, and
-  future version-aware verification dispatch should use it so payload shapes can
-  evolve without breaking historical records.
+  live-state verification dispatches on it so payload shapes can evolve without
+  breaking historical records.
 - `committed_at` / `committed_by` are **record metadata, not hashed** — re-verifying a
   record must be stable regardless of when/who runs the check.
 - `approve_submission` and the live-state integrity check must both go through
@@ -278,9 +315,10 @@ Contract statements:
 `snapshot_json`, `applied_ef`, and `payload_hash_sha256`. Approval writes this
 record, and integrity verification reads it as the stored authority.
 
-- v1 semantic: **AuditTrail = one canonical acceptance commit record per accepted
-  submission.** `snapshot_json` stores the v1 payload; `payload_hash_sha256` stores
-  `canonical_hash(payload)`.
+- v2 semantic: **AuditTrail = one canonical acceptance commit record per accepted
+  submission.** `snapshot_json` stores the latest committed payload;
+  `payload_hash_sha256` stores `canonical_hash(payload)`. Historical v1 payloads
+  remain supported by schema-version dispatch during live-state verification.
 - Current public `verify_integrity` preserves the live-state compatibility check:
   rebuild the current DB payload and compare it with the stored hash. Stored
   snapshot verification is a separate helper that hashes `snapshot_json` itself.

@@ -33,6 +33,8 @@ from services.analysis_runtime_service import AnalysisRuntimeService
 from services.governance_service import GovernanceService
 from services.integrity_commit_service import (
     COMMIT_PAYLOAD_SCHEMA_VERSION,
+    COMMIT_PAYLOAD_SCHEMA_VERSION_V1,
+    build_committed_payload,
     canonical_hash,
     canonical_json,
     verify_stored_snapshot_integrity,
@@ -129,10 +131,72 @@ def test_approve_submission_writes_audit_trail_commit_payload_without_audit_log_
     ]
     assert payload["applied_factors"]["electricity_kr"] == 0.45
     assert payload["review_trace"] == {
-        "validation_log_ids": [1, 2],
-        "analysis_run_ids": ["AR-0001"],
-        "queue_item_ids": ["RQ-0001", "RQ-0002"],
-        "applied_result_ids": ["APP-0001", "APP-0002"],
+        "canonical": {
+            "runtime_links": [
+                {
+                    "synthetic_bundle_id": "pcf_runtime",
+                    "analysis_run_id": "AR-0001",
+                    "queue_item_id": "RQ-0001",
+                    "initial_result_id": "IAR-0001",
+                },
+                {
+                    "synthetic_bundle_id": "pcf_runtime",
+                    "analysis_run_id": "AR-0001",
+                    "queue_item_id": "RQ-0002",
+                    "initial_result_id": "IAR-0002",
+                },
+            ],
+            "applied_results": [
+                {
+                    "synthetic_bundle_id": "pcf_runtime",
+                    "applied_id": "APP-0001",
+                    "review_event_id": "REV-0001",
+                    "analysis_run_id": "AR-0001",
+                    "queue_item_id": "RQ-0001",
+                    "initial_result_id": "IAR-0001",
+                    "applied_value": "mystery laminate",
+                    "applied_unit": "",
+                    "applied_policy": "ACCEPT_INITIAL",
+                },
+                {
+                    "synthetic_bundle_id": "pcf_runtime",
+                    "applied_id": "APP-0002",
+                    "review_event_id": "REV-0002",
+                    "analysis_run_id": "AR-0001",
+                    "queue_item_id": "RQ-0002",
+                    "initial_result_id": "IAR-0002",
+                    "applied_value": "12000.0",
+                    "applied_unit": "MWh",
+                    "applied_policy": "ACCEPT_INITIAL",
+                },
+            ],
+        },
+        "record": {
+            "review_events": [
+                {
+                    "synthetic_bundle_id": "pcf_runtime",
+                    "review_event_id": "REV-0001",
+                    "analysis_run_id": "AR-0001",
+                    "queue_item_id": "RQ-0001",
+                    "action": "APPROVE_SUBMISSION",
+                    "review_status": "HUMAN_CONFIRMED",
+                    "resolution_status": "RESOLVED",
+                },
+                {
+                    "synthetic_bundle_id": "pcf_runtime",
+                    "review_event_id": "REV-0002",
+                    "analysis_run_id": "AR-0001",
+                    "queue_item_id": "RQ-0002",
+                    "action": "APPROVE_SUBMISSION",
+                    "review_status": "HUMAN_CONFIRMED",
+                    "resolution_status": "RESOLVED",
+                },
+            ],
+        },
+        "legacy_bridge": {
+            "validation_log_ids": [1, 2],
+            "deprecated": True,
+        },
     }
     assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
     assert json.loads(audit_trail.applied_ef) == payload["applied_factors"]
@@ -160,12 +224,14 @@ def test_commit_payload_review_trace_keeps_legacy_validation_log_ids_through_con
     audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
     payload = json.loads(audit_trail.snapshot_json)
 
-    assert payload["review_trace"] == {
+    assert payload["review_trace"]["legacy_bridge"] == {
         "validation_log_ids": [1, 2, unlinked_log.log_id],
-        "analysis_run_ids": ["AR-0001"],
-        "queue_item_ids": ["RQ-0001", "RQ-0002"],
-        "applied_result_ids": ["APP-0001", "APP-0002"],
+        "deprecated": True,
     }
+    assert [row["queue_item_id"] for row in payload["review_trace"]["canonical"]["runtime_links"]] == [
+        "RQ-0001",
+        "RQ-0002",
+    ]
     assert audit_trail.payload_hash_sha256 == canonical_hash(payload)
 
 
@@ -197,6 +263,31 @@ def test_verify_integrity_uses_audit_trail_when_audit_log_is_missing():
 
     assert result["is_tampered"] is False
     assert result["integrity_source"] == "audit_trail"
+    assert result["stored_hash"] == result["computed_hash"]
+
+
+def test_verify_integrity_dispatches_to_stored_v1_schema_for_existing_audit_trail():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
+    v1_payload = build_committed_payload(
+        session,
+        submission.sub_id,
+        schema_version=COMMIT_PAYLOAD_SCHEMA_VERSION_V1,
+    )
+    audit_trail.snapshot_json = canonical_json(v1_payload)
+    audit_trail.payload_hash_sha256 = canonical_hash(v1_payload)
+    session.commit()
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert v1_payload["schema_version"] == COMMIT_PAYLOAD_SCHEMA_VERSION_V1
+    assert result["is_tampered"] is False
     assert result["stored_hash"] == result["computed_hash"]
 
 

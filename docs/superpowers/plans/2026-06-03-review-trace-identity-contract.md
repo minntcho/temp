@@ -21,8 +21,8 @@ The remaining trace problem is different: `AuditTrail` committed payloads still 
 
 1. `AuditTrail.snapshot_json` exists and stores the committed payload body.
 2. Current `GovernanceService.verify_integrity()` does not verify by re-hashing `AuditTrail.snapshot_json`.
-3. Current verification rebuilds the payload from live DB state via `build_committed_payload(db, submission_id)` and compares the computed hash to `AuditTrail.payload_hash_sha256`.
-4. Current `pcf_committed_payload.v1` includes `review_trace.validation_log_ids` as a legacy bridge trace field.
+3. Current verification rebuilds the payload from live DB state via `build_committed_payload(db, submission_id)` and compares the computed hash to `AuditTrail.payload_hash_sha256`. It reads the stored payload `schema_version` before selecting the live-state payload builder.
+4. Historical `pcf_committed_payload.v1` includes `review_trace.validation_log_ids` as a legacy bridge trace field. Current `pcf_committed_payload.v2` moves legacy validation ids under `review_trace.legacy_bridge`.
 5. `ValidationLog` is not the formal review authority. Formal review authority lives in runtime review records such as `AnalysisReviewEvent` and `AnalysisAppliedResult`.
 6. `AnalysisAppliedResult.review_event_id` exists for new explicit runtime
    linkage. `resolve_review_item()` stores the review event id on the applied
@@ -71,12 +71,12 @@ and compares that hash to `AuditTrail.payload_hash_sha256`.
 `verify_stored_snapshot_integrity()` for the separate question: whether the
 stored `AuditTrail.snapshot_json` still hashes to the stored hash.
 
-Future version-aware verification surfaces should support both questions and
-must read the stored payload `schema_version` before selecting a payload builder.
+Version-aware verification surfaces support both questions and read the stored
+payload `schema_version` before selecting a payload builder.
 
-## Target Trace Shape
+## Current Trace Shape
 
-A future `pcf_committed_payload.v2` should split review trace into three sections:
+`pcf_committed_payload.v2` splits review trace into three sections:
 
 ```json
 {
@@ -224,6 +224,8 @@ Projection work can proceed independently from trace identity work.
 - Move `validation_log_ids` under `legacy_bridge`.
 - Put applied result stable content plus `review_event_id` linkage in canonical trace.
 - Keep rich review event details under `record`.
+- Keep historical `pcf_committed_payload.v1` verification compatible through
+  stored-schema dispatch.
 
 ## Non-Goals
 
