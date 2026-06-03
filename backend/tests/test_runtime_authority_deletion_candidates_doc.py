@@ -9,6 +9,7 @@ DOC_PATH = REPO_ROOT / "docs" / "architecture" / "runtime-authority-deletion-can
 REQUIRED_ENTRIES = {
     "backend/database/connection.py:init_triggers",
     "backend/services/analysis_artifact_service.py",
+    "database.models.SubmissionAnalysisQueueLink",
     "backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter",
     "backend/services/review_queue_service.py:ValidationLog bridge projection",
     "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
@@ -37,6 +38,7 @@ RETIREMENT_WAVES = {
     },
     "### Wave 4: ValidationLog bridge retirement": {
         "database.models.ValidationLog",
+        "database.models.SubmissionAnalysisQueueLink",
         "backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter",
         "backend/services/review_queue_service.py:ValidationLog bridge projection",
         "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
@@ -132,8 +134,9 @@ def test_validation_log_wave_points_to_bridge_retirement_map():
     wave_4_section = text.split("### Wave 4: ValidationLog bridge retirement", maxsplit=1)[1]
     wave_4_section = wave_4_section.split("### Wave 5:", maxsplit=1)[0]
 
-    assert "context boundary started; do not delete yet" in wave_4_section
+    assert "direct link storage started; do not delete yet" in wave_4_section
     assert "`ReviewRuntimeContextService` now owns accepted-emission and" in wave_4_section
+    assert "prefers `SubmissionAnalysisQueueLink`" in wave_4_section
     assert "`docs/architecture/validation-log-bridge-retirement.md`" in wave_4_section
     assert "`docs/architecture/review-runtime-context.md`" in wave_4_section
     assert "review queue and X-resolution read direct runtime" in wave_4_section

@@ -20,6 +20,10 @@ ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
 ALLOWED_VALIDATION_LOG_STATUS_FILES = {
     "backend/services/review_queue_service.py",
 }
+ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES = {
+    "backend/services/analysis_runtime_service.py",
+    "backend/services/review_runtime_context_service.py",
+}
 
 
 def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
@@ -114,6 +118,23 @@ def test_governance_link_consumers_use_review_runtime_context_boundary():
         assert "ReviewRuntimeContextService" in text
         assert "ValidationLog" not in text
         assert "_linked_validation_logs" not in text
+
+
+def test_submission_analysis_queue_link_storage_stays_behind_context_boundary():
+    offenders = []
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith(("backend/tests/", "backend/alembic/")):
+            continue
+        if rel_path == "backend/database/models.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "SubmissionAnalysisQueueLink" not in text:
+            continue
+        if rel_path not in ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES:
+            offenders.append(rel_path)
+
+    assert offenders == []
 
 
 def test_review_runtime_context_doc_defines_boundary_not_authority():

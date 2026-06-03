@@ -16,7 +16,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base, get_db
-from database.models import ActivityData, AnalysisAppliedResult, AnalysisReviewEvent, AuditTrail, Submission, ValidationLog
+from database.models import (
+    ActivityData,
+    AnalysisAppliedResult,
+    AnalysisReviewEvent,
+    AuditTrail,
+    Submission,
+    SubmissionAnalysisQueueLink,
+    ValidationLog,
+)
 from routes.auth import get_current_user
 from routes.governance import router
 from services.analysis_db_service import AnalysisDbReadService
@@ -431,8 +439,8 @@ def test_reject_submission_uses_analysis_resolution_command_without_applied_resu
 def test_approve_submission_rolls_back_when_linked_analysis_queue_item_is_missing():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
-    stale_log = session.query(ValidationLog).filter_by(queue_item_id="RQ-0002").one()
-    stale_log.queue_item_id = "RQ-MISSING"
+    stale_link = session.query(SubmissionAnalysisQueueLink).filter_by(queue_item_id="RQ-0002").one()
+    stale_link.queue_item_id = "RQ-MISSING"
     session.commit()
 
     with pytest.raises(KeyError, match="RQ-MISSING"):

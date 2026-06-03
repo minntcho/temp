@@ -195,7 +195,7 @@ Current link-only context boundary:
 
 | Surface | Reason | Delete condition |
 |---|---|---|
-| `backend/services/review_runtime_context_service.py` | Provides `ReviewRuntimeLink` context for consumers that need submission-to-analysis queue links or legacy review item id compatibility without legacy payload. The v0 adapter is still `ValidationLog`-backed. | Rewrite to direct runtime association storage after link rows exist and legacy fallback is no longer needed. |
+| `backend/services/review_runtime_context_service.py` | Provides `ReviewRuntimeLink` context for consumers that need submission-to-analysis queue links or legacy review item id compatibility without legacy payload. It prefers `SubmissionAnalysisQueueLink` and keeps `ValidationLog` fallback. | Remove legacy fallback after direct link storage covers legacy data and legacy review item id compatibility is replaced. |
 
 ## Current Code Mapping
 
@@ -210,7 +210,7 @@ Current link-only context boundary:
 | `backend/routes/analysis_replay.py` | Exposes `/api/replay/analysis-runs` artifact replay routes | Explicit artifact replay API | Keep artifact replay behind the replay prefix and explicit write-mode guard. |
 | `backend/services/analysis_artifact_service.py` | Artifact-backed analysis run read/write and comparison model | Replay/import/export source | Keep domain language, restrict live authority role. |
 | `backend/services/anomaly_artifact_service.py` | Artifact-backed anomaly review workbench source | Future `QualitySignal` import/evaluation source | Do not prematurely create `QualitySignal`; document future migration. |
-| `backend/services/review_runtime_context_service.py` | Provides review runtime link context currently backed by `ValidationLog` | Anti-corruption boundary for cross-domain review context | Keep link-only consumers behind this service before adding direct association storage. |
+| `backend/services/review_runtime_context_service.py` / `SubmissionAnalysisQueueLink` | Provides review runtime link context through direct PCF submission/activity to analysis queue links, with `ValidationLog` fallback | Anti-corruption boundary for cross-domain review context | Keep link-only consumers behind this service; do not let callers query the link table directly. |
 | `backend/services/review_queue_service.py` | Builds review queue items and persists `ValidationLog` rows | Compatibility projection and bridge support | Do not treat `ValidationLog` as canonical review state. |
 | `backend/services/governance_service.py` | Mutates `Submission.workflow_status` and resolves linked analysis review items through `ReviewRuntimeContextService` | Governance command orchestration | Keep compatibility behavior, but avoid bypassing `AnalysisReviewCommandService`. |
 | `AuditTrail` / `backend/services/governance_service.py:verify_integrity` | Preserves and verifies accepted-submission integrity evidence | `AuditTrail` is the canonical commit record; `AuditLog` is retired | `verify_integrity` reads `AuditTrail` only. Approval no longer writes `AuditLog`, and the `audit_logs` table is removed by a dedicated retirement migration. |
