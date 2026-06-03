@@ -24,6 +24,7 @@ RETIRED_ENTRIES = {
 RETIRED_TEXT_ENTRIES = {
     "backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact",
     "database.models.AuditLog",
+    "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
 }
 
 RETIREMENT_WAVES = {
@@ -41,7 +42,6 @@ RETIREMENT_WAVES = {
         "database.models.SubmissionAnalysisQueueLink",
         "backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter",
         "backend/services/review_queue_service.py:ValidationLog bridge projection",
-        "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
     },
     "### Wave 5: Legacy schema bootstrap removal": {
         "backend/database/connection.py:init_triggers",

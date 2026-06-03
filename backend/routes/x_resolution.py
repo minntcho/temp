@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import User
 from security.authz import Action, require_action
-from services.x_resolution_service import XResolutionService
+from services.x_resolution_service import XResolutionPacketSnapshotRequired, XResolutionService
 
 router = APIRouter(prefix="/api/x-resolution", tags=["X Resolution"])
 
@@ -61,6 +61,8 @@ def get_x_resolution_packet(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except XResolutionPacketSnapshotRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/tasks/{task_id}/ai-assist-requests", status_code=201)
@@ -81,6 +83,8 @@ def create_ai_assist_request(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except XResolutionPacketSnapshotRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

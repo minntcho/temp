@@ -226,7 +226,7 @@ def test_x_resolution_packet_route_prefers_stored_snapshot_after_bridge_payload_
     assert packet["candidates"] == []
 
 
-def test_x_resolution_packet_route_falls_back_for_unsnapshotted_legacy_tasks():
+def test_x_resolution_packet_route_rejects_unsnapshotted_legacy_tasks():
     session = make_session()
     seed_material_x_resolution_task(session)
     task = session.query(XResolutionTask).one()
@@ -254,13 +254,8 @@ def test_x_resolution_packet_route_falls_back_for_unsnapshotted_legacy_tasks():
     finally:
         app.dependency_overrides.clear()
 
-    assert response.status_code == 200
-    packet = response.json()
-    assert len(packet["packet_hash"]) == 64
-    assert packet["raw_input"]["source_column"] == "legacy.changed"
-    assert packet["review_item"]["field_path"] == "legacy.changed"
-    assert packet["review_item"]["raw_value"] == "legacy material"
-    assert packet["candidates"] == [{"entity_id": "MAT_LEGACY"}]
+    assert response.status_code == 409
+    assert "x resolution packet snapshot required" in response.json()["detail"]
 
 
 def test_ai_assist_request_route_records_requester_and_marks_task_queued():

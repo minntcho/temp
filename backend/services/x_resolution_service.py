@@ -16,10 +16,13 @@ from database.models import (
     ValidationLog,
     XResolutionTask,
 )
-from services.review_queue_service import ReviewQueueService
 
 
 X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION = "x_resolution_packet_input_snapshot.v1"
+
+
+class XResolutionPacketSnapshotRequired(ValueError):
+    pass
 
 
 class XResolutionService:
@@ -139,7 +142,11 @@ class XResolutionService:
         bundle_id: str | None = None,
     ) -> dict[str, Any]:
         task = cls._get_task(db, task_id=task_id, bundle_id=bundle_id)
-        snapshot = stored_packet_input_snapshot(task) or cls._build_packet_input_snapshot(db, task)
+        snapshot = stored_packet_input_snapshot(task)
+        if snapshot is None:
+            raise XResolutionPacketSnapshotRequired(
+                f"x resolution packet snapshot required: {task.task_id}"
+            )
         packet = cls._packet_from_input_snapshot(db, task, snapshot)
         return {
             "packet_hash": task.input_snapshot_hash_sha256 or packet_hash(snapshot),
@@ -270,12 +277,6 @@ class XResolutionService:
         return task
 
     @staticmethod
-    def _get_validation_log(db: Session, task: XResolutionTask) -> ValidationLog | None:
-        if task.validation_log_id is None:
-            return None
-        return db.query(ValidationLog).filter(ValidationLog.log_id == task.validation_log_id).first()
-
-    @staticmethod
     def _get_analysis_run(db: Session, task: XResolutionTask) -> AnalysisRun | None:
         return (
             db.query(AnalysisRun)
@@ -361,11 +362,8 @@ class XResolutionService:
         db: Session,
         task: XResolutionTask,
         *,
-        review_item: dict[str, Any] | None = None,
+        review_item: dict[str, Any],
     ) -> dict[str, Any]:
-        if review_item is None:
-            validation_log = cls._get_validation_log(db, task)
-            review_item = ReviewQueueService.from_validation_log(validation_log) if validation_log else {}
         queue_item = cls._get_queue_item(db, task)
         initial_result = cls._get_initial_result(db, task, queue_item)
         analysis_run = cls._get_analysis_run(db, task)

@@ -52,16 +52,16 @@ Status: direct link storage started; do not delete yet.
 - `database.models.SubmissionAnalysisQueueLink`
 - `backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter`
 - `backend/services/review_queue_service.py:ValidationLog bridge projection`
-- `backend/services/x_resolution_service.py:ValidationLog bridge consumer`
 
 Delete only after review queue and X-resolution read direct runtime
 associations. `ReviewRuntimeContextService` now owns accepted-emission and
 governance link-only context, prefers `SubmissionAnalysisQueueLink` for
 submission-level lookup, routes integrity review trace through the same
-boundary, and keeps `ValidationLog` fallback for legacy rows, legacy review
-item id compatibility, and older unsnapshotted X-resolution tasks. New
+boundary, and keeps `ValidationLog` fallback for legacy rows and legacy review
+item id compatibility. New
 X-resolution material tasks store packet input snapshots and runtime task
-creation now reads review items directly. The current responsibility split is documented in
+creation now reads review items directly. X-resolution packet reads now require
+stored snapshots instead of reconstructing legacy bridge payloads. The current responsibility split is documented in
 `docs/architecture/validation-log-bridge-retirement.md` and
 `docs/architecture/review-runtime-context.md`.
 
@@ -85,7 +85,6 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 | `database.models.SubmissionAnalysisQueueLink` | Direct PCF submission/activity to analysis queue link storage behind `ReviewRuntimeContextService`. | Link-only consumers need direct association storage before `ValidationLog` can be retired. | Keep as the replacement association; do not expose it outside the context boundary. | `backend/tests/test_review_runtime_context_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter` | Anti-corruption boundary for link and trace review runtime context. | Accepted-emission eligibility, governance link consumers, and integrity review trace have moved behind this boundary; direct link storage is preferred, but legacy fallback still reads bridge rows. | Delete or rewrite the adapter after direct runtime association storage covers legacy data, committed payload trace compatibility, and legacy review item id compatibility are replaced. | `backend/tests/test_review_runtime_context_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/review_queue_service.py:ValidationLog bridge projection` | Labels bridge state and projects runtime review state for governance review queue. | Governance route still exposes bridge metadata for transition visibility. | Delete bridge projection after governance review queue reads direct runtime associations without `ValidationLog`. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py` |
-| `backend/services/x_resolution_service.py:ValidationLog bridge consumer` | X-resolution packet reads keep a legacy `ReviewQueueService.from_validation_log()` fallback for older unsnapshotted tasks. | New material tasks store `input_snapshot_json` and `input_snapshot_hash_sha256`, and runtime task creation reads review items directly, but old unsnapshotted tasks can still need legacy packet reconstruction. | Delete direct bridge call after old unsnapshotted tasks are migrated or explicitly unsupported. | `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_x_resolution_routes.py` |
 | `database.models.ValidationLog` | Legacy bridge model between submissions and analysis runtime queue items. | Holds submission-to-analysis references during transition. | Delete or rename after `Submission` and analysis runtime objects have direct stable associations and X-resolution no longer depends on bridge payloads. | `backend/tests/test_pcf_analysis_runtime.py`, `backend/tests/test_governance_analysis_events.py` |
 | `SCHEMA_BOOTSTRAP_MODE=legacy` | Explicit opt-in for startup `create_all()` and `sync_schema()`. | Local or transitional deployments may still need legacy bootstrap while Alembic coverage is audited. | Delete after deployment scripts and CI run migrations out of process or default migrations startup consistently. | `backend/tests/test_schema_bootstrap_service.py` |
 
@@ -96,3 +95,4 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 | `backend/database/triggers.sql` | PR10 | `backend/database/worm_triggers.py` is the installed trigger source, deployment-facing docs point to Python trigger bootstrap, and no startup path loads the SQL reference file. | `backend/tests/test_worm_trigger_service.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
 | `backend/routes/analysis_runs.py:ANALYSIS_READ_SOURCE=artifact` | PR14 | `/api/analysis-runs` is DB-only and `/api/replay/analysis-runs` is the explicit artifact replay surface. | `backend/tests/test_analysis_artifact_service.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
 | `database.models.AuditLog` | PR16 | `AuditTrail` is the canonical integrity commit record, verify/read authority is AuditTrail-only, the compatibility writer is retired, and `audit_logs` is dropped by a dedicated migration. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
+| `backend/services/x_resolution_service.py:ValidationLog bridge consumer` | PR26 | X-resolution task creation reads runtime review items directly, packet reads require stored `XResolutionTask.input_snapshot_json`, and `x_resolution_service.py` no longer calls `ReviewQueueService.from_validation_log()`. | `backend/tests/test_x_resolution_routes.py`, `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
