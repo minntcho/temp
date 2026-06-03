@@ -75,6 +75,10 @@ GovernanceService
 Governance review comparison route
 -> ReviewRuntimeContextService.get_legacy_review_item_context()
 
+Governance review queue projection
+-> ReviewQueueService
+-> ReviewRuntimeContextService.get_legacy_review_item_context()
+
 IntegrityCommitService
 -> ReviewRuntimeContextService.list_links_for_submission()
 -> ReviewRuntimeContextService.list_legacy_review_item_ids_for_submission()
@@ -91,6 +95,11 @@ existing `validation_log_ids` payload field through legacy id context.
 The governance comparison route still accepts the legacy `review_item_id`, so
 the context service preserves `legacy_validation_log_id` compatibility while
 resolving the runtime queue item key behind the boundary.
+
+The governance review queue still owns the compatibility response shape through
+`ReviewQueueService`, including legacy payload and bridge status fields. Its
+runtime review status overlay now resolves through `ReviewRuntimeContextService`
+instead of treating `ValidationLog` queue keys as the direct runtime context.
 
 ## ReviewRuntimeLink
 
@@ -124,13 +133,14 @@ matching legacy id when the bridge row still exists.
    the committed payload shape. Done.
 5. Move payload consumers to task or review item snapshots.
 6. Retire bridge projection once route/UI compatibility no longer depends on
-   `ValidationLog`.
+   `ValidationLog`. Started for the governance review queue runtime status
+   overlay; legacy payload and bridge status fields remain compatibility
+   projection.
 7. Delete or rename `ValidationLog` only after the deletion registry conditions
    are satisfied.
 
 ## Non-Goals
 
 - Do not delete or rename `ValidationLog`.
-- Do not move X-resolution packet building yet.
 - Do not change governance review queue response shape.
 - Do not create an ActionGate or policy catalog here.

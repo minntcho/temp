@@ -118,6 +118,17 @@ def test_governance_link_consumers_use_review_runtime_context_boundary():
         assert "_linked_validation_logs" not in text
 
 
+def test_review_queue_runtime_projection_uses_review_runtime_context_boundary():
+    text = (REPO_ROOT / "backend" / "services" / "review_queue_service.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "ReviewRuntimeContextService.get_legacy_review_item_context" in text
+    assert "ReviewRuntimeLink" in text
+    assert "_runtime_review_projection(db, log)" not in text
+    assert "bundle_id=link.synthetic_bundle_id" in text
+
+
 def test_integrity_review_trace_uses_review_runtime_context_boundary():
     text = (REPO_ROOT / "backend" / "services" / "integrity_commit_service.py").read_text(
         encoding="utf-8"
