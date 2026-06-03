@@ -62,16 +62,26 @@ ReviewRuntimeContextService
 This is intentional. The first goal is to move consumers behind the boundary
 without changing schema or runtime behavior. Storage can move later.
 
-Current first consumer:
+Current link-only consumers:
 
 ```text
 AcceptedEmissionEligibilityService
 -> ReviewRuntimeContextService.list_links_for_submission()
+
+GovernanceService
+-> ReviewRuntimeContextService.list_links_for_submission()
+
+Governance review comparison route
+-> ReviewRuntimeContextService.get_legacy_review_item_context()
 ```
 
-Accepted-emission eligibility is link-only. It needs runtime queue item keys so
-it can verify resolved review state and applied results. It does not need
-legacy review payload.
+Accepted-emission eligibility and governance approval/rejection are link-only.
+They need runtime queue item keys so they can verify or update runtime review
+state. They do not need legacy review payload.
+
+The governance comparison route still accepts the legacy `review_item_id`, so
+the context service preserves `legacy_validation_log_id` compatibility while
+resolving the runtime queue item key behind the boundary.
 
 ## ReviewRuntimeLink
 

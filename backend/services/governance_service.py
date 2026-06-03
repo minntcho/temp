@@ -8,7 +8,6 @@ from database.models import (
     AuditTrail,
     InitialAnalysisResult,
     Submission,
-    ValidationLog,
 )
 from services.analysis_review_command_service import (
     AnalysisReviewCommandService,
@@ -16,6 +15,7 @@ from services.analysis_review_command_service import (
     ResolveReviewItemCommand,
 )
 from services.integrity_commit_service import build_committed_payload, canonical_hash, canonical_json
+from services.review_runtime_context_service import ReviewRuntimeContextService, ReviewRuntimeLink
 
 
 class GovernanceService:
@@ -167,14 +167,14 @@ class GovernanceService:
         applied_policy: str | None,
     ) -> None:
         created_at = datetime.utcnow().replace(microsecond=0).isoformat()
-        for log in GovernanceService._linked_validation_logs(db, submission_id):
-            queue_item = GovernanceService._get_analysis_queue_item(db, log)
+        for link in ReviewRuntimeContextService.list_links_for_submission(db, submission_id):
+            queue_item = GovernanceService._get_analysis_queue_item(db, link)
             if queue_item is None:
-                raise KeyError(f"review queue item not found: {log.queue_item_id}")
+                raise KeyError(f"review queue item not found: {link.queue_item_id}")
 
             applied_result = None
             if applied_by is not None and applied_policy is not None:
-                initial_result = GovernanceService._get_initial_analysis_result(db, log.synthetic_bundle_id, queue_item)
+                initial_result = GovernanceService._get_initial_analysis_result(db, link.synthetic_bundle_id, queue_item)
                 if initial_result is None:
                     raise KeyError(f"initial analysis result not found: {queue_item.initial_result_id}")
                 applied_result = AppliedResultCommand(
@@ -187,11 +187,11 @@ class GovernanceService:
 
             AnalysisReviewCommandService(
                 db,
-                bundle_id=log.synthetic_bundle_id,
+                bundle_id=link.synthetic_bundle_id,
                 autocommit=False,
             ).resolve_review_item(
-                log.analysis_run_id,
-                log.queue_item_id,
+                link.analysis_run_id,
+                link.queue_item_id,
                 ResolveReviewItemCommand(
                     reviewer_id=reviewer_id,
                     action=action,
@@ -205,27 +205,13 @@ class GovernanceService:
             )
 
     @staticmethod
-    def _linked_validation_logs(db: Session, submission_id: int) -> list[ValidationLog]:
-        return (
-            db.query(ValidationLog)
-            .filter(
-                ValidationLog.sub_id == submission_id,
-                ValidationLog.synthetic_bundle_id.isnot(None),
-                ValidationLog.analysis_run_id.isnot(None),
-                ValidationLog.queue_item_id.isnot(None),
-            )
-            .order_by(ValidationLog.log_id)
-            .all()
-        )
-
-    @staticmethod
-    def _get_analysis_queue_item(db: Session, log: ValidationLog) -> AnalysisReviewQueueItem | None:
+    def _get_analysis_queue_item(db: Session, link: ReviewRuntimeLink) -> AnalysisReviewQueueItem | None:
         return (
             db.query(AnalysisReviewQueueItem)
             .filter(
-                AnalysisReviewQueueItem.synthetic_bundle_id == log.synthetic_bundle_id,
-                AnalysisReviewQueueItem.analysis_run_id == log.analysis_run_id,
-                AnalysisReviewQueueItem.queue_item_id == log.queue_item_id,
+                AnalysisReviewQueueItem.synthetic_bundle_id == link.synthetic_bundle_id,
+                AnalysisReviewQueueItem.analysis_run_id == link.analysis_run_id,
+                AnalysisReviewQueueItem.queue_item_id == link.queue_item_id,
             )
             .first()
         )
