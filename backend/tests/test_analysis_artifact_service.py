@@ -18,7 +18,13 @@ from database.connection import Base
 from database.models import AnalysisAppliedResult, AnalysisReviewEvent
 from routes.auth import get_current_user
 from routes import analysis_runs as analysis_runs_route
-from routes.analysis_runs import get_analysis_artifact_service, get_analysis_read_service, get_analysis_write_service, router
+from routes.analysis_runs import (
+    get_analysis_artifact_service,
+    get_analysis_read_service,
+    get_analysis_write_service,
+    replay_router,
+    router,
+)
 from services.analysis_artifact_importer import import_analysis_artifact_bundle
 from services.analysis_artifact_service import AnalysisArtifactService
 from tools.synthetic_data.generator import generate_db_seed_run
@@ -421,6 +427,87 @@ def test_runtime_access_mode_does_not_allow_artifact_write_source(monkeypatch):
 
         assert response.status_code == 409
         assert "Runtime analysis access mode requires ANALYSIS_READ_SOURCE=db" in response.json()["detail"]
+
+
+def test_analysis_replay_routes_return_artifacts_without_legacy_read_source(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.setenv("ANALYSIS_ACCESS_MODE", "runtime")
+        monkeypatch.setenv("ANALYSIS_READ_SOURCE", "db")
+        monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", fail_if_db_session_is_used)
+
+        app = build_replay_test_app(run_dir)
+        client = TestClient(app)
+
+        runs_response = client.get("/api/replay/analysis-runs")
+        assert runs_response.status_code == 200
+        assert runs_response.json()["items"][0]["analysis_run_id"] == "AR-0001"
+
+        results_response = client.get("/api/replay/analysis-runs/AR-0001/initial-results")
+        assert results_response.status_code == 200
+        assert len(results_response.json()["items"]) == 4
+
+        queue_response = client.get("/api/replay/analysis-runs/AR-0001/review-queue")
+        assert queue_response.status_code == 200
+        assert len(queue_response.json()["items"]) == 4
+
+
+def test_analysis_replay_write_route_requires_explicit_write_mode(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.delenv("ANALYSIS_ARTIFACT_WRITE_MODE", raising=False)
+
+        app = build_replay_test_app(run_dir)
+        client = TestClient(app)
+
+        response = client.post(
+            "/api/replay/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "admin@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        assert response.status_code == 409
+        assert "Artifact-backed analysis writes require explicit replay/test mode" in response.json()["detail"]
+
+
+def test_analysis_replay_write_route_allows_explicit_test_write_mode(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_analysis_run(Path(tmpdir))
+        monkeypatch.setenv("ANALYSIS_ARTIFACT_WRITE_MODE", "test")
+
+        app = build_replay_test_app(run_dir)
+        client = TestClient(app)
+
+        create_response = client.post(
+            "/api/replay/analysis-runs/AR-0001/review-queue/RQ-0004/review-events",
+            json={
+                "reviewer_id": "payload-user@local",
+                "action": "ACCEPT_PROXY",
+                "review_status": "ACCEPTED_EXCEPTION",
+                "resolution_status": "RESOLVED",
+                "review_reason": "proxy_reasonable",
+                "comment": "accepted baseline proxy",
+                "created_at": "2026-05-29T10:17:00",
+            },
+        )
+
+        assert create_response.status_code == 201
+        created = create_response.json()
+        assert created["review_event_id"] == "REV-0001"
+        assert created["reviewer_id"] == "payload-user@local"
+
+        events_response = client.get(
+            "/api/replay/analysis-runs/AR-0001/review-queue/RQ-0004/review-events"
+        )
+        assert events_response.status_code == 200
+        assert events_response.json()["items"] == [created]
 
 
 def test_analysis_source_defaults_to_runtime_db(monkeypatch):
@@ -995,6 +1082,15 @@ def build_test_app(run_dir: Path) -> FastAPI:
     return app
 
 
+def build_replay_test_app(run_dir: Path) -> FastAPI:
+    app = FastAPI()
+    app.include_router(replay_router)
+    service = AnalysisArtifactService(run_dir)
+    app.dependency_overrides[get_analysis_artifact_service] = lambda: service
+    app.dependency_overrides[get_current_user] = fake_tier0_user
+    return app
+
+
 def fake_tier0_user(email: str = "admin@local"):
     class Company:
         tier_level = 0
@@ -1009,6 +1105,10 @@ def fake_tier0_user(email: str = "admin@local"):
 
 def fail_if_artifact_service_is_used():
     raise AssertionError("expected analysis route to use selected DB service")
+
+
+def fail_if_db_session_is_used():
+    raise AssertionError("expected replay route to use selected artifact service")
 
 
 def generate_analysis_run(base_dir: Path) -> Path:
