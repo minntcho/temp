@@ -83,6 +83,7 @@ def test_validation_log_bridge_retirement_doc_maps_current_consumers():
         "backend/services/integrity_commit_service.py",
         "backend/services/synthetic_seed_importer.py",
         "SubmissionAnalysisQueueLink",
+        "Existing consumers have not moved yet",
         "XResolutionTask.input_snapshot_json",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)

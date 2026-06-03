@@ -130,6 +130,7 @@ def test_validation_log_wave_points_to_bridge_retirement_map():
     wave_4_section = text.split("### Wave 4: ValidationLog bridge retirement", maxsplit=1)[1]
     wave_4_section = wave_4_section.split("### Wave 5:", maxsplit=1)[0]
 
-    assert "blockers mapped; do not delete yet" in wave_4_section
+    assert "direct association started; do not delete yet" in wave_4_section
+    assert "`SubmissionAnalysisQueueLink` now records PCF submission to" in wave_4_section
     assert "`docs/architecture/validation-log-bridge-retirement.md`" in wave_4_section
     assert "review queue and X-resolution read direct runtime" in wave_4_section

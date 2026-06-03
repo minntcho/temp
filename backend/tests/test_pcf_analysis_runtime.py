@@ -15,7 +15,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from database.connection import Base, get_db
-from database.models import AnalysisReviewQueueItem, AnalysisRun, InitialAnalysisResult, ValidationLog, XResolutionTask
+from database.models import (
+    AnalysisReviewQueueItem,
+    AnalysisRun,
+    InitialAnalysisResult,
+    SubmissionAnalysisQueueLink,
+    ValidationLog,
+    XResolutionTask,
+)
 from routes.auth import get_current_user
 from routes.pcf import router
 
@@ -44,6 +51,7 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     assert response.status_code == 200
     assert response.json()["data"]["analysis_run_id"] == "AR-0001"
     assert session.query(ValidationLog).count() == 2
+    assert session.query(SubmissionAnalysisQueueLink).count() == 2
 
     analysis_run = session.query(AnalysisRun).one()
     assert analysis_run.synthetic_bundle_id == "pcf_runtime"
@@ -79,9 +87,33 @@ def test_pcf_submit_creates_runtime_analysis_and_bridge():
     validation_logs_by_field = {
         json.loads(row.rfi_template_draft)["field_path"]: row for row in validation_logs
     }
+    links = session.query(SubmissionAnalysisQueueLink).order_by(SubmissionAnalysisQueueLink.link_id).all()
+    links_by_field = {row.field_path: row for row in links}
 
     assert {row.synthetic_bundle_id for row in validation_logs} == {"pcf_runtime"}
     assert {row.analysis_run_id for row in validation_logs} == {"AR-0001"}
+    assert {row.sub_id for row in links} == {1}
+    assert {row.act_id for row in links} == {1}
+    assert {row.synthetic_bundle_id for row in links} == {"pcf_runtime"}
+    assert {row.analysis_run_id for row in links} == {"AR-0001"}
+    assert {row.source for row in links} == {"pcf_runtime"}
+    assert set(links_by_field) == {"activity_data.raw_input", "activity_data.total_power"}
+    assert (
+        links_by_field["activity_data.raw_input"].queue_item_id
+        == queue_items_by_metric["activity_data.raw_input"].queue_item_id
+    )
+    assert (
+        links_by_field["activity_data.total_power"].queue_item_id
+        == queue_items_by_metric["activity_data.total_power"].queue_item_id
+    )
+    assert (
+        links_by_field["activity_data.raw_input"].initial_result_id
+        == queue_items_by_metric["activity_data.raw_input"].initial_result_id
+    )
+    assert (
+        links_by_field["activity_data.total_power"].initial_result_id
+        == queue_items_by_metric["activity_data.total_power"].initial_result_id
+    )
     assert (
         validation_logs_by_field["activity_data.raw_input"].queue_item_id
         == queue_items_by_metric["activity_data.raw_input"].queue_item_id
@@ -135,6 +167,7 @@ def test_pcf_submission_skips_x_resolution_for_resolved_material_alias():
 
     assert response.status_code == 200
     assert session.query(ValidationLog).count() == 1
+    assert session.query(SubmissionAnalysisQueueLink).count() == 1
     assert session.query(XResolutionTask).count() == 0
 
 

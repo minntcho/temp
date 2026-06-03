@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, Boolean, DateTime, Text, JSON
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, Boolean, DateTime, Text, JSON, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import json
@@ -294,6 +294,30 @@ class AnalysisReviewQueueItem(Base):
     review_status = Column(String(32), nullable=False)
     resolution_status = Column(String(32), nullable=False)
     assigned_to = Column(String(100), nullable=True)
+    created_at = Column(String(32), nullable=False)
+
+
+class SubmissionAnalysisQueueLink(Base):
+    __tablename__ = "submission_analysis_queue_links"
+    __table_args__ = (
+        UniqueConstraint(
+            "sub_id",
+            "synthetic_bundle_id",
+            "analysis_run_id",
+            "queue_item_id",
+            name="uq_submission_analysis_queue_links_queue_item",
+        ),
+    )
+
+    link_id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    sub_id = Column(Integer, ForeignKey("submissions.sub_id"), index=True, nullable=False)
+    act_id = Column(Integer, ForeignKey("activity_data.act_id"), index=True, nullable=True)
+    synthetic_bundle_id = Column(String(100), index=True, nullable=False)
+    analysis_run_id = Column(String(32), index=True, nullable=False)
+    initial_result_id = Column(String(32), index=True, nullable=False)
+    queue_item_id = Column(String(32), index=True, nullable=False)
+    field_path = Column(String(100), nullable=False)
+    source = Column(String(50), nullable=False)
     created_at = Column(String(32), nullable=False)
 
 

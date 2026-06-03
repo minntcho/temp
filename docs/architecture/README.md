@@ -91,7 +91,7 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 - `alembic.ini` and `backend/alembic/`: schema migration control plane for the current backend metadata baseline.
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
 - `backend/services/review_queue_service.py`: current governance review queue projection.
-- `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, and emerging analysis/review models.
+- `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, direct `SubmissionAnalysisQueueLink`, and emerging analysis/review models.
 - `frontend/src/components/dashboard/ReviewQueuePanel.tsx`: current review queue UI.
 - `frontend/src/components/dashboard/TransformationDashboard.tsx`: current transformation/audit UI that should narrow toward comparison/audit.
 - `frontend/src/components/dashboard/AnomalyReviewQueuePanel.tsx`: anomaly workbench surface.

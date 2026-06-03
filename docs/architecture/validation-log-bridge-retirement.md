@@ -1,6 +1,6 @@
 # ValidationLog Bridge Retirement
 
-Status: scout map for Wave 4. This document does not authorize deletion.
+Status: Wave 4 step 1 started. This document does not authorize deletion.
 
 `ValidationLog` is currently named like a log, but it still carries bridge
 responsibilities between submitted PCF claims and DB-backed analysis runtime
@@ -52,13 +52,19 @@ Submission
 -> AnalysisAppliedResult
 ```
 
-They should not need the legacy review payload. A future runtime association can
-be either:
+They should not need the legacy review payload. The first direct runtime
+association is:
 
-- a dedicated `SubmissionAnalysisQueueLink` table, or
-- direct submission/activity linkage columns on `AnalysisReviewQueueItem`.
+```text
+SubmissionAnalysisQueueLink
+```
 
-Prefer a dedicated link table if the association remains PCF-submission specific.
+It records submission/activity to analysis queue links beside the current
+`ValidationLog` bridge. Existing consumers have not moved yet.
+
+The table shape follows the dedicated-link option. Direct submission/activity
+linkage columns on `AnalysisReviewQueueItem` were deferred because the
+association remains PCF-submission specific.
 `AnalysisReviewQueueItem` also serves imported and replayed analysis contexts, so
 adding submission-only semantics there may blur its role.
 
@@ -75,7 +81,7 @@ field_path
 source
 ```
 
-This would let link-only consumers stop querying `ValidationLog` without
+This will let link-only consumers stop querying `ValidationLog` without
 changing review decision authority.
 
 ## Payload Consumers
@@ -124,7 +130,8 @@ runtime queue state.
 
 Wave 4 should split into small implementation PRs:
 
-1. Add direct submission-to-analysis queue association.
+1. Add direct submission-to-analysis queue association. Started with
+   `SubmissionAnalysisQueueLink`.
 2. Move link-only consumers to the direct association.
 3. Add an X-resolution packet input snapshot or runtime packet source.
 4. Move X-resolution task creation and packet reads off

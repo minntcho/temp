@@ -6,7 +6,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from database.models import AnalysisReviewQueueItem, AnalysisRun, InitialAnalysisResult
+from database.models import (
+    AnalysisReviewQueueItem,
+    AnalysisRun,
+    InitialAnalysisResult,
+    SubmissionAnalysisQueueLink,
+)
 from services.review_queue_service import ReviewQueueService
 
 ANALYSIS_RUNTIME_BUNDLE_ID_ENV = "ANALYSIS_RUNTIME_BUNDLE_ID"
@@ -104,6 +109,19 @@ class AnalysisRuntimeService:
                     review_status="UNREVIEWED",
                     resolution_status="OPEN",
                     assigned_to=None,
+                    created_at=created_at,
+                )
+            )
+            db.add(
+                SubmissionAnalysisQueueLink(
+                    sub_id=submission.sub_id,
+                    act_id=activity.act_id,
+                    synthetic_bundle_id=resolved_bundle_id,
+                    analysis_run_id=analysis_run_id,
+                    initial_result_id=initial_result_id,
+                    queue_item_id=queue_item_id,
+                    field_path=str(review_item.get("field_path", "unknown")),
+                    source="pcf_runtime",
                     created_at=created_at,
                 )
             )
