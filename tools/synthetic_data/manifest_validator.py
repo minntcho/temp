@@ -31,6 +31,7 @@ SUPPORTED_ARTIFACT_SCHEMAS: dict[str, set[str]] = {
     "source_to_observation_map": {"1.0"},
     "source_to_seed_map": {"1.0"},
     "source_trace": {"1.0"},
+    "submission_analysis_queue_links": {"1.0"},
     "submissions": {"1.0"},
     "submitted_rows": {"1.0"},
     "validation_logs": {"1.0"},

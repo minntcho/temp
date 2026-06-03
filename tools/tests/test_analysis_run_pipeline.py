@@ -12,7 +12,7 @@ from tools.synthetic_data.injection_analysis import analyze_injection_batch
 from tools.synthetic_data.injection_batches import generate_injection_batch
 from tools.synthetic_data.jsonl_io import read_jsonl
 from tools.synthetic_data.manifest_validator import validate_manifest_bundle
-from tools.synthetic_data.schema import ANALYSIS_FILES
+from tools.synthetic_data.schema import ANALYSIS_FILES, REVIEW_CONTEXT_FILES
 
 
 class AnalysisRunPipelineTest(unittest.TestCase):
@@ -28,9 +28,10 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(
                 manifest["output_contract"],
-                ["db_seed", "source_trace", "evaluation", "analysis"],
+                ["db_seed", "source_trace", "evaluation", "analysis", "review_context"],
             )
             self.assertEqual(manifest["analysis_files"], list(ANALYSIS_FILES))
+            self.assertEqual(manifest["review_context_files"], list(REVIEW_CONTEXT_FILES))
 
             analysis_runs = read_csv(out_dir / "analysis" / "analysis_runs.csv")
             self.assertEqual(
@@ -90,6 +91,52 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 1)
             self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 4)
             self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 4)
+
+            review_context_rows = read_csv(out_dir / "review_context" / "submission_analysis_queue_links.csv")
+            review_context_jsonl = read_jsonl(
+                out_dir / "artifacts" / "review_context" / "submission_analysis_queue_links.jsonl"
+            )
+            self.assertEqual(len(review_context_rows), 2)
+            self.assertEqual(len(review_context_jsonl), 2)
+            self.assertEqual(
+                normalize_rows(review_context_rows),
+                normalize_rows(review_context_jsonl),
+            )
+            self.assertEqual({row["queue_item_id"] for row in review_context_rows}, {"RQ-0001", "RQ-0003"})
+            self.assertEqual(
+                {row["field_path"] for row in review_context_rows},
+                {"activity_data.total_power", "activity_data.total_lng"},
+            )
+            self.assertEqual({row["source"] for row in review_context_rows}, {"synthetic_generator"})
+            self.assertTrue(all(row["created_at"] for row in review_context_rows))
+            self.assertTrue(all("link_id" not in row for row in review_context_jsonl))
+
+            artifacts_by_id = {artifact["artifact_id"]: artifact for artifact in manifest["artifacts"]}
+            link_artifact = artifacts_by_id["submission_analysis_queue_links"]
+            self.assertEqual(link_artifact["role"], "review_context")
+            self.assertEqual(link_artifact["path"], "artifacts/review_context/submission_analysis_queue_links.jsonl")
+            self.assertEqual(link_artifact["import_target"], "submission_analysis_queue_links")
+            self.assertEqual(
+                link_artifact["depends_on"],
+                [
+                    "submissions",
+                    "activity_data",
+                    "analysis_runs",
+                    "initial_analysis_results",
+                    "review_queue_items",
+                ],
+            )
+            self.assertEqual(link_artifact["row_count"], 2)
+            self.assertEqual(
+                result.record_counts["review_context/submission_analysis_queue_links.csv"],
+                2,
+            )
+            self.assertEqual(
+                result.record_counts["artifacts/review_context/submission_analysis_queue_links.jsonl"],
+                2,
+            )
+            validation = validate_manifest_bundle(out_dir)
+            self.assertEqual(validation.artifact_count, len(manifest["artifacts"]))
 
     def test_projects_injection_batch_into_new_analysis_run_and_review_queue(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -280,6 +327,13 @@ class AnalysisRunPipelineTest(unittest.TestCase):
 def read_csv(path: Path) -> list[dict[str, str]]:
     with path.open(encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def normalize_rows(rows: list[dict[str, object]]) -> list[dict[str, str]]:
+    return [
+        {key: "" if value is None else str(value) for key, value in row.items()}
+        for row in rows
+    ]
 
 
 if __name__ == "__main__":

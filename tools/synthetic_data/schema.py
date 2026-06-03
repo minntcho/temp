@@ -213,6 +213,22 @@ ANALYSIS_HEADERS: dict[str, list[str]] = {
 
 ANALYSIS_FILES = tuple(ANALYSIS_HEADERS.keys())
 
+REVIEW_CONTEXT_HEADERS: dict[str, list[str]] = {
+    "submission_analysis_queue_links.csv": [
+        "sub_id",
+        "act_id",
+        "synthetic_bundle_id",
+        "analysis_run_id",
+        "initial_result_id",
+        "queue_item_id",
+        "field_path",
+        "source",
+        "created_at",
+    ],
+}
+
+REVIEW_CONTEXT_FILES = tuple(REVIEW_CONTEXT_HEADERS.keys())
+
 ANALYSIS_OPTIONAL_HEADERS: dict[str, list[str]] = {
     "review_events.jsonl": [
         "review_event_id",

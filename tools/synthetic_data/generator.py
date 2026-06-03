@@ -17,6 +17,7 @@ from .schema import (
     ANALYSIS_OPTIONAL_HEADERS,
     DB_SEED_HEADERS,
     EVALUATION_HEADERS,
+    REVIEW_CONTEXT_HEADERS,
     SOURCE_TRACE_HEADERS,
 )
 
@@ -128,6 +129,33 @@ def generate_db_seed_run(
                     record_counts=record_counts,
                 )
             )
+        review_context_rows = build_review_context_rows(
+            run_id=run_id,
+            seed_rows=rows,
+            evaluation_rows=evaluation_rows,
+            analysis_rows=analysis_rows,
+        )
+        if review_context_rows["submission_analysis_queue_links.csv"]:
+            output_contract.append("review_context")
+            review_context_dir = out_dir / "review_context"
+            review_context_dir.mkdir(parents=True, exist_ok=True)
+            for file_name, headers in REVIEW_CONTEXT_HEADERS.items():
+                link_rows = review_context_rows[file_name]
+                record_counts[f"review_context/{file_name}"] = write_csv(
+                    review_context_dir / file_name,
+                    headers,
+                    link_rows,
+                )
+                artifact_entries.append(
+                    write_artifact_jsonl(
+                        out_dir=out_dir,
+                        role="review_context",
+                        file_name=file_name,
+                        headers=headers,
+                        rows=link_rows,
+                        record_counts=record_counts,
+                    )
+                )
 
     manifest = {
         "manifest_version": "1.0",
@@ -148,6 +176,8 @@ def generate_db_seed_run(
     if profile.get("evaluation"):
         manifest["evaluation_files"] = list(EVALUATION_HEADERS)
         manifest["analysis_files"] = list(ANALYSIS_HEADERS)
+    if "review_context" in output_contract:
+        manifest["review_context_files"] = list(REVIEW_CONTEXT_HEADERS)
 
     report = {
         "status": "created",
@@ -215,6 +245,10 @@ def import_target_for(artifact_id: str, role: str) -> str | None:
             "review_events": "analysis_review_events",
             "applied_results": "analysis_applied_results",
         }.get(artifact_id)
+    if role == "review_context":
+        return {
+            "submission_analysis_queue_links": "submission_analysis_queue_links",
+        }.get(artifact_id)
     return None
 
 
@@ -227,6 +261,13 @@ def dependencies_for(artifact_id: str) -> list[str]:
         "validation_logs": ["submissions"],
         "review_events": ["analysis_runs", "review_queue_items"],
         "applied_results": ["analysis_runs", "review_queue_items", "initial_analysis_results"],
+        "submission_analysis_queue_links": [
+            "submissions",
+            "activity_data",
+            "analysis_runs",
+            "initial_analysis_results",
+            "review_queue_items",
+        ],
     }
     return dependencies.get(artifact_id, [])
 
@@ -576,6 +617,113 @@ def build_analysis_rows(
         "initial_analysis_results.csv": initial_results,
         "review_queue_items.csv": queue_items,
     }
+
+
+def build_review_context_rows(
+    *,
+    run_id: str,
+    seed_rows: dict[str, list[dict[str, Any]]],
+    evaluation_rows: dict[str, list[dict[str, Any]]],
+    analysis_rows: dict[str, list[dict[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    submissions_by_key = {
+        (
+            str(row["company_id"]),
+            str(row["site_id"]),
+            str(row["product_id"]),
+            str(row["reporting_month"]),
+        ): row
+        for row in seed_rows["submissions.csv"]
+    }
+    activities_by_sub_id = {
+        str(row["sub_id"]): row
+        for row in seed_rows["activity_data.csv"]
+    }
+    activities_by_act_id = {
+        str(row["act_id"]): row
+        for row in seed_rows["activity_data.csv"]
+    }
+    field_path_by_act_id = {
+        str(row["seed_pk"]): row["field_path"]
+        for row in seed_rows["source_to_seed_map.csv"]
+        if row.get("seed_table") == "activity_data"
+    }
+    observed_by_id = {
+        str(row["observation_id"]): row
+        for row in evaluation_rows["monthly_observed.csv"]
+    }
+    initial_by_id = {
+        str(row["initial_result_id"]): row
+        for row in analysis_rows["initial_analysis_results.csv"]
+    }
+
+    links: list[dict[str, Any]] = []
+    for queue_item in analysis_rows["review_queue_items.csv"]:
+        initial_result = initial_by_id.get(str(queue_item["initial_result_id"]))
+        if initial_result is None:
+            continue
+
+        seed_activity: dict[str, Any] | None = None
+        field_path = ""
+        if initial_result["target_type"] == "monthly_observation":
+            observed = observed_by_id.get(str(initial_result["target_id"]))
+            if observed is None:
+                continue
+            submission = submissions_by_key.get(
+                (
+                    str(observed["company_id"]),
+                    str(observed["site_id"]),
+                    str(observed["product_id"]),
+                    str(observed["period"]),
+                )
+            )
+            if submission is None:
+                continue
+            seed_activity = activities_by_sub_id.get(str(submission["sub_id"]))
+            if seed_activity is None:
+                continue
+            field_path = str(field_path_by_act_id.get(str(seed_activity["act_id"]), ""))
+        elif initial_result["target_type"] == "field_value":
+            parsed_target = parse_activity_field_target(str(initial_result["target_id"]))
+            if parsed_target is None:
+                continue
+            act_id, field_name = parsed_target
+            seed_activity = activities_by_act_id.get(act_id)
+            if seed_activity is None:
+                continue
+            field_path = f"activity_data.{field_name}"
+        else:
+            continue
+
+        if not field_path:
+            continue
+        links.append(
+            {
+                "sub_id": seed_activity["sub_id"],
+                "act_id": seed_activity["act_id"],
+                "synthetic_bundle_id": run_id,
+                "analysis_run_id": initial_result["analysis_run_id"],
+                "initial_result_id": initial_result["initial_result_id"],
+                "queue_item_id": queue_item["queue_item_id"],
+                "field_path": field_path,
+                "source": "synthetic_generator",
+                "created_at": queue_item["created_at"],
+            }
+        )
+
+    return {
+        "submission_analysis_queue_links.csv": links,
+    }
+
+
+def parse_activity_field_target(target_id: str) -> tuple[str, str] | None:
+    if not target_id.startswith("ACT-") or "." not in target_id:
+        return None
+    act_token, field_name = target_id.split(".", maxsplit=1)
+    act_id = act_token.removeprefix("ACT-")
+    if not act_id or not field_name:
+        return None
+    return act_id, field_name
 
 
 def build_analysis_review_outcome_rows(

@@ -9,7 +9,7 @@ from pathlib import Path
 from tools.synthetic_data.generator import generate_db_seed_run
 from tools.synthetic_data.hash_utils import sha256_file
 from tools.synthetic_data.jsonl_io import read_jsonl
-from tools.synthetic_data.schema import ANALYSIS_FILES, EVALUATION_FILES
+from tools.synthetic_data.schema import ANALYSIS_FILES, EVALUATION_FILES, REVIEW_CONTEXT_FILES
 
 
 class SyntheticAnomalyDatasetTest(unittest.TestCase):
@@ -24,22 +24,33 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
                 self.assertTrue((out_dir / "evaluation" / file_name).exists(), file_name)
             for file_name in ANALYSIS_FILES:
                 self.assertTrue((out_dir / "analysis" / file_name).exists(), file_name)
+            for file_name in REVIEW_CONTEXT_FILES:
+                self.assertTrue((out_dir / "review_context" / file_name).exists(), file_name)
 
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["profile"], "anomaly_mvp_v1")
-            self.assertEqual(manifest["output_contract"], ["db_seed", "source_trace", "evaluation", "analysis"])
+            self.assertEqual(
+                manifest["output_contract"],
+                ["db_seed", "source_trace", "evaluation", "analysis", "review_context"],
+            )
             self.assertEqual(manifest["analysis_files"], list(ANALYSIS_FILES))
+            self.assertEqual(manifest["review_context_files"], list(REVIEW_CONTEXT_FILES))
             artifacts_by_id = {artifact["artifact_id"]: artifact for artifact in manifest["artifacts"]}
             self.assertIn("monthly_observed", artifacts_by_id)
             self.assertIn("review_queue_items", artifacts_by_id)
+            self.assertIn("submission_analysis_queue_links", artifacts_by_id)
             observed_entry = artifacts_by_id["monthly_observed"]
             queue_entry = artifacts_by_id["review_queue_items"]
+            link_entry = artifacts_by_id["submission_analysis_queue_links"]
             self.assertEqual(observed_entry["path"], "artifacts/evaluation/monthly_observed.jsonl")
             self.assertEqual(observed_entry["role"], "evaluation")
             self.assertEqual(observed_entry["sha256"], sha256_file(out_dir / observed_entry["path"]))
             self.assertEqual(queue_entry["path"], "artifacts/analysis/review_queue_items.jsonl")
             self.assertEqual(queue_entry["role"], "analysis")
             self.assertEqual(queue_entry["sha256"], sha256_file(out_dir / queue_entry["path"]))
+            self.assertEqual(link_entry["path"], "artifacts/review_context/submission_analysis_queue_links.jsonl")
+            self.assertEqual(link_entry["role"], "review_context")
+            self.assertEqual(link_entry["row_count"], 2)
 
             company_profiles = read_csv(out_dir / "evaluation" / "company_profiles.csv")
             self.assertEqual(len(company_profiles), 16)
