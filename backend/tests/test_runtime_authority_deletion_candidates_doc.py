@@ -78,3 +78,16 @@ def test_runtime_authority_deletion_registry_documents_retirement_waves():
         assert wave_title in waves_section
         for entry in expected_entries:
             assert entry in waves_section
+
+
+def test_audit_log_wave_marks_verify_authority_pinned_without_retirement():
+    text = DOC_PATH.read_text(encoding="utf-8")
+    wave_2_section = text.split(
+        "### Wave 2: Decision receipt and audit mirror preparation",
+        maxsplit=1,
+    )[1]
+    wave_2_section = wave_2_section.split("### Wave 3:", maxsplit=1)[0]
+
+    assert "AuditTrail-only verify/read authority is pinned by tests" in wave_2_section
+    assert "`AuditLog` is still written as a compatibility mirror" in wave_2_section
+    assert "not retired" in wave_2_section

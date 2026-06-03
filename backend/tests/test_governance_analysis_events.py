@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -140,6 +140,79 @@ def test_verify_integrity_uses_audit_trail_commit_payload_without_mutation():
     assert result["is_tampered"] is False
     assert result["integrity_source"] == "audit_trail"
     assert result["stored_hash"] == result["computed_hash"]
+
+
+def test_verify_integrity_uses_audit_trail_when_audit_log_is_missing():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    legacy_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
+    session.delete(legacy_log)
+    session.commit()
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert result["is_tampered"] is False
+    assert result["integrity_source"] == "audit_trail"
+    assert result["stored_hash"] == result["computed_hash"]
+    assert (
+        session.query(AuditLog)
+        .filter(AuditLog.sub_id == submission.sub_id)
+        .count()
+        == 0
+    )
+
+
+def test_verify_integrity_ignores_audit_log_snapshot_hash_mismatch():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    legacy_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
+    legacy_log.snapshot_hash = "0" * 64
+    session.commit()
+
+    result = GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert result["is_tampered"] is False
+    assert result["integrity_source"] == "audit_trail"
+    assert result["stored_hash"] == result["computed_hash"]
+    assert result["stored_hash"] != legacy_log.snapshot_hash
+
+
+def test_verify_integrity_does_not_fallback_to_audit_log_when_audit_trail_is_missing():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    audit_trail = session.query(AuditTrail).filter(AuditTrail.sub_id == submission.sub_id).one()
+    audit_log = session.query(AuditLog).filter(AuditLog.sub_id == submission.sub_id).one()
+    audit_log_hash = audit_log.snapshot_hash
+    session.delete(audit_trail)
+    session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        GovernanceService.verify_integrity(session, submission.sub_id)
+
+    assert exc_info.value.status_code == 404
+    assert audit_log_hash
+    assert (
+        session.query(AuditLog)
+        .filter(AuditLog.sub_id == submission.sub_id)
+        .one()
+        .snapshot_hash
+        == audit_log_hash
+    )
 
 
 def test_verify_integrity_detects_submission_total_tco2eq_tamper():
