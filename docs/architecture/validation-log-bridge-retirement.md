@@ -14,6 +14,9 @@ rows and legacy review item id compatibility.
 Generated `review_context` artifacts can now import those direct rows after
 seed and analysis artifacts are loaded, so synthetic anomaly fixtures no longer
 need to rely on `ValidationLog` as the runtime association path.
+The synthetic seed, anomaly, and injection contracts now label generated
+`validation_logs.csv` rows as legacy bridge/projection fixtures rather than
+review authority.
 
 The second boundary is the review queue projection contract, documented in
 `review-queue-projection-contract.md`. It defines how runtime status, display
@@ -77,8 +80,8 @@ Submission
 -> AnalysisAppliedResult
 ```
 
-They should not need the legacy review payload. A future runtime association can
-now exists as:
+They should not need the legacy review payload. A runtime association now exists
+as:
 
 ```text
 SubmissionAnalysisQueueLink

@@ -36,7 +36,7 @@ Read in this order:
 
 4. [field-review-architecture.md](field-review-architecture.md)
 
-   The earlier field-level review model. Read this for current `ValidationLog`, material alias, numeric outlier, and review queue migration context.
+   The earlier field-level review model. Read this as historical context for material alias, numeric outlier, and the review queue migration that originally used `ValidationLog`.
 
 5. [anomaly-review-workbench.md](anomaly-review-workbench.md)
 
@@ -60,7 +60,7 @@ Read in this order:
 
 10. [review-runtime-context.md](review-runtime-context.md)
 
-    The boundary for cross-cutting review context currently carried by `ValidationLog`. Read this before moving link-only consumers, adding direct submission-to-analysis links, or changing review context lookup behavior.
+    The boundary for cross-cutting review context that now prefers `SubmissionAnalysisQueueLink` and keeps `ValidationLog` only as legacy fallback/id compatibility. Read this before moving link-only consumers, adding direct submission-to-analysis links, or changing review context lookup behavior.
 
 11. [review-queue-projection-contract.md](review-queue-projection-contract.md)
 
@@ -100,7 +100,7 @@ The current codebase is still mid-migration. Relevant existing surfaces include:
 - `backend/services/analysis_artifact_service.py`: artifact-backed analysis run projection.
 - `backend/services/review_runtime_context_service.py`: boundary for review runtime links backed by `SubmissionAnalysisQueueLink` with legacy `ValidationLog` fallback.
 - `backend/services/review_queue_projection_service.py`: internal v1 governance review queue projection with a legacy flat adapter.
-- `backend/services/review_queue_service.py`: current governance review queue projection.
+- `backend/services/review_queue_service.py`: legacy bridge writer and route adapter for the current governance review queue response shape.
 - `backend/services/x_resolution_service.py`: material X-resolution tasks with required stored packet input snapshots and runtime review item based task creation.
 - `backend/database/models.py`: existing `Submission`, `ActivityData`, `ValidationLog`, `SubmissionAnalysisQueueLink`, and emerging analysis/review models.
 - `frontend/src/components/dashboard/ReviewQueuePanel.tsx`: current review queue UI.

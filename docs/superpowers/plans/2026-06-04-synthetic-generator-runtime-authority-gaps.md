@@ -1,6 +1,6 @@
 # Synthetic Generator Runtime Authority Gap Plan
 
-Status: current tracker. G1, G4, and G5 are complete; G3 documentation cleanup is in progress; G2 JSONL seed import remains pending.
+Status: current tracker. G1, G3, G4, and G5 are complete; G2 JSONL seed import remains pending.
 
 This plan audits the `tools/synthetic_data` generator and backend import path against the runtime authority work that has landed so far: DB-backed analysis runtime, `ReviewRuntimeContextService`, direct review links, X-resolution packet snapshots, review queue projection contracts, and review trace identity planning.
 
@@ -174,7 +174,7 @@ ValidationLog fixture = display/legacy bridge input
 SubmissionAnalysisQueueLink = primary review runtime link input
 ```
 
-Status: in progress for documentation. The fixture still exists for compatibility, but it must be described as bridge/projection input rather than review authority.
+Status: complete for the current documentation contract. The fixture still exists for compatibility, but active docs now describe it as bridge/projection input rather than review authority.
 
 ### G5. Synthetic applied result review_event_id linkage
 
@@ -222,10 +222,8 @@ Success criteria:
 Done:
 G1. map synthetic generator runtime authority gaps
 G4. emit/import synthetic review runtime links
-G5. add review_event_id to synthetic applied result artifacts
-
-In progress / next:
 G3. mark synthetic validation logs as legacy bridge fixtures
+G5. add review_event_id to synthetic applied result artifacts
 
 Pending:
 G2. switch db seed importer from CSV paths to manifest JSONL artifacts
@@ -246,7 +244,7 @@ The safer sequence is:
 2. then move the importer to canonical JSONL transport.
 ```
 
-The repo has followed this sequence for G4 and G5. G3 keeps the documentation and contracts honest before the remaining G2 importer migration.
+The repo has followed this sequence for G3, G4, and G5. The remaining G2 importer migration can now focus on transport/source-of-truth changes instead of re-litigating the runtime authority boundary.
 
 ## Non-Goals
 

@@ -81,6 +81,8 @@ out/synthetic_runs/<run_id>/
 
 `analysis/` 디렉터리는 이 문서의 책임 밖이다. `evaluation/anomaly_candidates.csv`는 detector 후보이며, 사람이 처리해야 하는 `review_queue_items.csv`와 동일하지 않다.
 
+`db_seed/validation_logs.csv` in this layout is a legacy bridge/projection fixture. New synthetic anomaly bundles prove direct runtime review associations through `review_context/submission_analysis_queue_links.csv` and `artifacts/review_context/submission_analysis_queue_links.jsonl` when analysis artifacts are present.
+
 ## Core Grain
 
 기본 관측 단위는 월별 활동 관측값이다.

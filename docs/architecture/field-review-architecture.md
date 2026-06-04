@@ -1,5 +1,7 @@
 # Field Review Architecture
 
+Status note (2026-06-04): This is historical field-review context. Current runtime review context prefers `SubmissionAnalysisQueueLink`, keeps `ValidationLog` only as a legacy bridge/fallback, and uses `review-queue-projection-contract.md` plus `validation-log-bridge-retirement.md` for the active retirement boundary.
+
 ## 목적
 
 이 문서는 데이터 제출 이후 시스템이 입력값을 어떻게 검토 상태로 분류하고, 관리자가 어떤 기준으로 확정해야 하는지 정리한다.

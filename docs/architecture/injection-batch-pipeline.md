@@ -113,6 +113,8 @@ batch_id,source_row_id,company_id,site_id,product_id,period,material_name,total_
 IB-202606-0001,SRC-000001,C-101,SITE-101,PRD-101,2026-06,Aluminum Sheet,185000,,kWh,synthetic_manual_upload
 ```
 
+When a submitted activity row is projected into `validation_logs.csv`, that projection is legacy bridge/display compatibility. Direct runtime associations should be represented through `review_context` link artifacts once the related analysis rows exist.
+
 ### `expected_effect`
 
 synthetic 검증용 기대 효과다. 운영 정답이 아니라, demo와 테스트가 "이번 주입으로 무엇을 보여줘야 하는가"를 알기 위한 기준이다.
@@ -168,6 +170,9 @@ out/synthetic_runs/<run_id>/
     applied_results.csv
     analysis_comparison.csv
 
+  review_context/
+    submission_analysis_queue_links.csv
+
   comparisons/
     emission_series_initial.csv
     emission_series_applied.csv
@@ -175,6 +180,8 @@ out/synthetic_runs/<run_id>/
 ```
 
 `injections/`는 입력 변화의 보관소다. `analysis/`는 시스템이 분석한 결과다. `comparisons/`는 화면에서 공급망 탄소 배출 현황의 최초 산출값과 검토 후 반영값을 나란히 보여주기 위한 projection이다.
+
+`review_context/` is the runtime association projection for submitted rows and analysis queue items. It replaces `validation_logs.csv` for link-only runtime context, while `validation_logs.csv` remains a legacy bridge/display fixture during transition.
 
 ## Execution Flow
 

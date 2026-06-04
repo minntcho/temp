@@ -209,6 +209,41 @@ def test_review_runtime_context_doc_defines_boundary_not_authority():
     assert missing == []
 
 
+def test_synthetic_validation_logs_are_documented_as_legacy_bridge_fixtures():
+    expected_doc_entries = {
+        "docs/architecture/synthetic-db-seed-contract.md": (
+            "validation_logs.csv",
+            "legacy review queue projection and fallback compatibility",
+            "SubmissionAnalysisQueueLink",
+        ),
+        "docs/architecture/anomaly-dataset-contract.md": (
+            "legacy bridge/projection fixture",
+            "review_context/submission_analysis_queue_links.csv",
+        ),
+        "docs/architecture/injection-batch-pipeline.md": (
+            "legacy bridge/display fixture",
+            "review_context/` is the runtime association projection",
+        ),
+        "docs/architecture/validation-log-bridge-retirement.md": (
+            "validation_logs.csv` rows as legacy bridge/projection fixtures",
+            "rather than\nreview authority",
+        ),
+        "docs/superpowers/plans/2026-06-04-synthetic-generator-runtime-authority-gaps.md": (
+            "G1, G3, G4, and G5 are complete",
+            "`ValidationLog` generated rows are legacy bridge/projection fixtures, not authority",
+        ),
+    }
+
+    missing: dict[str, list[str]] = {}
+    for relative_path, expected_entries in expected_doc_entries.items():
+        text = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        missing_entries = [entry for entry in expected_entries if entry not in text]
+        if missing_entries:
+            missing[relative_path] = missing_entries
+
+    assert missing == {}
+
+
 def test_review_queue_projection_contract_defines_projection_not_authority():
     text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
     readme_text = (REPO_ROOT / "docs" / "architecture" / "README.md").read_text(
