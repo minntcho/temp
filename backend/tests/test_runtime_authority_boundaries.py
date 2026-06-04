@@ -156,6 +156,17 @@ def test_review_queue_runtime_projection_uses_review_runtime_context_boundary():
     assert "_runtime_review_projection(db, log)" not in projection_service_text
 
 
+def test_review_queue_legacy_flat_list_adapter_is_explicitly_named():
+    queue_service_text = (REPO_ROOT / "backend" / "services" / "review_queue_service.py").read_text(
+        encoding="utf-8"
+    )
+    projection_contract_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
+
+    assert "def list_legacy_review_items(" in queue_service_text
+    assert "def list_review_items(" not in queue_service_text
+    assert "`ReviewQueueService.list_legacy_review_items()`" in projection_contract_text
+
+
 def test_integrity_review_trace_uses_review_runtime_context_boundary():
     text = (REPO_ROOT / "backend" / "services" / "integrity_commit_service.py").read_text(
         encoding="utf-8"

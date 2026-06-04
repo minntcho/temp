@@ -494,7 +494,7 @@ def test_legacy_review_queue_adapter_labels_validation_log_status_as_bridge_stat
     validation_log = session.query(ValidationLog).filter_by(queue_item_id=material_link.queue_item_id).one()
     validation_log.status = "RFI_PENDING"
     session.commit()
-    items = ReviewQueueService.list_review_items(session)
+    items = ReviewQueueService.list_legacy_review_items(session)
 
     item = next(row for row in items if row["queue_item_id"] == material_link.queue_item_id)
     assert item["bridge_status"] == "RFI_PENDING"
@@ -600,7 +600,7 @@ def test_legacy_review_queue_adapter_keeps_closed_bridge_status_separate_from_ru
     validation_log.status = "CLOSED"
     session.commit()
 
-    items = ReviewQueueService.list_review_items(session)
+    items = ReviewQueueService.list_legacy_review_items(session)
 
     item = next(row for row in items if row["queue_item_id"] == material_link.queue_item_id)
     assert item["queue_status"] == "CLOSED"
@@ -630,7 +630,7 @@ def test_legacy_review_queue_adapter_uses_review_runtime_context_boundary(monkey
         "get_legacy_review_item_context",
         tracking_get_context,
     )
-    ReviewQueueService.list_review_items(session)
+    ReviewQueueService.list_legacy_review_items(session)
 
     assert sorted(calls) == validation_log_ids
 

@@ -102,7 +102,7 @@ class ReviewQueueService:
         return logs
 
     @classmethod
-    def list_review_items(cls, db: Session) -> list[dict[str, Any]]:
+    def list_legacy_review_items(cls, db: Session) -> list[dict[str, Any]]:
         logs = db.query(ValidationLog).order_by(ValidationLog.created_at.desc()).all()
         return [cls.from_validation_log(log, db=db) for log in logs]
 

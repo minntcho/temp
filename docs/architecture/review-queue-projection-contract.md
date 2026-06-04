@@ -86,6 +86,9 @@ The canonical route now returns the bridge-free read view assembled from direct
 `ReviewRuntimeLink` and analysis runtime rows. `ReviewQueueProjectionService`
 still owns the internal projection shape and legacy flat adapter, but that
 adapter is no longer the route-facing review queue contract.
+Bulk reads of that adapter must stay explicitly named as
+`ReviewQueueService.list_legacy_review_items()` so fixture and compatibility
+tests do not look like runtime-authority readers.
 
 ## External Review Queue Read View
 
