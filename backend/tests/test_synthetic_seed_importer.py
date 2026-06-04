@@ -55,7 +55,7 @@ def test_import_synthetic_seed_run_loads_db_seed_contract():
         payload = json.loads(log.rfi_template_draft)
         assert payload["decision"] == "evidence_required"
 
-        review_item = ReviewQueueService.from_validation_log(log)
+        review_item = ReviewQueueService.legacy_flat_from_validation_log(log)
         assert review_item["decision"] == "evidence_required"
         assert review_item["field_path"] == "activity_data.raw_input"
 

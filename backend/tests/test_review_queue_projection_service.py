@@ -120,7 +120,7 @@ def test_review_queue_service_keeps_legacy_flat_response_through_projection_adap
         queue_item_id="RQ-0005",
     )
 
-    restored = ReviewQueueService.from_validation_log(log)
+    restored = ReviewQueueService.legacy_flat_from_validation_log(log)
 
     assert restored["review_item_id"] == 456
     assert restored["sub_id"] == 20

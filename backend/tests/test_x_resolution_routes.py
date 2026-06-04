@@ -174,10 +174,14 @@ def test_material_x_resolution_task_creation_uses_review_items_without_bridge_pr
     )
     session.flush()
 
-    def fail_from_validation_log(*args, **kwargs):
+    def fail_legacy_flat_from_validation_log(*args, **kwargs):
         raise AssertionError("runtime X-resolution task creation must not read bridge payload")
 
-    monkeypatch.setattr(ReviewQueueService, "from_validation_log", fail_from_validation_log)
+    monkeypatch.setattr(
+        ReviewQueueService,
+        "legacy_flat_from_validation_log",
+        fail_legacy_flat_from_validation_log,
+    )
 
     tasks = XResolutionService.create_material_tasks_for_review_items(
         session,

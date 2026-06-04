@@ -477,7 +477,7 @@ def test_validation_log_status_does_not_override_review_event_projection():
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
     queue_item = service.get_review_queue_item(material_link.analysis_run_id, material_link.queue_item_id)
 
-    assert ReviewQueueService.from_validation_log(validation_log)["queue_status"] == "RFI_PENDING"
+    assert ReviewQueueService.legacy_flat_from_validation_log(validation_log)["queue_status"] == "RFI_PENDING"
     assert queue_item["review_status"] == "HUMAN_CONFIRMED"
     assert queue_item["resolution_status"] == "RESOLVED"
 

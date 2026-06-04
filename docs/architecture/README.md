@@ -64,7 +64,7 @@ Read in this order:
 
 11. [review-queue-projection-contract.md](review-queue-projection-contract.md)
 
-    The backend contract for governance review queue projection. Read this before changing review queue response shape, legacy bridge fields, display payload sources, or `ReviewQueueService.from_validation_log()`.
+    The backend contract for governance review queue projection. Read this before changing review queue response shape, legacy bridge fields, display payload sources, or `ReviewQueueService.legacy_flat_from_validation_log()`.
 
 12. [validation-log-bridge-retirement.md](validation-log-bridge-retirement.md)
 

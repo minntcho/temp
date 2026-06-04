@@ -104,7 +104,7 @@ class ReviewQueueService:
     @classmethod
     def list_legacy_review_items(cls, db: Session) -> list[dict[str, Any]]:
         logs = db.query(ValidationLog).order_by(ValidationLog.created_at.desc()).all()
-        return [cls.from_validation_log(log, db=db) for log in logs]
+        return [cls.legacy_flat_from_validation_log(log, db=db) for log in logs]
 
     @staticmethod
     def to_validation_log(sub_id: int, review_item: dict[str, Any]) -> ValidationLog:
@@ -122,7 +122,7 @@ class ReviewQueueService:
         )
 
     @staticmethod
-    def from_validation_log(
+    def legacy_flat_from_validation_log(
         log: ValidationLog,
         db: Session | None = None,
         runtime_link: ReviewRuntimeLink | None = None,

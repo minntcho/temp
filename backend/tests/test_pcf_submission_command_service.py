@@ -57,10 +57,14 @@ def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_
 def test_pcf_submission_command_service_creates_x_task_without_bridge_projection(monkeypatch):
     session = make_session()
 
-    def fail_from_validation_log(*args, **kwargs):
+    def fail_legacy_flat_from_validation_log(*args, **kwargs):
         raise AssertionError("PCF runtime X-resolution creation must use review items directly")
 
-    monkeypatch.setattr(ReviewQueueService, "from_validation_log", fail_from_validation_log)
+    monkeypatch.setattr(
+        ReviewQueueService,
+        "legacy_flat_from_validation_log",
+        fail_legacy_flat_from_validation_log,
+    )
 
     PcfSubmissionCommandService.submit(
         session,

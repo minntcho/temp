@@ -19,7 +19,7 @@ REVIEW_TRACE_IDENTITY_PLAN_DOC = (
     / "2026-06-03-review-trace-identity-contract.md"
 )
 
-# review_queue_service.py owns ReviewQueueService.from_validation_log();
+# review_queue_service.py owns ReviewQueueService.legacy_flat_from_validation_log();
 # non-test backend callers must not depend on that bridge projection API.
 ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS: set[str] = set()
 ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
@@ -44,7 +44,7 @@ def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
         if rel_path.startswith("backend/tests/"):
             continue
         text = path.read_text(encoding="utf-8")
-        if "ReviewQueueService.from_validation_log(" not in text:
+        if "ReviewQueueService.legacy_flat_from_validation_log(" not in text:
             continue
         if rel_path not in ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS:
             offenders.append(rel_path)
@@ -162,8 +162,11 @@ def test_review_queue_legacy_flat_list_adapter_is_explicitly_named():
     )
     projection_contract_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
 
+    assert "def legacy_flat_from_validation_log(" in queue_service_text
+    assert "def from_validation_log(" not in queue_service_text
     assert "def list_legacy_review_items(" in queue_service_text
     assert "def list_review_items(" not in queue_service_text
+    assert "`ReviewQueueService.legacy_flat_from_validation_log()`" in projection_contract_text
     assert "`ReviewQueueService.list_legacy_review_items()`" in projection_contract_text
 
 
@@ -192,6 +195,7 @@ def test_x_resolution_packet_reads_require_stored_snapshots():
     )
 
     assert "stored_packet_input_snapshot" in text
+    assert "ReviewQueueService.legacy_flat_from_validation_log" not in text
     assert "ReviewQueueService.from_validation_log" not in text
 
 
