@@ -965,6 +965,19 @@ def test_supersede_route_uses_authenticated_user_and_records_replacement_event()
     assert supersede_event.reason == "Replacement package corrects supplier activity data"
     assert supersede_event.created_at == "2026-06-02T15:00:00"
 
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.supersede")
+        .one()
+    )
+    assert receipt.status_event_id == supersede_event.event_id
+    assert receipt.subject_id == original["snapshot_id"]
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+    assert receipt.input_payload_schema_version == "rollup_supersede_input_payload.v1"
+    assert receipt.result_payload_schema_version == "rollup_supersede_result_payload.v1"
+    assert receipt.outcome == "ALLOW"
+
 
 def test_supersede_route_rejects_non_published_replacement():
     session = make_session()

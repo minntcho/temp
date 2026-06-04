@@ -18,12 +18,15 @@ from services.runtime_id_generation import generate_unique_runtime_id
 ROLLUP_PUBLISH_ACTION = "rollup_snapshot.publish"
 ROLLUP_APPROVE_ACTION = "rollup_snapshot.approve"
 ROLLUP_RETRACT_ACTION = "rollup_snapshot.retract"
+ROLLUP_SUPERSEDE_ACTION = "rollup_snapshot.supersede"
 ROLLUP_PUBLISH_INPUT_SCHEMA_VERSION = "rollup_publish_input_payload.v1"
 ROLLUP_PUBLISH_RESULT_SCHEMA_VERSION = "rollup_publish_result_payload.v1"
 ROLLUP_APPROVE_INPUT_SCHEMA_VERSION = "rollup_approve_input_payload.v1"
 ROLLUP_APPROVE_RESULT_SCHEMA_VERSION = "rollup_approve_result_payload.v1"
 ROLLUP_RETRACT_INPUT_SCHEMA_VERSION = "rollup_retract_input_payload.v1"
 ROLLUP_RETRACT_RESULT_SCHEMA_VERSION = "rollup_retract_result_payload.v1"
+ROLLUP_SUPERSEDE_INPUT_SCHEMA_VERSION = "rollup_supersede_input_payload.v1"
+ROLLUP_SUPERSEDE_RESULT_SCHEMA_VERSION = "rollup_supersede_result_payload.v1"
 IMPLEMENTATION_BOUND_REPRODUCIBILITY = "implementation_bound"
 
 
@@ -169,6 +172,39 @@ class DecisionReceiptService:
             input_payload_schema_version=ROLLUP_RETRACT_INPUT_SCHEMA_VERSION,
             input_payload=input_payload,
             result_payload_schema_version=ROLLUP_RETRACT_RESULT_SCHEMA_VERSION,
+            result_payload=result_payload,
+            policy_bundle_hash=policy_bundle_hash,
+            action_gate_hash=action_gate_hash,
+        )
+
+    @staticmethod
+    def create_rollup_supersede_receipt(
+        db: Session,
+        *,
+        snapshot: RollupSnapshot,
+        status_event: RollupSnapshotStatusEvent,
+        actor_user_id: str,
+        actor_company_id: int | None,
+        decided_at: str,
+        input_payload: dict[str, Any],
+        policy_bundle_hash: str | None = None,
+        action_gate_hash: str | None = None,
+    ) -> DecisionReceipt:
+        result_payload = DecisionReceiptService.build_rollup_supersede_result_payload(
+            snapshot,
+            status_event=status_event,
+        )
+        return DecisionReceiptService._create_receipt(
+            db,
+            snapshot=snapshot,
+            status_event=status_event,
+            action=ROLLUP_SUPERSEDE_ACTION,
+            actor_user_id=actor_user_id,
+            actor_company_id=actor_company_id,
+            decided_at=decided_at,
+            input_payload_schema_version=ROLLUP_SUPERSEDE_INPUT_SCHEMA_VERSION,
+            input_payload=input_payload,
+            result_payload_schema_version=ROLLUP_SUPERSEDE_RESULT_SCHEMA_VERSION,
             result_payload=result_payload,
             policy_bundle_hash=policy_bundle_hash,
             action_gate_hash=action_gate_hash,
@@ -343,6 +379,51 @@ class DecisionReceiptService:
         }
 
     @staticmethod
+    def build_rollup_supersede_input_payload(
+        db: Session,
+        snapshot: RollupSnapshot,
+        *,
+        replacement_snapshot_id: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        replacement = (
+            db.query(RollupSnapshot)
+            .filter(RollupSnapshot.snapshot_id == replacement_snapshot_id)
+            .one()
+        )
+        items = (
+            db.query(RollupSnapshotItem)
+            .filter(RollupSnapshotItem.snapshot_id == snapshot.snapshot_id)
+            .order_by(
+                RollupSnapshotItem.product_id,
+                RollupSnapshotItem.bom_edge_id,
+                RollupSnapshotItem.accepted_emission_id,
+            )
+            .all()
+        )
+        return {
+            "schema_version": ROLLUP_SUPERSEDE_INPUT_SCHEMA_VERSION,
+            "snapshot": {
+                "snapshot_id": snapshot.snapshot_id,
+                "status": snapshot.status,
+            },
+            "replacement_snapshot": {
+                "snapshot_id": replacement.snapshot_id,
+                "status": replacement.status,
+            },
+            "reason": reason,
+            "items": [
+                {
+                    "snapshot_item_id": item.snapshot_item_id,
+                    "accepted_emission_id": item.accepted_emission_id,
+                    "scaled_value_tco2eq": item.scaled_value_tco2eq,
+                    "bom_quantity": item.bom_quantity,
+                }
+                for item in items
+            ],
+        }
+
+    @staticmethod
     def build_rollup_publish_result_payload(
         snapshot: RollupSnapshot,
         *,
@@ -391,5 +472,24 @@ class DecisionReceiptService:
                 "status_changed_at": snapshot.status_changed_at,
             },
             "status_event_id": status_event.event_id,
+            "reason": status_event.reason,
+        }
+
+    @staticmethod
+    def build_rollup_supersede_result_payload(
+        snapshot: RollupSnapshot,
+        *,
+        status_event: RollupSnapshotStatusEvent,
+    ) -> dict[str, Any]:
+        return {
+            "schema_version": ROLLUP_SUPERSEDE_RESULT_SCHEMA_VERSION,
+            "snapshot": {
+                "snapshot_id": snapshot.snapshot_id,
+                "status": snapshot.status,
+                "status_changed_by": snapshot.status_changed_by,
+                "status_changed_at": snapshot.status_changed_at,
+            },
+            "status_event_id": status_event.event_id,
+            "replacement_snapshot_id": status_event.replacement_snapshot_id,
             "reason": status_event.reason,
         }

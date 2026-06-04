@@ -814,6 +814,7 @@ def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event
         original["snapshot_id"],
         replacement_snapshot_id=replacement["snapshot_id"],
         changed_by="buyer-admin@local",
+        changed_by_company_id=1,
         changed_at="2026-06-02T15:00:00",
         reason="Replacement package corrects supplier activity data",
     )
@@ -848,6 +849,49 @@ def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event
     assert supersede_event.actor == "buyer-admin@local"
     assert supersede_event.reason == "Replacement package corrects supplier activity data"
     assert supersede_event.created_at == "2026-06-02T15:00:00"
+
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.supersede")
+        .one()
+    )
+    assert_runtime_id(receipt.decision_receipt_id, "DR")
+    assert receipt.status_event_id == supersede_event.event_id
+    assert receipt.subject_type == "RollupSnapshot"
+    assert receipt.subject_id == original["snapshot_id"]
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+    assert receipt.outcome == "ALLOW"
+    assert receipt.input_payload_schema_version == "rollup_supersede_input_payload.v1"
+    assert receipt.result_payload_schema_version == "rollup_supersede_result_payload.v1"
+    assert receipt.policy_bundle_hash is None
+    assert receipt.action_gate_hash is None
+    assert receipt.reproducibility_level == "implementation_bound"
+    assert receipt.created_at == "2026-06-02T15:00:00"
+    original_items = (
+        session.query(RollupSnapshotItem)
+        .filter(RollupSnapshotItem.snapshot_id == original["snapshot_id"])
+        .order_by(
+            RollupSnapshotItem.product_id,
+            RollupSnapshotItem.bom_edge_id,
+            RollupSnapshotItem.accepted_emission_id,
+        )
+        .all()
+    )
+    assert receipt.input_payload_hash == canonical_hash(
+        expected_rollup_supersede_input_payload(
+            snapshot_id=original["snapshot_id"],
+            replacement_snapshot_id=replacement["snapshot_id"],
+            snapshot_items=original_items,
+        )
+    )
+    assert receipt.result_payload_hash == canonical_hash(
+        expected_rollup_supersede_result_payload(
+            snapshot_id=original["snapshot_id"],
+            replacement_snapshot_id=replacement["snapshot_id"],
+            status_event_id=supersede_event.event_id,
+        )
+    )
 
 
 def test_rejects_supersede_with_missing_replacement_snapshot():
@@ -1002,6 +1046,35 @@ def expected_rollup_retract_input_payload(
     }
 
 
+def expected_rollup_supersede_input_payload(
+    *,
+    snapshot_id: str,
+    replacement_snapshot_id: str,
+    snapshot_items: list[RollupSnapshotItem],
+):
+    return {
+        "schema_version": "rollup_supersede_input_payload.v1",
+        "snapshot": {
+            "snapshot_id": snapshot_id,
+            "status": "PUBLISHED",
+        },
+        "replacement_snapshot": {
+            "snapshot_id": replacement_snapshot_id,
+            "status": "PUBLISHED",
+        },
+        "reason": "Replacement package corrects supplier activity data",
+        "items": [
+            {
+                "snapshot_item_id": item.snapshot_item_id,
+                "accepted_emission_id": item.accepted_emission_id,
+                "scaled_value_tco2eq": item.scaled_value_tco2eq,
+                "bom_quantity": item.bom_quantity,
+            }
+            for item in snapshot_items
+        ],
+    }
+
+
 def expected_rollup_publish_result_payload(*, snapshot_id: str, status_event_id: str):
     return {
         "schema_version": "rollup_publish_result_payload.v1",
@@ -1039,6 +1112,26 @@ def expected_rollup_retract_result_payload(*, snapshot_id: str, status_event_id:
         },
         "status_event_id": status_event_id,
         "reason": "Published package contains a supplier correction",
+    }
+
+
+def expected_rollup_supersede_result_payload(
+    *,
+    snapshot_id: str,
+    replacement_snapshot_id: str,
+    status_event_id: str,
+):
+    return {
+        "schema_version": "rollup_supersede_result_payload.v1",
+        "snapshot": {
+            "snapshot_id": snapshot_id,
+            "status": "SUPERSEDED",
+            "status_changed_by": "buyer-admin@local",
+            "status_changed_at": "2026-06-02T15:00:00",
+        },
+        "status_event_id": status_event_id,
+        "replacement_snapshot_id": replacement_snapshot_id,
+        "reason": "Replacement package corrects supplier activity data",
     }
 
 

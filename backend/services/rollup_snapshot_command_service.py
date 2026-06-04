@@ -190,6 +190,7 @@ class RollupSnapshotCommandService:
         *,
         replacement_snapshot_id: str,
         changed_by: str,
+        changed_by_company_id: int | None = None,
         changed_at: str,
         reason: str,
     ) -> dict[str, int | float | str | None]:
@@ -206,6 +207,7 @@ class RollupSnapshotCommandService:
             from_status="PUBLISHED",
             to_status="SUPERSEDED",
             changed_by=changed_by,
+            changed_by_company_id=changed_by_company_id,
             changed_at=changed_at,
             reason=normalized_reason,
             replacement_snapshot_id=normalized_replacement_snapshot_id,
@@ -214,6 +216,7 @@ class RollupSnapshotCommandService:
                 snapshot,
                 replacement_snapshot_id=normalized_replacement_snapshot_id,
             ),
+            decision_receipt_kind="supersede",
         )
 
     @staticmethod
@@ -279,6 +282,13 @@ class RollupSnapshotCommandService:
                     snapshot,
                     reason=reason or "",
                 )
+            elif decision_receipt_kind == "supersede":
+                decision_input_payload = DecisionReceiptService.build_rollup_supersede_input_payload(
+                    db,
+                    snapshot,
+                    replacement_snapshot_id=replacement_snapshot_id or "",
+                    reason=reason or "",
+                )
 
             status_event = RollupSnapshotStatusEvent(
                 event_id=generate_unique_runtime_id(
@@ -311,6 +321,16 @@ class RollupSnapshotCommandService:
                 )
             elif decision_receipt_kind == "retract":
                 DecisionReceiptService.create_rollup_retract_receipt(
+                    db,
+                    snapshot=snapshot,
+                    status_event=status_event,
+                    actor_user_id=changed_by,
+                    actor_company_id=changed_by_company_id,
+                    decided_at=changed_at,
+                    input_payload=decision_input_payload or {},
+                )
+            elif decision_receipt_kind == "supersede":
+                DecisionReceiptService.create_rollup_supersede_receipt(
                     db,
                     snapshot=snapshot,
                     status_event=status_event,
