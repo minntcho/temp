@@ -638,6 +638,14 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
         changed_by_company_id=1,
         changed_at="2026-06-02T13:00:00",
     )
+    RollupSnapshotCommandService.retract_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T14:00:00",
+        reason="Published package contains a supplier correction",
+    )
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_current_user] = fake_buyer_user
     client = TestClient(app)
@@ -692,6 +700,24 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
             "action_gate_hash": None,
             "reproducibility_level": "implementation_bound",
             "created_at": "2026-06-02T13:00:00",
+        },
+        {
+            "decision_receipt_id": receipts[2].decision_receipt_id,
+            "status_event_id": receipts[2].status_event_id,
+            "action": "rollup_snapshot.retract",
+            "subject_type": "RollupSnapshot",
+            "subject_id": snapshot["snapshot_id"],
+            "actor_user_id": "buyer-admin@local",
+            "actor_company_id": 1,
+            "outcome": "ALLOW",
+            "input_payload_schema_version": "rollup_retract_input_payload.v1",
+            "input_payload_hash": receipts[2].input_payload_hash,
+            "result_payload_schema_version": "rollup_retract_result_payload.v1",
+            "result_payload_hash": receipts[2].result_payload_hash,
+            "policy_bundle_hash": None,
+            "action_gate_hash": None,
+            "reproducibility_level": "implementation_bound",
+            "created_at": "2026-06-02T14:00:00",
         }
     ]
 
@@ -800,6 +826,19 @@ def test_retract_route_uses_authenticated_user_and_records_event():
     assert retract_event.actor == "buyer-admin@local"
     assert retract_event.reason == "Published package contains a supplier correction"
     assert retract_event.created_at == "2026-06-02T14:00:00"
+
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.retract")
+        .one()
+    )
+    assert receipt.status_event_id == retract_event.event_id
+    assert receipt.subject_id == snapshot["snapshot_id"]
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+    assert receipt.input_payload_schema_version == "rollup_retract_input_payload.v1"
+    assert receipt.result_payload_schema_version == "rollup_retract_result_payload.v1"
+    assert receipt.outcome == "ALLOW"
 
 
 def test_retract_route_rejects_invalid_transition():

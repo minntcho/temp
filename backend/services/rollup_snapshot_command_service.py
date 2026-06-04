@@ -163,6 +163,7 @@ class RollupSnapshotCommandService:
         snapshot_id: str,
         *,
         changed_by: str,
+        changed_by_company_id: int | None = None,
         changed_at: str,
         reason: str,
     ) -> dict[str, int | float | str | None]:
@@ -176,8 +177,10 @@ class RollupSnapshotCommandService:
             from_status="PUBLISHED",
             to_status="RETRACTED",
             changed_by=changed_by,
+            changed_by_company_id=changed_by_company_id,
             changed_at=changed_at,
             reason=normalized_reason,
+            decision_receipt_kind="retract",
         )
 
     @staticmethod
@@ -270,6 +273,12 @@ class RollupSnapshotCommandService:
                 decision_input_payload = DecisionReceiptService.build_rollup_approve_input_payload(db, snapshot)
             elif decision_receipt_kind == "publish":
                 decision_input_payload = DecisionReceiptService.build_rollup_publish_input_payload(db, snapshot)
+            elif decision_receipt_kind == "retract":
+                decision_input_payload = DecisionReceiptService.build_rollup_retract_input_payload(
+                    db,
+                    snapshot,
+                    reason=reason or "",
+                )
 
             status_event = RollupSnapshotStatusEvent(
                 event_id=generate_unique_runtime_id(
@@ -292,6 +301,16 @@ class RollupSnapshotCommandService:
             snapshot.status_changed_at = changed_at
             if decision_receipt_kind == "approve":
                 DecisionReceiptService.create_rollup_approve_receipt(
+                    db,
+                    snapshot=snapshot,
+                    status_event=status_event,
+                    actor_user_id=changed_by,
+                    actor_company_id=changed_by_company_id,
+                    decided_at=changed_at,
+                    input_payload=decision_input_payload or {},
+                )
+            elif decision_receipt_kind == "retract":
+                DecisionReceiptService.create_rollup_retract_receipt(
                     db,
                     snapshot=snapshot,
                     status_event=status_event,

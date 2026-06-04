@@ -228,6 +228,7 @@ def retract_rollup_snapshot(
             db,
             snapshot_id,
             changed_by=current_user.email,
+            changed_by_company_id=current_user.company_id,
             changed_at=request.changed_at or datetime.utcnow().replace(microsecond=0).isoformat(),
             reason=request.reason,
         )
