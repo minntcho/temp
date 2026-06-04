@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from typing import Protocol
 
@@ -22,8 +21,6 @@ from services.analysis_runtime_service import AnalysisRuntimeService
 
 router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
 
-ANALYSIS_DB_BUNDLE_ID_ENV = "ANALYSIS_DB_BUNDLE_ID"
-
 
 class AnalysisService(Protocol):
     def list_runs(self) -> list[dict[str, str]]: ...
@@ -44,7 +41,10 @@ def open_analysis_db_session() -> Session:
 def get_analysis_read_service() -> Iterator[AnalysisService]:
     db = open_analysis_db_session()
     try:
-        yield AnalysisDbReadService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
+        yield AnalysisDbReadService(
+            db,
+            bundle_id=AnalysisRuntimeService.bundle_id_from_environment(),
+        )
     finally:
         db.close()
 

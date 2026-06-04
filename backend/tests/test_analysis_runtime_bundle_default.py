@@ -39,6 +39,52 @@ def test_analysis_runtime_write_service_defaults_to_runtime_bundle(monkeypatch):
         service_iter.close()
 
 
+def test_analysis_runtime_read_service_defaults_to_runtime_bundle(monkeypatch):
+    clear_analysis_bundle_env(monkeypatch)
+
+    session = make_session()
+    monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+    service_iter = analysis_runs_route.get_analysis_read_service()
+    try:
+        service = next(service_iter)
+        assert service.bundle_id == "pcf_runtime"
+    finally:
+        service_iter.close()
+
+
+def test_analysis_runs_route_reads_runtime_bundle_without_env(monkeypatch):
+    clear_analysis_bundle_env(monkeypatch)
+
+    session = make_session()
+    seed_analysis_run(session, bundle_id="pcf_runtime", analysis_run_id="AR-PCF")
+    seed_analysis_run(session, bundle_id="synthetic_seed_1", analysis_run_id="AR-SYN")
+    monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+    client = make_analysis_client()
+
+    response = client.get("/api/analysis-runs")
+
+    assert response.status_code == 200
+    assert [item["analysis_run_id"] for item in response.json()["items"]] == ["AR-PCF"]
+
+
+def test_analysis_runs_route_respects_legacy_db_bundle_override(monkeypatch):
+    monkeypatch.delenv("ANALYSIS_RUNTIME_BUNDLE_ID", raising=False)
+    monkeypatch.setenv("ANALYSIS_DB_BUNDLE_ID", "synthetic_seed_1")
+
+    session = make_session()
+    seed_analysis_run(session, bundle_id="pcf_runtime", analysis_run_id="AR-PCF")
+    seed_analysis_run(session, bundle_id="synthetic_seed_1", analysis_run_id="AR-SYN")
+    monkeypatch.setattr(analysis_runs_route, "open_analysis_db_session", lambda: session)
+
+    client = make_analysis_client()
+
+    response = client.get("/api/analysis-runs")
+
+    assert response.status_code == 200
+    assert [item["analysis_run_id"] for item in response.json()["items"]] == ["AR-SYN"]
+
+
 def test_analysis_review_event_route_writes_to_runtime_bundle_without_env(monkeypatch):
     clear_analysis_bundle_env(monkeypatch)
 
@@ -88,6 +134,30 @@ def make_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     return Session()
+
+
+def make_analysis_client() -> TestClient:
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = fake_tier0_user
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def seed_analysis_run(session, *, bundle_id: str, analysis_run_id: str) -> None:
+    created_at = "2026-06-04T09:59:00"
+    session.add(
+        AnalysisRun(
+            synthetic_bundle_id=bundle_id,
+            analysis_run_id=analysis_run_id,
+            artifact_run_id=f"{analysis_run_id}-artifact",
+            profile_name="pcf_submission",
+            input_source="pcf_calculate",
+            started_at=created_at,
+            finished_at=created_at,
+            status="COMPLETED",
+        )
+    )
+    session.commit()
 
 
 def seed_runtime_review_item(session) -> None:

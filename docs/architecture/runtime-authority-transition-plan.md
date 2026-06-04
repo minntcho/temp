@@ -563,7 +563,14 @@ ANALYSIS_ARTIFACT_WRITE_MODE=replay|test
 ```
 
 With no environment override, `/api/analysis-runs` reads and writes DB-backed
-runtime state.
+runtime state scoped to the default runtime bundle, `pcf_runtime`.
+
+Both read and write dependencies resolve their bundle through
+`AnalysisRuntimeService.bundle_id_from_environment()`. `ANALYSIS_RUNTIME_BUNDLE_ID`
+is the preferred explicit override; `ANALYSIS_DB_BUNDLE_ID` remains a legacy
+fallback for environments that still need to inspect a non-default DB bundle.
+DB-imported synthetic/demo bundles are not returned by the live
+`/api/analysis-runs` route unless an override explicitly selects that bundle.
 
 Artifact reads are available through the explicit `/api/replay/analysis-runs`
 route owned by `backend/routes/analysis_replay.py`. Artifact writes still require explicit
