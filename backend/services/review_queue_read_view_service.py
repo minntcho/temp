@@ -28,11 +28,30 @@ class ReviewQueueReadViewService:
         }
 
     @staticmethod
-    def from_projection(projection: dict[str, Any]) -> dict[str, Any]:
+    def comparison_url(analysis_run_id: str, queue_item_id: str) -> str:
+        return f"/api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison"
+
+    @classmethod
+    def from_projection(cls, projection: dict[str, Any]) -> dict[str, Any]:
         observation = projection["observation"]
         runtime_status = projection.get("runtime_status") or {}
         target = projection["target"]
         runtime_ref = projection["runtime_ref"]
+        analysis_run_id = runtime_ref.get("analysis_run_id")
+        queue_item_id = runtime_ref.get("queue_item_id")
+        comparison_url = (
+            cls.comparison_url(analysis_run_id, queue_item_id)
+            if analysis_run_id and queue_item_id
+            else None
+        )
+        actions = {
+            "can_open_comparison": bool(comparison_url),
+            "can_request_evidence": observation["decision"]
+            in {"evidence_required", "new_catalog_candidate"},
+            "can_apply_result": runtime_status.get("resolution_status") not in {"RESOLVED"},
+        }
+        if comparison_url:
+            actions["comparison_url"] = comparison_url
 
         return {
             "id": projection["identity"]["review_item_id"],
@@ -54,14 +73,7 @@ class ReviewQueueReadViewService:
                 "resolution_status": runtime_status.get("resolution_status"),
                 "source": runtime_status.get("source", "analysis_review_event_projection"),
             },
-            "actions": {
-                "can_open_comparison": bool(
-                    runtime_ref.get("analysis_run_id") and runtime_ref.get("queue_item_id")
-                ),
-                "can_request_evidence": observation["decision"]
-                in {"evidence_required", "new_catalog_candidate"},
-                "can_apply_result": runtime_status.get("resolution_status") not in {"RESOLVED"},
-            },
+            "actions": actions,
             "meta": {
                 "schema_version": REVIEW_QUEUE_READ_VIEW_SCHEMA_VERSION,
                 "source": "runtime_projection",

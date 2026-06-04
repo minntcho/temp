@@ -93,17 +93,19 @@ Integrity commit payloads are trace consumers. They use runtime links for
 analysis run, queue item, and applied result trace fields, while keeping the
 existing `validation_log_ids` payload field through legacy id context.
 
-The governance comparison route still accepts the legacy `review_item_id`, so
-the context service preserves `legacy_validation_log_id` compatibility while
-resolving the runtime queue item key behind the boundary.
+The governance comparison compatibility route still accepts the legacy
+`review_item_id`, so the context service preserves `legacy_validation_log_id`
+compatibility while resolving the runtime queue item key behind the boundary.
+Its replacement header points to the canonical runtime comparison API at
+`/api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison`.
 
-The governance review queue still owns the compatibility response shape through
-`ReviewQueueService`, including legacy payload and bridge status fields.
-`ReviewQueueProjectionService` now builds the internal v1 projection shape, and
-its runtime review status overlay resolves through `ReviewRuntimeContextService`
-instead of treating `ValidationLog` queue keys as the direct runtime context.
-The target response contract for splitting runtime status, display payload, and
-legacy bridge fields is documented in `review-queue-projection-contract.md`.
+The governance review queue route now returns the bridge-free read view.
+`ReviewQueueProjectionService` still owns internal legacy projection adapters,
+and its runtime review status overlay resolves through
+`ReviewRuntimeContextService` instead of treating `ValidationLog` queue keys as
+the direct runtime context. The response contract for splitting runtime status,
+display payload, actions, and legacy bridge fields is documented in
+`review-queue-projection-contract.md`.
 
 ## ReviewRuntimeLink
 

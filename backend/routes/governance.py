@@ -93,12 +93,13 @@ def get_review_queue_comparison(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    comparison_url = ReviewQueueReadViewService.comparison_url(
+        context.link.analysis_run_id,
+        context.link.queue_item_id,
+    )
     _mark_legacy_review_queue_route(
         response,
-        replaced_by=(
-            f"/api/analysis-runs/{context.link.analysis_run_id}"
-            f"/review-queue/{context.link.queue_item_id}/comparison"
-        ),
+        replaced_by=comparison_url,
     )
 
     return {

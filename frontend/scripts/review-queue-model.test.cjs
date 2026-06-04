@@ -180,6 +180,10 @@ const readViewItem = toReviewQueueViewItemFromReadView({
     resolution_status: 'RESOLVED',
     source: 'analysis_review_event_projection',
   },
+  actions: {
+    can_open_comparison: true,
+    comparison_url: '/api/analysis-runs/AR-0001/review-queue/RQ-0001/comparison',
+  },
 });
 
 assert.equal(readViewItem.item_key, 'runtime:pcf_runtime:AR-0001:RQ-0001');
@@ -194,6 +198,11 @@ assert.equal(readViewItem.runtime_ref.synthetic_bundle_id, 'pcf_runtime');
 assert.equal(readViewItem.runtime_ref.analysis_run_id, 'AR-0001');
 assert.equal(readViewItem.runtime_ref.queue_item_id, 'RQ-0001');
 assert.equal(readViewItem.runtime_ref.initial_result_id, 'IAR-0001');
+assert.equal(readViewItem.actions.can_open_comparison, true);
+assert.equal(
+  readViewItem.actions.comparison_url,
+  '/api/analysis-runs/AR-0001/review-queue/RQ-0001/comparison',
+);
 assert.equal(Object.hasOwn(readViewItem, 'review_item_id'), false);
 assert.equal(Object.hasOwn(readViewItem, 'queue_status'), false);
 assert.equal(Object.hasOwn(readViewItem, 'bridge_status'), false);

@@ -55,6 +55,13 @@ export interface ReviewQueueViewStatus {
   resolution_status?: string;
 }
 
+export interface ReviewQueueViewActions {
+  can_open_comparison?: boolean;
+  comparison_url?: string;
+  can_request_evidence?: boolean;
+  can_apply_result?: boolean;
+}
+
 export interface ReviewQueueViewItem {
   item_key: string;
   sub_id?: number;
@@ -76,6 +83,7 @@ export interface ReviewQueueViewItem {
   source_analysis_run_id?: string;
   source_batch_id?: string;
   source_item_type?: string;
+  actions?: ReviewQueueViewActions;
   compat?: {
     legacy_review_item_id?: number;
   };
@@ -108,6 +116,7 @@ export interface ReviewQueueReadViewItem {
   status?: ReviewQueueViewStatus & {
     source?: string;
   };
+  actions?: ReviewQueueViewActions;
 }
 
 export interface ReviewQueueReadViewResponse {
@@ -539,6 +548,7 @@ export function toReviewQueueViewItemFromReadView(
       resolution_status: item.status?.resolution_status,
     },
     runtime_ref: item.runtime_ref,
+    actions: item.actions,
   };
 }
 

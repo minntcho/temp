@@ -133,6 +133,13 @@ def test_governance_link_consumers_use_review_runtime_context_boundary():
         assert "_linked_validation_logs" not in text
 
 
+def test_governance_legacy_comparison_route_reuses_runtime_comparison_url_helper():
+    text = (REPO_ROOT / "backend" / "routes" / "governance.py").read_text(encoding="utf-8")
+
+    assert "ReviewQueueReadViewService.comparison_url(" in text
+    assert 'f"/api/analysis-runs/{context.link.analysis_run_id}"' not in text
+
+
 def test_review_queue_runtime_projection_uses_review_runtime_context_boundary():
     queue_service_text = (REPO_ROOT / "backend" / "services" / "review_queue_service.py").read_text(
         encoding="utf-8"

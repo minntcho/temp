@@ -536,6 +536,11 @@ def test_governance_review_queue_canonical_strips_bridge_fields_and_uses_runtime
     }
     assert item["runtime_ref"]["analysis_run_id"] == material_link.analysis_run_id
     assert item["runtime_ref"]["queue_item_id"] == material_link.queue_item_id
+    assert item["actions"]["comparison_url"] == (
+        f"/api/analysis-runs/{material_link.analysis_run_id}"
+        f"/review-queue/{material_link.queue_item_id}/comparison"
+    )
+    assert item["actions"]["can_open_comparison"] is True
     assert "rfi_template_draft" not in item["observation"]
     assert "review_item_id" not in item
     assert "queue_status" not in item
