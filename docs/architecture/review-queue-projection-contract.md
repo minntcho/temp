@@ -101,6 +101,7 @@ internal projection contract, but route output must not expose `legacy_bridge`,
 `bridge_status`, `bridge_status_source`, `queue_status`, or legacy
 `review_item_id` as primary frontend fields.
 Route output must not expose `bridge_status`.
+Route-facing read view observation must not read `ValidationLog.rfi_template_draft` or legacy flat adapters.
 
 The canonical endpoint is still a read view. It must not create review
 decisions, applied results, audit records, accepted emissions, integrity

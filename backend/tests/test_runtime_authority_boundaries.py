@@ -324,6 +324,31 @@ def test_review_queue_canonical_contract_is_bridge_free():
     assert missing == []
 
 
+def test_review_queue_read_view_service_does_not_read_legacy_payload_source():
+    read_view_text = (
+        REPO_ROOT / "backend" / "services" / "review_queue_read_view_service.py"
+    ).read_text(encoding="utf-8")
+    projection_contract_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
+
+    forbidden_entries = {
+        "ValidationLog",
+        "ReviewQueueService",
+        "rfi_template_draft",
+        "legacy_flat_from_validation_log",
+        "list_legacy_review_items",
+        "legacy_bridge",
+    }
+    leaked_entries = sorted(entry for entry in forbidden_entries if entry in read_view_text)
+
+    assert leaked_entries == []
+    assert "ReviewRuntimeContextService.list_all_runtime_links" in read_view_text
+    assert "ReviewQueueProjectionService.from_runtime_link" in read_view_text
+    assert (
+        "Route-facing read view observation must not read `ValidationLog.rfi_template_draft` "
+        "or legacy flat adapters."
+    ) in projection_contract_text
+
+
 def test_review_queue_canonical_promotion_progress_is_documented():
     projection_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
     bridge_text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
