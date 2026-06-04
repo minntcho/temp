@@ -545,10 +545,10 @@ nullable policy/action-gate hash slots for a successful rollup publish
 transition. The policy/action-gate slots freeze the receipt shape for a future
 catalog binding; they remain `null` until that catalog exists. It does not
 replace `RollupSnapshotStatusEvent`, does not write DENY receipts, and does not
-claim policy-bundle replay. A read-only route exposes the recorded rollup
-publish receipt by snapshot id; it returns stored hashes and metadata, not the
-input or result payload bodies. ActionGatePolicy, policy catalog binding, and
-replay/verify endpoints remain future work.
+claim policy-bundle replay. Read-only routes expose the recorded rollup publish
+receipt and the snapshot receipt history by snapshot id; they return stored
+hashes and metadata, not the input or result payload bodies. ActionGatePolicy,
+policy catalog binding, and replay/verify endpoints remain future work.
 
 ### Artifact API split
 
