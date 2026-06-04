@@ -1,6 +1,6 @@
 # ValidationLog Bridge Retirement
 
-Status: direct link storage started for Wave 4. This document does not authorize deletion.
+Status: direct link storage and synthetic import started for Wave 4. This document does not authorize deletion.
 
 `ValidationLog` is currently named like a log, but it still carries bridge
 responsibilities between submitted PCF claims and DB-backed analysis runtime
@@ -11,6 +11,9 @@ The first boundary is `ReviewRuntimeContextService`, documented in
 `review-runtime-context.md`. It now prefers direct `SubmissionAnalysisQueueLink`
 rows for submission-level lookup and keeps `ValidationLog` fallback for legacy
 rows and legacy review item id compatibility.
+Generated `review_context` artifacts can now import those direct rows after
+seed and analysis artifacts are loaded, so synthetic anomaly fixtures no longer
+need to rely on `ValidationLog` as the runtime association path.
 
 The second boundary is the review queue projection contract, documented in
 `review-queue-projection-contract.md`. It defines how runtime status, display
@@ -58,6 +61,7 @@ be retired.
 | `backend/services/accepted_emission_eligibility_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find queue items, then checks runtime resolution and applied results. | Keep it behind the context boundary while legacy fallback remains. |
 | `backend/services/integrity_commit_service.py` | committed payload trace consumer | Uses `ReviewRuntimeContextService` for runtime links and legacy review item ids. v2 canonical trace records runtime links plus applied-result-to-review-event evidence, while legacy validation ids remain under `legacy_bridge`. | Keep legacy validation ids until committed payload hashes no longer include them and historical compatibility has an explicit retirement path. |
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
+| `backend/services/review_context_artifact_importer.py` | direct link import path | Imports generated `review_context` JSONL rows into `SubmissionAnalysisQueueLink` after seed and analysis artifacts are present. | Keep import order explicit and retain legacy seed fixtures until review queue projection no longer needs `ValidationLog` payload/status compatibility. |
 
 ## Link-Only Consumers
 
@@ -162,7 +166,7 @@ Wave 4 should split into small implementation PRs:
 3. Add direct submission-to-analysis queue association behind the boundary. Done
    with `SubmissionAnalysisQueueLink`.
 4. Make the context service prefer direct links while keeping legacy fallback.
-   Done for submission-level lookup.
+   Done for submission-level lookup and synthetic `review_context` imports.
 5. Route integrity committed payload trace through the context boundary. Done.
    v2 canonical trace uses runtime evidence and preserves validation ids only
    under `legacy_bridge`.

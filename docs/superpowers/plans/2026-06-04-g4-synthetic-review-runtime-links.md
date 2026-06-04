@@ -8,6 +8,8 @@
 
 **Tech Stack:** Python, SQLAlchemy, JSONL synthetic artifacts, existing synthetic generator/importer test harness.
 
+**Status:** Generator emission and manifest validation are complete. The backend importer now imports `review_context` JSONL rows into `submission_analysis_queue_links` after seed and analysis artifacts are loaded. Optional CLI wiring remains deferred.
+
 ---
 
 ## Current Code Facts
@@ -101,27 +103,27 @@ Rules:
   - [ ] Add `submission_analysis_queue_links` to `SUPPORTED_ARTIFACT_SCHEMAS`.
   - [ ] Ensure the schema recognizes the new `review_context` artifact without weakening validation for existing artifacts.
 
-- [ ] Add `backend/services/review_context_artifact_importer.py`.
-  - [ ] Validate the bundle manifest with `validate_manifest_bundle()`.
-  - [ ] Locate `artifacts/review_context/submission_analysis_queue_links.jsonl`.
-  - [ ] Require artifact role `review_context` and artifact id `submission_analysis_queue_links`.
-  - [ ] Validate each row's `synthetic_bundle_id` matches the manifest bundle id.
-  - [ ] Validate referenced `Submission`, `ActivityData`, `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` rows exist.
-  - [ ] Look up `ActivityData` by `row["act_id"]`, not by `sub_id`.
-  - [ ] Validate the found activity's `sub_id == row["sub_id"]`.
-  - [ ] Treat equality between `act_id` and `sub_id` as incidental fixture data, not as proof of relationship.
-  - [ ] Validate `field_path` has the shape `activity_data.<column>` for G4.
-  - [ ] Validate `<column>` is an actual supported `ActivityData` field for review context links.
-  - [ ] For artifact schema `1.0`, reject links whose `field_path` points at a null activity value; a trace link should point at a verifiable concrete value.
-  - [ ] Validate the queue item points at the same `initial_result_id`.
-  - [ ] Validate all rows before commit, or rollback on any row error, so malformed bundles cannot partially persist links.
-  - [ ] Upsert by natural key:
+- [x] Add `backend/services/review_context_artifact_importer.py`.
+  - [x] Validate the bundle manifest with `validate_manifest_bundle()`.
+  - [x] Locate `artifacts/review_context/submission_analysis_queue_links.jsonl`.
+  - [x] Require artifact role `review_context` and artifact id `submission_analysis_queue_links`.
+  - [x] Validate each row's `synthetic_bundle_id` matches the manifest bundle id.
+  - [x] Validate referenced `Submission`, `ActivityData`, `AnalysisRun`, `InitialAnalysisResult`, and `AnalysisReviewQueueItem` rows exist.
+  - [x] Look up `ActivityData` by `row["act_id"]`, not by `sub_id`.
+  - [x] Validate the found activity's `sub_id == row["sub_id"]`.
+  - [x] Treat equality between `act_id` and `sub_id` as incidental fixture data, not as proof of relationship.
+  - [x] Validate `field_path` has the shape `activity_data.<column>` for G4.
+  - [x] Validate `<column>` is an actual supported `ActivityData` field for review context links.
+  - [x] For artifact schema `1.0`, reject links whose `field_path` points at a null activity value; a trace link should point at a verifiable concrete value.
+  - [x] Validate the queue item points at the same `initial_result_id`.
+  - [x] Validate all rows before commit, or rollback on any row error, so malformed bundles cannot partially persist links.
+  - [x] Upsert by natural key:
     - `sub_id`
     - `synthetic_bundle_id`
     - `analysis_run_id`
     - `queue_item_id`
-  - [ ] Do not use `db.merge()` for link rows; it keys on primary key and would not make no-`link_id` imports idempotent.
-  - [ ] Return an import result with `record_counts["submission_analysis_queue_links"]`.
+  - [x] Do not use `db.merge()` for link rows; it keys on primary key and would not make no-`link_id` imports idempotent.
+  - [x] Return an import result with `record_counts["submission_analysis_queue_links"]`.
 
 - [ ] Add optional CLI `backend/tools/import_review_context_artifacts.py`.
   - [ ] Match the style of `backend/tools/import_analysis_artifacts.py`.
@@ -142,21 +144,21 @@ Rules:
   - [ ] Assert generated CSV and JSONL rows normalize to the same records.
   - [ ] Keep `review_smoke` without `review_context` when no analysis rows exist.
 
-- [ ] Add `backend/tests/test_review_context_artifact_importer.py`.
-  - [ ] Generate an `anomaly_mvp_v1` run.
-  - [ ] Import seed artifacts.
-  - [ ] Import analysis artifacts.
-  - [ ] Import review context artifacts.
-  - [ ] Assert two `SubmissionAnalysisQueueLink` rows are persisted.
-  - [ ] Call `ReviewRuntimeContextService.list_links_for_submission()` for linked submissions.
-  - [ ] Assert returned link source is `synthetic_generator`.
-  - [ ] Assert returned queue id and field path match the generated link.
-  - [ ] Re-run review context import and assert row count stays stable.
-  - [ ] Add a negative case where a missing queue item or mismatched bundle id raises before commit.
-  - [ ] Add a negative case where `act_id` exists but belongs to a different `sub_id`; assert import raises before commit.
-  - [ ] Add a negative case where `field_path` has an unknown activity column such as `activity_data.total_pwoer`; assert import raises before commit.
-  - [ ] Add a negative case where `field_path` points at a null activity value; assert import raises before commit for schema `1.0`.
-  - [ ] Add an atomicity assertion: when a bundle contains one valid row followed by one invalid row, no new `SubmissionAnalysisQueueLink` rows remain after the failed import.
+- [x] Add `backend/tests/test_review_context_artifact_importer.py`.
+  - [x] Generate an `anomaly_mvp_v1` run.
+  - [x] Import seed artifacts.
+  - [x] Import analysis artifacts.
+  - [x] Import review context artifacts.
+  - [x] Assert two `SubmissionAnalysisQueueLink` rows are persisted.
+  - [x] Call `ReviewRuntimeContextService.list_links_for_submission()` for linked submissions.
+  - [x] Assert returned link source is `synthetic_generator`.
+  - [x] Assert returned queue id and field path match the generated link.
+  - [x] Re-run review context import and assert row count stays stable.
+  - [x] Add a negative case where a missing queue item or mismatched bundle id raises before commit.
+  - [x] Add a negative case where `act_id` exists but belongs to a different `sub_id`; assert import raises before commit.
+  - [x] Add a negative case where `field_path` has an unknown activity column such as `activity_data.total_pwoer`; assert import raises before commit.
+  - [x] Add a negative case where `field_path` points at a null activity value; assert import raises before commit for schema `1.0`.
+  - [x] Add an atomicity assertion: when a bundle contains one valid row followed by one invalid row, no new `SubmissionAnalysisQueueLink` rows remain after the failed import.
 
 - [ ] Keep existing direct-link service tests passing.
   - [ ] `backend/tests/test_review_runtime_context_service.py`

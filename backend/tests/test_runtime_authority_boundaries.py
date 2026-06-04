@@ -31,6 +31,7 @@ ALLOWED_VALIDATION_LOG_STATUS_FILES = {
 }
 ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES = {
     "backend/services/analysis_runtime_service.py",
+    "backend/services/review_context_artifact_importer.py",
     "backend/services/review_runtime_context_service.py",
 }
 
