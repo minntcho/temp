@@ -191,9 +191,12 @@ observation source before the legacy review payload responsibility can retire.
 5. Add runtime-link projection assembly from `ReviewRuntimeLink` plus
    `AnalysisDbReadService`, without reading `ValidationLog`. Done.
 6. Add a route or opt-in response version only after consumers are ready.
-   Started with the transitional `/api/governance/review-queue-v2` read view.
+   Done with the transitional `/api/governance/review-queue-v2` read view;
+   frontend Review Queue consumers now fetch `/api/governance/review-queue-v2`
+   through a v2 read-view adapter.
 7. Replace legacy display payload source with projection snapshot or runtime
-   observation source for route-facing consumers.
+   observation source for route-facing consumers. Started for the v2 frontend
+   path; the canonical legacy route and compatibility adapter still remain.
 8. Retire `ReviewQueueService.from_validation_log()`.
 9. Revisit `ValidationLog` deletion only after fixture/import, legacy id
    compatibility, committed payload trace ids, and observation source

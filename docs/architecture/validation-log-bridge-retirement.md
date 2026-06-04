@@ -202,9 +202,10 @@ Wave 4 should split into small implementation PRs:
    `ReviewQueueService.from_validation_log()`. Done.
 9. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`. Started for runtime status
-   overlay, internal `ReviewQueueProjectionService`, and direct runtime-link
-   projection; the route still returns the legacy flat response and legacy
-   bridge status fields remain bridge projection.
+   overlay, internal `ReviewQueueProjectionService`, direct runtime-link
+   projection, and frontend consumption of `/api/governance/review-queue-v2`;
+   the canonical route still returns the legacy flat response and legacy bridge
+   status fields remain bridge projection.
 10. Define committed payload trace identity replacement before removing
    `review_trace.validation_log_ids`.
 11. Retire fixture/import paths that still create `ValidationLog`.
@@ -215,6 +216,8 @@ Wave 4 should split into small implementation PRs:
 
 - Do not delete or rename `ValidationLog`.
 - Do not change governance review queue response shape.
+- Do not promote `/api/governance/review-queue-v2` back to the canonical
+  governance review queue route yet.
 - Do not remove `XResolutionTask.validation_log_id`.
 - Do not change accepted-emission eligibility behavior.
 - Do not change schema bootstrap or trigger bootstrap.

@@ -300,6 +300,22 @@ def test_review_queue_v2_contract_is_transitional_and_bridge_free():
     assert missing == []
 
 
+def test_review_queue_v2_frontend_cutover_progress_is_documented():
+    projection_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
+    bridge_text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
+
+    expected_entries = {
+        "frontend Review Queue consumers now fetch `/api/governance/review-queue-v2`",
+        "canonical legacy route and compatibility adapter still remain",
+        "frontend consumption of `/api/governance/review-queue-v2`",
+        "Do not promote `/api/governance/review-queue-v2`",
+    }
+    combined_text = f"{projection_text}\n{bridge_text}"
+    missing = sorted(entry for entry in expected_entries if entry not in combined_text)
+
+    assert missing == []
+
+
 def test_review_trace_identity_plan_is_linked_from_projection_and_transition_docs():
     projection_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
     transition_text = (
