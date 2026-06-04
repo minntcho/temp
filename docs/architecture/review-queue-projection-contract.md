@@ -1,6 +1,6 @@
 # Review Queue Projection Contract
 
-Status: internal projection service started for Wave 4.
+Status: internal projection service and runtime-link projection source started for Wave 4.
 
 This document defines the backend contract for the governance review queue
 projection. It does not change the current `/api/governance/review-queue`
@@ -84,7 +84,9 @@ object:
 
 The current route keeps returning its legacy flat response while
 `ReviewQueueProjectionService` produces this shape internally and adapts it back
-through a legacy flat response adapter.
+through a legacy flat response adapter. The service can also build this shape
+from a direct `ReviewRuntimeLink` and analysis runtime rows without reading
+`ValidationLog`; route cutover is still a later step.
 
 ## Source Rules
 
@@ -93,7 +95,7 @@ through a legacy flat response adapter.
 | `identity` | `ValidationLog.log_id` | Stable review projection id or runtime queue id alias | Keep legacy id explicit while routes still accept it. |
 | `runtime_ref` | `ReviewRuntimeContextService` plus `ValidationLog` fallback | `ReviewRuntimeContextService` direct links | Runtime references must be resolved through the context boundary. |
 | `target` | Legacy review payload plus context link fields | `SubmissionAnalysisQueueLink`, `ActivityData`, and runtime target metadata | Prefer direct context and runtime rows; use legacy payload only for missing display labels. |
-| `observation` | `ValidationLog.rfi_template_draft` | Projection snapshot or runtime initial result plus resolver output | Treat legacy payload as a display source, not authority. |
+| `observation` | `ValidationLog.rfi_template_draft` or runtime `InitialAnalysisResult` for direct-link projections | Projection snapshot or runtime initial result plus resolver output | Treat legacy payload as a display source, not authority. |
 | `runtime_status` | `AnalysisDbReadService` over `AnalysisReviewEvent` projection | Same | Never read runtime review status from `ValidationLog.status`. |
 | `legacy_bridge` | `ValidationLog` | Compatibility adapter only | Mark as deprecated and keep separate from runtime status. |
 | `projection_meta` | Not explicit | Projection service | Record schema and payload source for debugging and retirement. |
@@ -120,8 +122,10 @@ The current flat fields should map into v1 sections like this:
 1. Runtime status must come from `AnalysisReviewEvent` projection or explicit
    runtime queue state.
 2. `ValidationLog.status` may appear only under `legacy_bridge`.
-3. Display payload may read `ValidationLog.rfi_template_draft` until a runtime
-   projection snapshot or resolver output source replaces it.
+3. Display payload may read `ValidationLog.rfi_template_draft` for legacy flat
+   projections. Direct-link projections may use runtime `InitialAnalysisResult`
+   as `analysis_runtime_initial_result` while route compatibility remains on
+   the legacy flat response.
 4. `ReviewRuntimeContextService` owns runtime reference lookup.
 5. The projection layer must not create review decisions, applied results,
    accepted emissions, audit records, or decision receipts.
@@ -150,10 +154,12 @@ runtime evidence anchor includes `AnalysisAppliedResult.review_event_id`.
 This contract names the `observation` section, but it does not choose the final
 replacement source for observation payloads.
 
-Current display payloads may still read `ValidationLog.rfi_template_draft`.
-Future work must choose between a projection snapshot, runtime initial-result
-plus resolver output, or another explicit observation source before the legacy
-review payload responsibility can retire.
+Current legacy flat display payloads may still read
+`ValidationLog.rfi_template_draft`. Runtime-link projections can use
+`InitialAnalysisResult` and `AnalysisReviewQueueItem` as a non-legacy
+observation source, but future work must still decide whether route-facing
+payloads need a projection snapshot, resolver output, or another explicit
+observation source before the legacy review payload responsibility can retire.
 
 ## Implementation Sequence
 
@@ -165,11 +171,13 @@ review payload responsibility can retire.
    the projection service. Done.
 4. Add tests that runtime status is read from the v1 `runtime_status` section
    and legacy bridge state is isolated under `legacy_bridge`. Started.
-5. Add a route or opt-in response version only after consumers are ready.
-6. Replace legacy display payload source with projection snapshot or runtime
-   observation source.
-7. Retire `ReviewQueueService.from_validation_log()`.
-8. Revisit `ValidationLog` deletion only after fixture/import, legacy id
+5. Add runtime-link projection assembly from `ReviewRuntimeLink` plus
+   `AnalysisDbReadService`, without reading `ValidationLog`. Done.
+6. Add a route or opt-in response version only after consumers are ready.
+7. Replace legacy display payload source with projection snapshot or runtime
+   observation source for route-facing consumers.
+8. Retire `ReviewQueueService.from_validation_log()`.
+9. Revisit `ValidationLog` deletion only after fixture/import, legacy id
    compatibility, committed payload trace ids, and observation source
    replacement are retired or explicitly replaced.
 

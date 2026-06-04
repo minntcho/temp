@@ -19,8 +19,9 @@ The second boundary is the review queue projection contract, documented in
 `review-queue-projection-contract.md`. It defines how runtime status, display
 payload, and legacy bridge compatibility should be separated before the
 projection owner can stop depending on `ValidationLog`. The internal
-implementation has started with `ReviewQueueProjectionService`, while the
-governance route still returns the legacy flat response.
+implementation has started with `ReviewQueueProjectionService`, including a
+direct `ReviewRuntimeLink` projection source backed by analysis runtime rows,
+while the governance route still returns the legacy flat response.
 
 The committed payload trace identity plan is documented in
 `../superpowers/plans/2026-06-03-review-trace-identity-contract.md`. Projection
@@ -53,7 +54,7 @@ be retired.
 
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
-| `backend/services/review_queue_projection_service.py` | projection contract owner | Builds the internal v1 projection shape, separates `runtime_status` from `legacy_bridge`, and adapts back to the legacy flat response. | Replace legacy display payload and bridge status sources before retiring the adapter. |
+| `backend/services/review_queue_projection_service.py` | projection contract owner | Builds the internal v1 projection shape, separates `runtime_status` from `legacy_bridge`, can project direct `ReviewRuntimeLink` rows through analysis runtime data, and adapts back to the legacy flat response. | Route consumers still need a cutover path away from the legacy flat adapter before bridge status/payload can retire. |
 | `backend/services/review_queue_service.py` | bridge writer and legacy route adapter | Creates `ValidationLog` rows and delegates legacy flat response assembly to `ReviewQueueProjectionService`. | Delete `from_validation_log()` adapter after routes or consumers use the projection contract directly. |
 | `backend/services/x_resolution_service.py` | retired payload consumer | Material task creation reads runtime `review_items` directly, packet reads require `input_snapshot_json`, and `validation_log_id` is compatibility metadata only. | Keep `validation_log_id` nullable until task/list response compatibility is intentionally changed. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
@@ -179,7 +180,8 @@ Wave 4 should split into small implementation PRs:
    `ReviewQueueService.from_validation_log()`. Done.
 9. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`. Started for runtime status
-   overlay and internal `ReviewQueueProjectionService`; legacy payload and
+   overlay, internal `ReviewQueueProjectionService`, and direct runtime-link
+   projection; the route still returns the legacy flat response and legacy
    bridge status fields remain bridge projection.
 10. Define committed payload trace identity replacement before removing
    `review_trace.validation_log_ids`.
