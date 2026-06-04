@@ -10,6 +10,7 @@ from database.connection import get_db
 from database.models import User
 from security.authz import Action, require_action
 from services.decision_attempt_service import DecisionAttemptService
+from services.decision_evidence_service import DecisionEvidenceService
 from services.decision_receipt_service import DecisionReceiptService
 from services.rollup_snapshot_command_service import (
     InvalidRollupSnapshotTransition,
@@ -285,6 +286,20 @@ def list_rollup_snapshot_decision_attempts(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return {"status": "success", "data": attempts}
+
+
+@router.get("/{snapshot_id}/decision-evidence")
+def list_rollup_snapshot_decision_evidence(
+    snapshot_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_DECISION_EVIDENCE_READ)),
+):
+    try:
+        evidence = DecisionEvidenceService.list_rollup_snapshot_evidence(db, snapshot_id=snapshot_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {"status": "success", "data": evidence}
 
 
 @router.post("/{snapshot_id}/retract")

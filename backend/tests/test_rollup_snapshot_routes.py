@@ -18,6 +18,7 @@ from database.connection import Base, get_db
 from database.models import AcceptedEmission, Product, ProductStructure, RollupSnapshot, RollupSnapshotItem, Submission
 from main import app
 from routes.auth import get_current_user
+from services.decision_attempt_service import DecisionAttemptService
 from services.rollup_snapshot_command_service import RollupSnapshotCommandService
 
 
@@ -731,6 +732,108 @@ def test_list_decision_attempts_route_returns_404_for_missing_snapshot():
 
     try:
         response = client.get("/api/rollup-snapshots/RS-NOPE/decision-attempts")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert "rollup snapshot not found" in response.json()["detail"]
+
+
+def test_list_decision_evidence_route_returns_receipts_and_attempts_timeline():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    DecisionAttemptService.record_command_guard_denied_attempt(
+        session,
+        action="rollup_snapshot.approve",
+        subject_type="RollupSnapshot",
+        subject_id=snapshot["snapshot_id"],
+        actor=fake_buyer_user(),
+        deny_reason="invalid_status_transition",
+        request_path=f"/api/rollup-snapshots/{snapshot['snapshot_id']}/approve",
+        request_method="POST",
+        created_at="2026-06-02T11:30:00",
+    )
+    RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T12:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-evidence")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+
+    attempt = session.query(db_models.DecisionAttempt).one()
+    receipt = session.query(db_models.DecisionReceipt).one()
+    assert payload["data"] == [
+        {
+            "evidence_type": "attempt",
+            "decision_attempt_id": attempt.decision_attempt_id,
+            "action": "rollup_snapshot.approve",
+            "subject_type": "RollupSnapshot",
+            "subject_id": snapshot["snapshot_id"],
+            "actor_user_id": "buyer-admin@local",
+            "actor_company_id": 1,
+            "outcome": "DENY",
+            "deny_stage": "COMMAND_GUARD",
+            "deny_reason": "invalid_status_transition",
+            "request_path": f"/api/rollup-snapshots/{snapshot['snapshot_id']}/approve",
+            "request_method": "POST",
+            "created_at": "2026-06-02T11:30:00",
+        },
+        {
+            "evidence_type": "receipt",
+            "decision_receipt_id": receipt.decision_receipt_id,
+            "status_event_id": receipt.status_event_id,
+            "action": "rollup_snapshot.approve",
+            "subject_type": "RollupSnapshot",
+            "subject_id": snapshot["snapshot_id"],
+            "actor_user_id": "buyer-admin@local",
+            "actor_company_id": 1,
+            "outcome": "ALLOW",
+            "input_payload_schema_version": "rollup_approve_input_payload.v1",
+            "input_payload_hash": receipt.input_payload_hash,
+            "result_payload_schema_version": "rollup_approve_result_payload.v1",
+            "result_payload_hash": receipt.result_payload_hash,
+            "policy_bundle_hash": None,
+            "action_gate_hash": None,
+            "reproducibility_level": "implementation_bound",
+            "created_at": "2026-06-02T12:00:00",
+        },
+    ]
+
+
+def test_list_decision_evidence_route_returns_404_for_missing_snapshot():
+    session = make_session()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get("/api/rollup-snapshots/RS-NOPE/decision-evidence")
     finally:
         app.dependency_overrides.clear()
 

@@ -227,7 +227,7 @@ as a separate fixture contract.
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; reads review runtime links through `ReviewRuntimeContextService`, then checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` / `backend/routes/accepted_emissions.py` | Creates accepted-emission records from eligible reviewed submissions and exposes Tier-0 eligibility preview plus explicit promotion | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. Promotion remains an explicit Tier-0 command, not an automatic governance side effect; bodyless promotion uses the authenticated actor and server timestamp fallback. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
-| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `DecisionReceipt` / `DecisionAttempt` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` / `PUBLISHED -> SUPERSEDED` are exposed through Tier 0 routes and remain behind the command service. Supersede events record `replacement_snapshot_id`; approve, publish, retract, and supersede events now receive implementation-bound receipts that hash their input/result payloads. Authenticated approve/publish/retract/supersede 403 attempts and receipt-covered authority command guard 409 attempts write `DecisionAttempt`; anonymous 401 requests do not. |
+| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `DecisionReceipt` / `DecisionAttempt` / `backend/services/rollup_snapshot_command_service.py` / `backend/services/decision_evidence_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` / `PUBLISHED -> SUPERSEDED` are exposed through Tier 0 routes and remain behind the command service. Supersede events record `replacement_snapshot_id`; approve, publish, retract, and supersede events now receive implementation-bound receipts that hash their input/result payloads. Authenticated approve/publish/retract/supersede 403 attempts and receipt-covered authority command guard 409 attempts write `DecisionAttempt`; anonymous 401 requests do not. `DecisionEvidenceService` provides a read-only timeline projection over receipt and attempt metadata without creating a new authority table. |
 | `XResolutionTask` / `backend/services/x_resolution_service.py` | Tracks material resolution work and AI assist packet context | X-resolution task authority, not final governance id authority | New material tasks store packet input snapshots, packet reads require those snapshots, and PCF runtime task creation reads review items directly. `validation_log_id` remains compatibility metadata only. |
 | `alembic.ini` / `backend/alembic` | Schema migration control plane for current backend metadata | Explicit migration path for deployment schema changes | Treat the metadata baseline as a starting point. Future schema changes should be represented as Alembic revisions before removing startup compatibility. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
@@ -600,6 +600,29 @@ approve, publish, retract, and supersede status/precondition rejects. Other
 command guard denials, validation failures, missing-resource 404s, and
 all-action audit coverage remain future work. The read route returns stored
 metadata only, not request bodies.
+
+### DecisionEvidence timeline
+
+Current purpose:
+
+```text
+One read surface for the evidence already recorded for a rollup snapshot.
+```
+
+Current implementation:
+
+```text
+GET /api/rollup-snapshots/{snapshot_id}/decision-evidence
+-> DecisionReceipt metadata with evidence_type=receipt
+-> DecisionAttempt metadata with evidence_type=attempt
+-> sorted by created_at
+```
+
+`DecisionEvidenceService` is a read-only projection. It does not introduce
+`DecisionEvent`, does not reclassify DENY as a receipt, and does not hash request
+bodies. Its purpose is to let consumers inspect the current evidence surface for
+a snapshot without manually stitching `/decision-receipts` and
+`/decision-attempts` together.
 
 ### Artifact API split
 

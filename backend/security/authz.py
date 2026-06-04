@@ -70,6 +70,7 @@ class Action(str, Enum):
     ROLLUP_SNAPSHOT_PUBLISH = "rollup_snapshot.publish"
     ROLLUP_SNAPSHOT_DECISION_RECEIPT_READ = "rollup_snapshot.decision_receipt.read"
     ROLLUP_SNAPSHOT_DECISION_ATTEMPT_READ = "rollup_snapshot.decision_attempt.read"
+    ROLLUP_SNAPSHOT_DECISION_EVIDENCE_READ = "rollup_snapshot.decision_evidence.read"
     ROLLUP_SNAPSHOT_RETRACT = "rollup_snapshot.retract"
     ROLLUP_SNAPSHOT_SUPERSEDE = "rollup_snapshot.supersede"
 
