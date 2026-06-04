@@ -6,6 +6,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VALIDATION_LOG_BRIDGE_DOC = REPO_ROOT / "docs" / "architecture" / "validation-log-bridge-retirement.md"
+AUTHORITY_CONTRACTS_DOC = REPO_ROOT / "docs" / "architecture" / "authority-contracts.md"
 REVIEW_RUNTIME_CONTEXT_DOC = REPO_ROOT / "docs" / "architecture" / "review-runtime-context.md"
 REVIEW_QUEUE_PROJECTION_CONTRACT_DOC = (
     REPO_ROOT / "docs" / "architecture" / "review-queue-projection-contract.md"
@@ -312,6 +313,21 @@ def test_review_queue_v2_frontend_cutover_progress_is_documented():
     }
     combined_text = f"{projection_text}\n{bridge_text}"
     missing = sorted(entry for entry in expected_entries if entry not in combined_text)
+
+    assert missing == []
+
+
+def test_authority_contract_lists_review_queue_v2_with_same_capability():
+    text = AUTHORITY_CONTRACTS_DOC.read_text(encoding="utf-8")
+
+    expected_entries = {
+        "`governance.review_queue.read`",
+        "GET `/api/governance/review-queue`",
+        "GET `/api/governance/review-queue-v2`",
+        "transitional v2 read view",
+        "X-Replaced-By",
+    }
+    missing = sorted(entry for entry in expected_entries if entry not in text)
 
     assert missing == []
 

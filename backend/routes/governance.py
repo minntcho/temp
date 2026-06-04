@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,12 @@ from services.review_queue_service import ReviewQueueService
 from services.review_runtime_context_service import ReviewRuntimeContextService
 
 router = APIRouter(prefix="/api/governance", tags=["Governance"])
+LEGACY_REVIEW_QUEUE_REPLACED_BY = "/api/governance/review-queue-v2"
+
+
+def _mark_legacy_review_queue_route(response: Response, *, replaced_by: str) -> None:
+    response.headers["X-Endpoint-Lifecycle"] = "legacy-compatibility"
+    response.headers["X-Replaced-By"] = replaced_by
 
 
 class RejectSubmissionRequest(BaseModel):
@@ -59,9 +65,11 @@ def verify_integrity(
 
 @router.get("/review-queue")
 def get_review_queue(
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_QUEUE_READ)),
 ):
+    _mark_legacy_review_queue_route(response, replaced_by=LEGACY_REVIEW_QUEUE_REPLACED_BY)
     return {"items": ReviewQueueService.list_review_items(db)}
 
 
@@ -76,6 +84,7 @@ def get_review_queue_v2(
 @router.get("/review-queue/{review_item_id}/comparison")
 def get_review_queue_comparison(
     review_item_id: int,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_COMPARISON_READ)),
 ):
@@ -95,6 +104,14 @@ def get_review_queue_comparison(
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    _mark_legacy_review_queue_route(
+        response,
+        replaced_by=(
+            f"/api/analysis-runs/{context.link.analysis_run_id}"
+            f"/review-queue/{context.link.queue_item_id}/comparison"
+        ),
+    )
 
     return {
         "review_item_id": context.review_item_id,

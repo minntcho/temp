@@ -511,6 +511,22 @@ def test_governance_review_queue_labels_validation_log_status_as_bridge_state():
     assert item["runtime_status_source"] == "analysis_review_event_projection"
 
 
+def test_legacy_governance_review_queue_route_marks_v2_replacement():
+    session = make_session()
+    create_pcf_runtime_submission(session)
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get("/api/governance/review-queue")
+
+    assert response.status_code == 200
+    assert response.headers["x-endpoint-lifecycle"] == "legacy-compatibility"
+    assert response.headers["x-replaced-by"] == "/api/governance/review-queue-v2"
+
+
 def test_governance_review_queue_v2_strips_bridge_fields_and_uses_runtime_status():
     session = make_session()
     submission = create_pcf_runtime_submission(session)
@@ -713,6 +729,11 @@ def test_governance_review_queue_comparison_route_resolves_linked_validation_log
     assert comparison["final_value"] == "12000.0"
     assert comparison["applied_policy"] == "ACCEPT_INITIAL"
     assert comparison["difference_type"] == "NO_VALUE_CHANGE"
+    assert response.headers["x-endpoint-lifecycle"] == "legacy-compatibility"
+    assert (
+        response.headers["x-replaced-by"]
+        == f"/api/analysis-runs/{power_link.analysis_run_id}/review-queue/{power_link.queue_item_id}/comparison"
+    )
 
 
 def test_approve_submission_uses_analysis_resolution_command_for_linked_logs(monkeypatch):
