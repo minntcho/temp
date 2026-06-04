@@ -165,6 +165,11 @@ runtime queue state.
 
 ## Review Queue Legacy Bridge Coupling Retirement Trigger
 
+Frontend legacy review ids may be read only by mock draft compatibility code.
+Live Review Queue panels must use `ReviewQueueViewItem.item_key` and
+`runtime_ref` for routing, status, and authority; `compat.legacy_review_item_id`
+is not a runtime key.
+
 The legacy Review Queue flat response can be retired after all of these are
 true:
 

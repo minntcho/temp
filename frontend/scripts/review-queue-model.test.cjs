@@ -12,8 +12,17 @@ const sourcePath = path.join(
   'dashboard',
   'reviewQueueModel.ts',
 );
+const retirementDocPath = path.join(
+  __dirname,
+  '..',
+  '..',
+  'docs',
+  'architecture',
+  'validation-log-bridge-retirement.md',
+);
 
 const source = fs.readFileSync(sourcePath, 'utf8');
+const retirementDoc = fs.readFileSync(retirementDocPath, 'utf8');
 const transpiled = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -56,6 +65,23 @@ assert.doesNotMatch(source, /export interface ReviewQueueItem\b/);
 assert.match(source, /export interface LegacyReviewQueueItem\b/);
 assert.match(source, /toLegacyReviewQueueViewItem/);
 assert.doesNotMatch(source, /\btoReviewQueueViewItem\(/);
+const legacyReviewItemIdLines = source
+  .split(/\r?\n/)
+  .map((line) => line.trim())
+  .filter((line) => line.includes('legacy_review_item_id'));
+assert.deepEqual(legacyReviewItemIdLines, [
+  'legacy_review_item_id?: number;',
+  'compat: legacyId ? { legacy_review_item_id: legacyId } : undefined,',
+  'review_item_id: item.compat?.legacy_review_item_id,',
+]);
+assert.match(
+  source,
+  /export function buildMockAgentDraft\(item: ReviewQueueViewItem\): AgentDraft \{[\s\S]*review_item_id: item\.compat\?\.legacy_review_item_id,/,
+);
+assert.match(
+  retirementDoc,
+  /Frontend legacy review ids may be read only by mock draft compatibility code\./,
+);
 
 assert.equal(DEMO_REVIEW_ITEMS.length, 3);
 
