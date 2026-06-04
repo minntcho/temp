@@ -895,6 +895,123 @@ def test_get_publish_decision_receipt_route_returns_recorded_hashes():
     assert "result_payload" not in data
 
 
+def test_verify_decision_receipt_policy_hashes_route_returns_current_matches():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T13:00:00",
+    )
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .one()
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-receipts/"
+            f"{receipt.decision_receipt_id}/policy-verification"
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+    assert payload["data"] == {
+        "decision_receipt_id": receipt.decision_receipt_id,
+        "action": "rollup_snapshot.publish",
+        "subject_type": "RollupSnapshot",
+        "subject_id": snapshot["snapshot_id"],
+        "reproducibility_level": "implementation_bound",
+        "verification_mode": "current_implementation_fingerprint",
+        "stored_policy_bundle_hash": receipt.policy_bundle_hash,
+        "current_policy_bundle_hash": receipt.policy_bundle_hash,
+        "policy_bundle_hash_matches": True,
+        "stored_action_gate_hash": receipt.action_gate_hash,
+        "current_action_gate_hash": receipt.action_gate_hash,
+        "action_gate_hash_matches": True,
+    }
+
+
+def test_verify_decision_receipt_policy_hashes_route_detects_tampering():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T13:00:00",
+    )
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .one()
+    )
+    original_action_gate_hash = receipt.action_gate_hash
+    receipt.policy_bundle_hash = "0" * 64
+    session.commit()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-receipts/"
+            f"{receipt.decision_receipt_id}/policy-verification"
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["stored_policy_bundle_hash"] == "0" * 64
+    assert re.fullmatch(r"[0-9a-f]{64}", data["current_policy_bundle_hash"])
+    assert data["policy_bundle_hash_matches"] is False
+    assert data["stored_action_gate_hash"] == original_action_gate_hash
+    assert data["current_action_gate_hash"] == original_action_gate_hash
+    assert data["action_gate_hash_matches"] is True
+
+
+def test_verify_decision_receipt_policy_hashes_route_scopes_receipt_to_snapshot():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    first = create_published_rollup_snapshot(session, product.product_id)
+    second = create_published_rollup_snapshot(session, product.product_id)
+    first_receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(
+            db_models.DecisionReceipt.subject_id == first["snapshot_id"],
+            db_models.DecisionReceipt.action == "rollup_snapshot.publish",
+        )
+        .one()
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get(
+            f"/api/rollup-snapshots/{second['snapshot_id']}/decision-receipts/"
+            f"{first_receipt.decision_receipt_id}/policy-verification"
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert "decision receipt not found" in response.json()["detail"]
+
+
 def test_get_publish_decision_receipt_route_returns_404_before_publish():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from sqlalchemy.orm import Session
+
+from database.models import DecisionReceipt, RollupSnapshot
 from security.authz import Action, describe_action_policy
 from services.integrity_commit_service import canonical_hash
 
@@ -80,4 +83,44 @@ class RollupReceiptPolicyHashService:
             "action": action_member.value,
             "authz": describe_action_policy(action_member),
             "command_guard": gate,
+        }
+
+    @staticmethod
+    def verify_receipt_policy_hashes(
+        db: Session,
+        *,
+        snapshot_id: str,
+        receipt_id: str,
+    ) -> dict[str, object]:
+        snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
+        if snapshot is None:
+            raise KeyError(f"rollup snapshot not found: {snapshot_id}")
+
+        receipt = (
+            db.query(DecisionReceipt)
+            .filter(
+                DecisionReceipt.decision_receipt_id == receipt_id,
+                DecisionReceipt.subject_type == "RollupSnapshot",
+                DecisionReceipt.subject_id == snapshot_id,
+            )
+            .first()
+        )
+        if receipt is None:
+            raise KeyError(f"decision receipt not found for rollup snapshot: {snapshot_id}")
+
+        current_policy_bundle_hash = RollupReceiptPolicyHashService.policy_bundle_hash()
+        current_action_gate_hash = RollupReceiptPolicyHashService.action_gate_hash(receipt.action)
+        return {
+            "decision_receipt_id": receipt.decision_receipt_id,
+            "action": receipt.action,
+            "subject_type": receipt.subject_type,
+            "subject_id": receipt.subject_id,
+            "reproducibility_level": receipt.reproducibility_level,
+            "verification_mode": "current_implementation_fingerprint",
+            "stored_policy_bundle_hash": receipt.policy_bundle_hash,
+            "current_policy_bundle_hash": current_policy_bundle_hash,
+            "policy_bundle_hash_matches": receipt.policy_bundle_hash == current_policy_bundle_hash,
+            "stored_action_gate_hash": receipt.action_gate_hash,
+            "current_action_gate_hash": current_action_gate_hash,
+            "action_gate_hash_matches": receipt.action_gate_hash == current_action_gate_hash,
         }

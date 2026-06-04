@@ -12,6 +12,7 @@ from security.authz import Action, require_action
 from services.decision_attempt_service import DecisionAttemptService
 from services.decision_evidence_service import DecisionEvidenceService
 from services.decision_receipt_service import DecisionReceiptService
+from services.rollup_receipt_policy_hash_service import RollupReceiptPolicyHashService
 from services.rollup_snapshot_command_service import (
     InvalidRollupSnapshotTransition,
     RollupSnapshotCommandService,
@@ -272,6 +273,25 @@ def list_rollup_snapshot_decision_receipts(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return {"status": "success", "data": receipts}
+
+
+@router.get("/{snapshot_id}/decision-receipts/{receipt_id}/policy-verification")
+def verify_rollup_snapshot_decision_receipt_policy_hashes(
+    snapshot_id: str,
+    receipt_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_DECISION_RECEIPT_READ)),
+):
+    try:
+        verification = RollupReceiptPolicyHashService.verify_receipt_policy_hashes(
+            db,
+            snapshot_id=snapshot_id,
+            receipt_id=receipt_id,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {"status": "success", "data": verification}
 
 
 @router.get("/{snapshot_id}/decision-attempts")
