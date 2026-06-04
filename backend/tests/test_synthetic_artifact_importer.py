@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from database.connection import Base
 from database.models import ActivityData, Company, Submission, SyntheticImportBatch, ValidationLog
-from services.synthetic_artifact_importer import import_synthetic_artifact_bundle
+from services.synthetic_artifact_importer import import_synthetic_artifact_bundle, resolve_db_seed_artifact_paths
 
 
 def test_import_synthetic_artifact_bundle_validates_manifest_before_seed_import():
@@ -106,6 +106,56 @@ def test_import_synthetic_artifact_bundle_rejects_missing_required_db_seed_artif
         assert audit.import_status == "FAILED"
         assert audit.row_counts == {}
         assert "missing required db_seed artifacts: submissions" in audit.error_summary
+
+
+def test_resolve_db_seed_artifact_paths_returns_manifest_jsonl_paths():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+
+        paths = resolve_db_seed_artifact_paths(manifest=manifest, run_dir=run_dir)
+
+        assert sorted(paths) == [
+            "activity_data",
+            "companies",
+            "products",
+            "sites",
+            "submissions",
+            "validation_logs",
+        ]
+        assert paths["submissions"] == run_dir / "artifacts" / "db_seed" / "submissions.jsonl"
+        assert paths["validation_logs"] == run_dir / "artifacts" / "db_seed" / "validation_logs.jsonl"
+        assert all(path.exists() for path in paths.values())
+
+
+def test_resolve_db_seed_artifact_paths_uses_manifest_declared_paths():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        custom_path = run_dir / "artifacts" / "db_seed" / "custom_submissions.jsonl"
+        (run_dir / "artifacts" / "db_seed" / "submissions.jsonl").rename(custom_path)
+        for artifact in manifest["artifacts"]:
+            if artifact["artifact_id"] == "submissions":
+                artifact["path"] = "artifacts/db_seed/custom_submissions.jsonl"
+                break
+
+        paths = resolve_db_seed_artifact_paths(manifest=manifest, run_dir=run_dir)
+
+        assert paths["submissions"] == custom_path
+
+
+def test_resolve_db_seed_artifact_paths_rejects_non_jsonl_seed_artifact():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        for artifact in manifest["artifacts"]:
+            if artifact["artifact_id"] == "submissions":
+                artifact["format"] = "csv"
+                artifact["path"] = "db_seed/submissions.csv"
+                break
+
+        with pytest.raises(ValueError, match="db_seed artifact must be jsonl: submissions"):
+            resolve_db_seed_artifact_paths(manifest=manifest, run_dir=run_dir)
 
 
 def make_session():

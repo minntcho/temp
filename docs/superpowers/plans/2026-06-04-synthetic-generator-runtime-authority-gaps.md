@@ -216,6 +216,11 @@ Success criteria:
 - CSV files are optional compatibility exports or explicit legacy fallback;
 - tests prove JSONL-only bundles can import.
 
+Foundation status:
+
+- `synthetic_artifact_importer` can resolve required `db_seed` JSONL artifact paths from `manifest.json`;
+- the actual seed import path still reads fixed `db_seed/*.csv` files until the next importer migration slice.
+
 ## Current Order And Remaining Work
 
 ```text

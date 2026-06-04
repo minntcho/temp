@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from database.models import SyntheticImportBatch
 from services.synthetic_seed_importer import import_synthetic_seed_run
 from tools.synthetic_data.hash_utils import sha256_file
-from tools.synthetic_data.manifest_validator import validate_manifest_bundle
+from tools.synthetic_data.manifest_validator import resolve_bundle_path, validate_manifest_bundle
 
 REQUIRED_DB_SEED_ARTIFACTS = {
     "activity_data",
@@ -83,14 +83,37 @@ def load_manifest(run_dir: Path) -> dict[str, Any]:
 
 
 def require_db_seed_artifacts(manifest: dict[str, Any]) -> None:
-    artifact_ids = {
-        artifact.get("artifact_id")
-        for artifact in manifest.get("artifacts", [])
-        if artifact.get("role") == "db_seed"
-    }
+    artifact_ids = set(db_seed_artifacts_by_id(manifest))
     missing = sorted(REQUIRED_DB_SEED_ARTIFACTS - artifact_ids)
     if missing:
         raise ValueError(f"missing required db_seed artifacts: {', '.join(missing)}")
+
+
+def resolve_db_seed_artifact_paths(*, manifest: dict[str, Any], run_dir: Path | str) -> dict[str, Path]:
+    artifacts_by_id = db_seed_artifacts_by_id(manifest)
+    missing = sorted(REQUIRED_DB_SEED_ARTIFACTS - set(artifacts_by_id))
+    if missing:
+        raise ValueError(f"missing required db_seed artifacts: {', '.join(missing)}")
+
+    bundle_root = Path(run_dir)
+    paths: dict[str, Path] = {}
+    for artifact_id in sorted(REQUIRED_DB_SEED_ARTIFACTS):
+        artifact = artifacts_by_id[artifact_id]
+        if artifact.get("format") != "jsonl":
+            raise ValueError(f"db_seed artifact must be jsonl: {artifact_id}")
+        path_value = artifact.get("path")
+        if not isinstance(path_value, str) or not path_value:
+            raise ValueError(f"db_seed artifact missing path: {artifact_id}")
+        paths[artifact_id] = resolve_bundle_path(bundle_root=bundle_root, path=path_value)
+    return paths
+
+
+def db_seed_artifacts_by_id(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        str(artifact.get("artifact_id")): artifact
+        for artifact in manifest.get("artifacts", [])
+        if isinstance(artifact, dict) and artifact.get("role") == "db_seed"
+    }
 
 
 def upsert_import_audit(*, db: Session, result: SyntheticArtifactImportResult) -> None:
