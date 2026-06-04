@@ -3,8 +3,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
-from database.models import User
+from database.models import Submission, User
 from security.authz import Action, require_action
+from security.company_visibility import scope_company_owned_query_v1
 from services.analysis_db_service import AnalysisDbReadService
 from services.governance_service import GovernanceService
 from services.review_queue_read_view_service import ReviewQueueReadViewService
@@ -66,6 +67,17 @@ def verify_integrity(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.GOVERNANCE_INTEGRITY_VERIFY)),
 ):
+    # Object-scope guard: verify is reachable by any assigned principal, so a
+    # tier-1/2 supplier must not learn another company's submission integrity by id.
+    # Reuse the company-visibility scope so a non-owner sees a 404 indistinguishable
+    # from a missing record.
+    visible_submission = scope_company_owned_query_v1(
+        db.query(Submission).filter(Submission.sub_id == submission_id),
+        current_user,
+        Submission.company_id,
+    ).first()
+    if visible_submission is None:
+        raise HTTPException(status_code=404, detail="Submission or Audit Trail missing")
     return GovernanceService.verify_integrity(db, submission_id)
 
 
