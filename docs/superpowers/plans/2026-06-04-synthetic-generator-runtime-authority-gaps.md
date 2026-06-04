@@ -2,6 +2,8 @@
 
 Status: current tracker. G1 through G5 are complete. Artifact-bundle DB seed import now uses manifest-declared JSONL artifacts; CSV export migration status: complete. The direct CSV seed helper remains explicit legacy compatibility.
 
+Follow-up fixture-level transition note: `docs/superpowers/plans/2026-06-04-fixture-level-interface.md`.
+
 This plan audits the `tools/synthetic_data` generator and backend import path against the runtime authority work that has landed so far: DB-backed analysis runtime, `ReviewRuntimeContextService`, direct review links, X-resolution packet snapshots, review queue projection contracts, and review trace identity planning.
 
 ## Purpose
