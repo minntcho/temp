@@ -43,6 +43,44 @@ export interface ReviewQueueItem {
   created_at?: string | null;
 }
 
+export interface ReviewQueueRuntimeRef {
+  synthetic_bundle_id?: string;
+  analysis_run_id?: string;
+  queue_item_id?: string;
+  initial_result_id?: string;
+}
+
+export interface ReviewQueueViewStatus {
+  review_status?: string;
+  resolution_status?: string;
+}
+
+export interface ReviewQueueViewItem {
+  item_key: string;
+  sub_id?: number;
+  field_path: string;
+  field_label?: string;
+  raw_value: string | number;
+  normalized_value?: string | number;
+  engine: string;
+  decision: string;
+  candidate_json: ReviewCandidate[];
+  confidence?: number;
+  ai_status?: string;
+  admin_action?: string;
+  status: ReviewQueueViewStatus;
+  runtime_ref: ReviewQueueRuntimeRef;
+  rfi_template_draft?: string | null;
+  created_at?: string | null;
+  source_queue_item_id?: string;
+  source_analysis_run_id?: string;
+  source_batch_id?: string;
+  source_item_type?: string;
+  compat?: {
+    legacy_review_item_id?: number;
+  };
+}
+
 export interface XResolutionTask {
   synthetic_bundle_id: string;
   task_id: string;
@@ -166,7 +204,7 @@ export interface AnalysisComparisonRow extends AnalysisComparison {
 }
 
 export interface ReviewQueueResolution {
-  items: ReviewQueueItem[];
+  items: ReviewQueueViewItem[];
   source: 'api' | 'demo' | 'empty';
 }
 
@@ -385,7 +423,7 @@ export function resolveReviewQueueItems({
   isError,
   showInspectionData,
 }: {
-  apiItems?: ReviewQueueItem[];
+  apiItems?: ReviewQueueViewItem[];
   isError: boolean;
   showInspectionData: boolean;
 }): ReviewQueueResolution {
@@ -394,10 +432,51 @@ export function resolveReviewQueueItems({
   }
 
   if (isError || showInspectionData) {
-    return { items: DEMO_REVIEW_ITEMS, source: 'demo' };
+    return { items: DEMO_REVIEW_ITEMS.map(toReviewQueueViewItem), source: 'demo' };
   }
 
   return { items: [], source: 'empty' };
+}
+
+export function toReviewQueueViewItem(item: ReviewQueueItem): ReviewQueueViewItem {
+  const legacyId =
+    item.review_item_id !== undefined && item.review_item_id !== null
+      ? Number(item.review_item_id)
+      : undefined;
+  const itemKey =
+    item.source_queue_item_id ||
+    (legacyId ? `legacy:${legacyId}` : rawReviewItemRuntimeKey(item) || rawReviewItemKey(item));
+
+  return {
+    item_key: itemKey,
+    sub_id: item.sub_id,
+    field_path: item.field_path,
+    field_label: item.field_label,
+    raw_value: item.raw_value,
+    normalized_value: item.normalized_value,
+    engine: item.engine,
+    decision: item.decision,
+    candidate_json: item.candidate_json || [],
+    confidence: item.confidence,
+    ai_status: item.ai_status,
+    admin_action: item.admin_action,
+    status: {
+      review_status: item.review_status,
+      resolution_status: item.resolution_status,
+    },
+    runtime_ref: {
+      synthetic_bundle_id: item.synthetic_bundle_id || item.source_batch_id,
+      analysis_run_id: item.analysis_run_id || item.source_analysis_run_id,
+      queue_item_id: item.queue_item_id || item.source_queue_item_id,
+    },
+    rfi_template_draft: item.rfi_template_draft,
+    created_at: item.created_at,
+    source_queue_item_id: item.source_queue_item_id,
+    source_analysis_run_id: item.source_analysis_run_id,
+    source_batch_id: item.source_batch_id,
+    source_item_type: item.source_item_type,
+    compat: legacyId ? { legacy_review_item_id: legacyId } : undefined,
+  };
 }
 
 export function resolveXResolutionTasks({
@@ -441,7 +520,7 @@ export function resolveAnalysisComparisons({
 }
 
 export function buildReviewQueueSummary(
-  items: ReviewQueueItem[],
+  items: ReviewQueueViewItem[],
   draftsByItemKey: Record<string, AgentDraft> = {},
 ): ReviewQueueSummary {
   const aiDrafted = items.filter((item) => draftsByItemKey[getReviewItemKey(item)]).length;
@@ -457,7 +536,11 @@ export function buildReviewQueueSummary(
   };
 }
 
-export function getReviewItemKey(item: ReviewQueueItem) {
+export function getReviewItemKey(item: ReviewQueueViewItem) {
+  return item.item_key;
+}
+
+function rawReviewItemKey(item: ReviewQueueItem) {
   if (item.source_queue_item_id) {
     return item.source_queue_item_id;
   }
@@ -469,10 +552,22 @@ export function getReviewItemKey(item: ReviewQueueItem) {
   return `${item.sub_id ?? 'draft'}-${item.field_path}-${String(item.raw_value)}`;
 }
 
-export function getReviewItemRuntimeKey(item: ReviewQueueItem) {
+function rawReviewItemRuntimeKey(item: ReviewQueueItem) {
   const bundleId = item.synthetic_bundle_id || item.source_batch_id || '';
   const analysisRunId = item.analysis_run_id || item.source_analysis_run_id;
   const queueItemId = item.queue_item_id || item.source_queue_item_id;
+
+  if (!analysisRunId || !queueItemId) {
+    return undefined;
+  }
+
+  return `${bundleId}:${analysisRunId}:${queueItemId}`;
+}
+
+export function getReviewItemRuntimeKey(item: ReviewQueueViewItem) {
+  const bundleId = item.runtime_ref.synthetic_bundle_id || item.source_batch_id || '';
+  const analysisRunId = item.runtime_ref.analysis_run_id || item.source_analysis_run_id;
+  const queueItemId = item.runtime_ref.queue_item_id || item.source_queue_item_id;
 
   if (!analysisRunId || !queueItemId) {
     return undefined;
@@ -486,7 +581,7 @@ export function getXResolutionTaskRuntimeKey(task: XResolutionTask) {
 }
 
 export function findXResolutionTaskForReviewItem(
-  item: ReviewQueueItem,
+  item: ReviewQueueViewItem,
   tasks: XResolutionTask[] = [],
 ) {
   const itemRuntimeKey = getReviewItemRuntimeKey(item);
@@ -589,7 +684,7 @@ export function formatConfidence(confidence?: number) {
   return `${Math.round(confidence * 100)}%`;
 }
 
-export function candidateSummary(item: ReviewQueueItem) {
+export function candidateSummary(item: ReviewQueueViewItem) {
   const first = item.candidate_json?.[0];
   if (!first) return '후보 없음';
 
@@ -613,12 +708,12 @@ export function actionLabel(action?: string) {
   return labels[action || ''] || '직접 확인';
 }
 
-export function buildMockAgentDraft(item: ReviewQueueItem): AgentDraft {
+export function buildMockAgentDraft(item: ReviewQueueViewItem): AgentDraft {
   const firstCandidate = item.candidate_json?.[0];
   const itemKey = getReviewItemKey(item);
   const base = {
     item_key: itemKey,
-    review_item_id: item.review_item_id,
+    review_item_id: item.compat?.legacy_review_item_id,
     raw_value: item.raw_value,
     status: 'draft' as const,
     source: 'mock_agent' as const,
@@ -666,7 +761,7 @@ export function buildMockAgentDraft(item: ReviewQueueItem): AgentDraft {
 }
 
 export function buildTransformationRows(
-  items: ReviewQueueItem[],
+  items: ReviewQueueViewItem[],
   draftsByItemKey: Record<string, AgentDraft>,
 ): TransformationRow[] {
   return items.map((item) => {

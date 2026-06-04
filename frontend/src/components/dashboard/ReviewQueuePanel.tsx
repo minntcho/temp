@@ -28,7 +28,7 @@ import {
   AgentDraft,
   AiAssistReviewState,
   DEMO_X_RESOLUTION_PACKETS_BY_TASK_ID,
-  ReviewQueueItem,
+  ReviewQueueViewItem,
   XResolutionPacket,
   XResolutionTask,
   actionLabel,
@@ -44,6 +44,7 @@ import {
   resolveReviewQueueItems,
   resolveXResolutionTasks,
 } from './reviewQueueModel';
+import { fetchReviewQueueViewItems } from './reviewQueueApi';
 import type {
   InjectedReviewAction,
   InjectionReviewEvent,
@@ -52,10 +53,10 @@ import type {
 interface ReviewQueuePanelProps {
   showInspectionData?: boolean;
   agentDraftsByItemKey?: Record<string, AgentDraft>;
-  extraItems?: ReviewQueueItem[];
+  extraItems?: ReviewQueueViewItem[];
   focusItemKey?: string;
   reviewEventsByItemKey?: Record<string, InjectionReviewEvent>;
-  onAgentDraftCreated?: (item: ReviewQueueItem, draft: AgentDraft) => void;
+  onAgentDraftCreated?: (item: ReviewQueueViewItem, draft: AgentDraft) => void;
   onInjectedReviewAction?: (queueItemId: string, action: InjectedReviewAction) => void;
   onOpenTransformation?: () => void;
 }
@@ -114,10 +115,7 @@ export default function ReviewQueuePanel({
   const queryClient = useQueryClient();
   const { data, isLoading, isError } = useQuery({
     queryKey: ['reviewQueue'],
-    queryFn: async () => {
-      const response = await apiClient.get('/api/governance/review-queue');
-      return response.data.items as ReviewQueueItem[];
-    },
+    queryFn: fetchReviewQueueViewItems,
     retry: false,
   });
   const { data: apiXResolutionTasks, isError: isXResolutionTaskError } = useQuery({
@@ -200,7 +198,7 @@ export default function ReviewQueuePanel({
   const displayItems = [...items, ...extraItems];
   const draftCount = Object.keys(agentDraftsByItemKey).length;
 
-  const createAgentDraft = (item: ReviewQueueItem) => {
+  const createAgentDraft = (item: ReviewQueueViewItem) => {
     const draft = buildMockAgentDraft(item);
     onAgentDraftCreated?.(item, draft);
 
@@ -214,7 +212,7 @@ export default function ReviewQueuePanel({
     aiAssistRequest.mutate(task);
   };
 
-  const openManualReview = (item: ReviewQueueItem) => {
+  const openManualReview = (item: ReviewQueueViewItem) => {
     if (item.source_queue_item_id && onInjectedReviewAction) {
       const action = defaultInjectedAction(item);
       onInjectedReviewAction(item.source_queue_item_id, action);
@@ -419,7 +417,7 @@ export default function ReviewQueuePanel({
   );
 }
 
-function defaultInjectedAction(item: ReviewQueueItem): InjectedReviewAction {
+function defaultInjectedAction(item: ReviewQueueViewItem): InjectedReviewAction {
   if (item.source_item_type === 'PROXY_REVIEW') return 'ACCEPT_PROXY';
   if (item.admin_action === 'request_evidence') return 'REQUEST_EVIDENCE';
   if (item.source_item_type === 'ANOMALY_REVIEW') return 'CONFIRM';

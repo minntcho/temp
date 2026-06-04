@@ -3,7 +3,6 @@
 import React, { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Bot, GitCompareArrows, Table2 } from 'lucide-react';
-import apiClient from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,17 +19,18 @@ import {
 import {
   AnalysisComparison,
   AgentDraft,
-  ReviewQueueItem,
+  ReviewQueueViewItem,
   actionLabel,
   buildTransformationRows,
   resolveReviewQueueItems,
 } from './reviewQueueModel';
+import { fetchReviewQueueViewItems } from './reviewQueueApi';
 import type { InjectionReviewEvent } from './injectionWorkflowModel';
 
 interface TransformationDashboardProps {
   showInspectionData?: boolean;
   agentDraftsByItemKey: Record<string, AgentDraft>;
-  extraItems?: ReviewQueueItem[];
+  extraItems?: ReviewQueueViewItem[];
   extraComparisons?: AnalysisComparison[];
   reviewEvents?: InjectionReviewEvent[];
   onBackToQueue?: () => void;
@@ -62,10 +62,7 @@ export default function TransformationDashboard({
 }: TransformationDashboardProps) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['reviewQueue'],
-    queryFn: async () => {
-      const response = await apiClient.get('/api/governance/review-queue');
-      return response.data.items as ReviewQueueItem[];
-    },
+    queryFn: fetchReviewQueueViewItems,
     retry: false,
   });
 

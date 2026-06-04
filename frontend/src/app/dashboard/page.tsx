@@ -28,7 +28,12 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import apiClient from '@/lib/api';
 import { isDashboardInspectionModeEnabled } from '@/components/dashboard/dashboardMode';
-import { AgentDraft, ReviewQueueItem, getReviewItemKey } from '@/components/dashboard/reviewQueueModel';
+import {
+  AgentDraft,
+  ReviewQueueViewItem,
+  getReviewItemKey,
+  toReviewQueueViewItem,
+} from '@/components/dashboard/reviewQueueModel';
 import {
   INITIAL_INJECTION_WORKFLOW_STATE,
   advanceInjectionWorkflow,
@@ -64,7 +69,7 @@ export default function DashboardPage() {
     [injectedReviewEvents],
   );
   const injectedReviewItems = useMemo(
-    () => buildInjectedReviewQueueItems(injectionWorkflow),
+    () => buildInjectedReviewQueueItems(injectionWorkflow).map(toReviewQueueViewItem),
     [injectionWorkflow],
   );
   const injectedAnomalyCandidates = useMemo(
@@ -121,7 +126,7 @@ export default function DashboardPage() {
     setActiveTab('submission');
   };
 
-  const handleAgentDraftCreated = (item: ReviewQueueItem, draft: AgentDraft) => {
+  const handleAgentDraftCreated = (item: ReviewQueueViewItem, draft: AgentDraft) => {
     setAgentDraftsByItemKey((current) => ({
       ...current,
       [getReviewItemKey(item)]: draft,

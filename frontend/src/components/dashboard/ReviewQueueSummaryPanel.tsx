@@ -3,19 +3,19 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Bot, CheckCircle2, Gauge, ListChecks, Search } from 'lucide-react';
-import apiClient from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   AgentDraft,
-  ReviewQueueItem,
+  ReviewQueueViewItem,
   buildReviewQueueSummary,
   resolveReviewQueueItems,
 } from './reviewQueueModel';
+import { fetchReviewQueueViewItems } from './reviewQueueApi';
 
 interface ReviewQueueSummaryPanelProps {
   showInspectionData?: boolean;
   agentDraftsByItemKey?: Record<string, AgentDraft>;
-  extraItems?: ReviewQueueItem[];
+  extraItems?: ReviewQueueViewItem[];
 }
 
 export default function ReviewQueueSummaryPanel({
@@ -25,10 +25,7 @@ export default function ReviewQueueSummaryPanel({
 }: ReviewQueueSummaryPanelProps) {
   const { data, isError } = useQuery({
     queryKey: ['reviewQueue'],
-    queryFn: async () => {
-      const response = await apiClient.get('/api/governance/review-queue');
-      return response.data.items as ReviewQueueItem[];
-    },
+    queryFn: fetchReviewQueueViewItems,
     retry: false,
   });
 
