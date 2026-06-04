@@ -55,6 +55,23 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             self.assertEqual(submissions_entry["sha256"], sha256_file(submissions_jsonl))
             self.assertEqual(submissions_entry["depends_on"], ["companies", "sites", "products"])
 
+            exports_by_id = {export["export_id"]: export for export in manifest["exports"]}
+            self.assertEqual(set(exports_by_id), {
+                "activity_data_csv",
+                "companies_csv",
+                "products_csv",
+                "sites_csv",
+                "source_to_seed_map_csv",
+                "submissions_csv",
+                "validation_logs_csv",
+            })
+            submissions_export = exports_by_id["submissions_csv"]
+            self.assertEqual(submissions_export["source_artifact_id"], "submissions")
+            self.assertEqual(submissions_export["path"], "db_seed/submissions.csv")
+            self.assertEqual(submissions_export["format"], "csv")
+            self.assertEqual(submissions_export["row_count"], 6)
+            self.assertEqual(submissions_export["sha256"], sha256_file(out_dir / "db_seed" / "submissions.csv"))
+
             report = json.loads((out_dir / "generation_report.json").read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "created")
             self.assertEqual(report["record_counts"]["db_seed/validation_logs.csv"], 6)

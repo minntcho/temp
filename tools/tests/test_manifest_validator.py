@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from tools.synthetic_data.generator import generate_db_seed_run
+from tools.synthetic_data.hash_utils import sha256_file
 from tools.synthetic_data.injection_analysis import analyze_injection_batch
 from tools.synthetic_data.injection_batches import generate_injection_batch
 from tools.synthetic_data.manifest_validator import ManifestValidationError, validate_manifest_bundle
@@ -29,11 +30,18 @@ class ManifestValidatorTest(unittest.TestCase):
             result = validate_manifest_bundle(run_dir)
             manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
             artifact_ids = {artifact["artifact_id"] for artifact in manifest["artifacts"]}
+            exports_by_id = {export["export_id"]: export for export in manifest["exports"]}
 
             self.assertEqual(result.bundle_id, "anomaly_mvp_v1_seed_1")
             self.assertEqual(result.artifact_count, 23)
             self.assertIn("submission_analysis_queue_links", artifact_ids)
-            self.assertEqual(result.export_count, 0)
+            self.assertEqual(result.export_count, 19)
+            self.assertEqual(exports_by_id["analysis_runs_csv"]["source_artifact_id"], "analysis_runs")
+            self.assertEqual(exports_by_id["analysis_runs_csv"]["row_count"], 2)
+            self.assertEqual(
+                exports_by_id["analysis_runs_csv"]["sha256"],
+                sha256_file(run_dir / "analysis" / "analysis_runs.csv"),
+            )
 
     def test_rejects_artifact_hash_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

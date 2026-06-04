@@ -339,6 +339,8 @@ Rules:
 
 Current CSV contracts in older docs remain valid for existing code until the generator, importer, and tests migrate together. New canonical contracts should be JSON/JSONL.
 
+During the legacy CSV-helper transition, generated manifests may list existing role-directory CSV files such as `db_seed/submissions.csv` under `exports` while keeping their current paths. Moving those CSV renderers under `exports/` is a separate compatibility-preserving slice.
+
 ## Importer Responsibilities
 
 The DB importer must:

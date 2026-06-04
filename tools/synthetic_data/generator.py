@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .anomaly_candidates import build_anomaly_candidate_rows
-from .artifact_manifest import ArtifactEntry
+from .artifact_manifest import ArtifactEntry, ExportEntry
 from .jsonl_io import write_jsonl
 from .review_transition_rules import load_review_transition_rules
 from .schema import (
@@ -50,8 +50,13 @@ def generate_db_seed_run(
     rows = build_seed_rows(profile=profile, seed=seed, run_id=run_id)
     record_counts: dict[str, int] = {}
     artifact_entries: list[ArtifactEntry] = []
+    export_entries: list[ExportEntry] = []
     for file_name, headers in DB_SEED_HEADERS.items():
-        record_counts[f"db_seed/{file_name}"] = write_csv(db_seed_dir / file_name, headers, rows[file_name])
+        csv_path = db_seed_dir / file_name
+        record_counts[f"db_seed/{file_name}"] = write_csv(csv_path, headers, rows[file_name])
+        export_entries.append(
+            write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path)
+        )
         artifact_entries.append(
             write_artifact_jsonl(
                 out_dir=out_dir,
@@ -63,7 +68,9 @@ def generate_db_seed_run(
             )
         )
     for file_name, headers in SOURCE_TRACE_HEADERS.items():
-        record_counts[f"source_trace/{file_name}"] = write_csv(trace_dir / file_name, headers, rows[file_name])
+        csv_path = trace_dir / file_name
+        record_counts[f"source_trace/{file_name}"] = write_csv(csv_path, headers, rows[file_name])
+        export_entries.append(write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path))
         artifact_entries.append(
             write_artifact_jsonl(
                 out_dir=out_dir,
@@ -82,11 +89,13 @@ def generate_db_seed_run(
         evaluation_dir.mkdir(parents=True, exist_ok=True)
         evaluation_rows = build_evaluation_rows(profile=profile, seed=seed, run_id=run_id)
         for file_name, headers in EVALUATION_HEADERS.items():
+            csv_path = evaluation_dir / file_name
             record_counts[f"evaluation/{file_name}"] = write_csv(
-                evaluation_dir / file_name,
+                csv_path,
                 headers,
                 evaluation_rows[file_name],
             )
+            export_entries.append(write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path))
             artifact_entries.append(
                 write_artifact_jsonl(
                     out_dir=out_dir,
@@ -102,11 +111,13 @@ def generate_db_seed_run(
         analysis_dir.mkdir(parents=True, exist_ok=True)
         analysis_rows = build_analysis_rows(profile=profile, run_id=run_id, evaluation_rows=evaluation_rows)
         for file_name, headers in ANALYSIS_HEADERS.items():
+            csv_path = analysis_dir / file_name
             record_counts[f"analysis/{file_name}"] = write_csv(
-                analysis_dir / file_name,
+                csv_path,
                 headers,
                 analysis_rows[file_name],
             )
+            export_entries.append(write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path))
             artifact_entries.append(
                 write_artifact_jsonl(
                     out_dir=out_dir,
@@ -141,10 +152,14 @@ def generate_db_seed_run(
             review_context_dir.mkdir(parents=True, exist_ok=True)
             for file_name, headers in REVIEW_CONTEXT_HEADERS.items():
                 link_rows = review_context_rows[file_name]
+                csv_path = review_context_dir / file_name
                 record_counts[f"review_context/{file_name}"] = write_csv(
-                    review_context_dir / file_name,
+                    csv_path,
                     headers,
                     link_rows,
+                )
+                export_entries.append(
+                    write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path)
                 )
                 artifact_entries.append(
                     write_artifact_jsonl(
@@ -169,6 +184,7 @@ def generate_db_seed_run(
         "import_policy": "replace_bundle",
         "output_contract": output_contract,
         "artifacts": [entry.to_dict() for entry in artifact_entries],
+        "exports": [entry.to_dict() for entry in export_entries],
         "db_seed_files": list(DB_SEED_HEADERS),
         "source_trace_files": list(SOURCE_TRACE_HEADERS),
         "notes": "Synthetic files match this repo's seed/import contract; they do not write to the database.",
@@ -216,6 +232,16 @@ def write_artifact_jsonl(
         role=role,
         import_target=import_target_for(artifact_id, role),
         depends_on=dependencies_for(artifact_id),
+    )
+
+
+def write_csv_export_entry(*, out_dir: Path, file_name: str, path: Path) -> ExportEntry:
+    artifact_id = artifact_id_for_file(file_name)
+    return ExportEntry.from_file(
+        export_id=f"{artifact_id}_csv",
+        source_artifact_id=artifact_id,
+        bundle_root=out_dir,
+        path=path,
     )
 
 

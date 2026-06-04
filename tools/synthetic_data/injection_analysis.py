@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .artifact_manifest import ArtifactEntry
-from .generator import write_artifact_jsonl, write_csv, write_json
+from .artifact_manifest import ArtifactEntry, ExportEntry
+from .generator import write_artifact_jsonl, write_csv, write_csv_export_entry, write_json
 from .schema import ANALYSIS_HEADERS
 
 DETECTOR_VERSION = "injection_detector_stub_v1"
@@ -120,6 +120,7 @@ def write_analysis_jsonl_artifacts(
     rows_by_file: dict[str, list[dict[str, str]]],
     record_counts: dict[str, int],
 ) -> list[ArtifactEntry]:
+    analysis_dir = run_dir / ANALYSIS_ARTIFACT_ROLE
     artifact_entries = [
         write_artifact_jsonl(
             out_dir=run_dir,
@@ -131,11 +132,28 @@ def write_analysis_jsonl_artifacts(
         )
         for file_name, rows in rows_by_file.items()
     ]
-    update_manifest_with_analysis_artifacts(run_dir=run_dir, artifact_entries=artifact_entries)
+    export_entries = [
+        write_csv_export_entry(
+            out_dir=run_dir,
+            file_name=file_name,
+            path=analysis_dir / file_name,
+        )
+        for file_name in rows_by_file
+    ]
+    update_manifest_with_analysis_artifacts(
+        run_dir=run_dir,
+        artifact_entries=artifact_entries,
+        export_entries=export_entries,
+    )
     return artifact_entries
 
 
-def update_manifest_with_analysis_artifacts(*, run_dir: Path, artifact_entries: list[ArtifactEntry]) -> None:
+def update_manifest_with_analysis_artifacts(
+    *,
+    run_dir: Path,
+    artifact_entries: list[ArtifactEntry],
+    export_entries: list[ExportEntry],
+) -> None:
     manifest = load_json(run_dir / "manifest.json")
     analysis_artifact_ids = {entry.artifact_id for entry in artifact_entries}
     existing_artifacts = [
@@ -144,6 +162,13 @@ def update_manifest_with_analysis_artifacts(*, run_dir: Path, artifact_entries: 
         if artifact.get("artifact_id") not in analysis_artifact_ids
     ]
     manifest["artifacts"] = existing_artifacts + [entry.to_dict() for entry in artifact_entries]
+    analysis_export_ids = {entry.export_id for entry in export_entries}
+    existing_exports = [
+        export
+        for export in manifest.get("exports", [])
+        if export.get("export_id") not in analysis_export_ids
+    ]
+    manifest["exports"] = existing_exports + [entry.to_dict() for entry in export_entries]
 
     output_contract = list(manifest.get("output_contract", []))
     if ANALYSIS_ARTIFACT_ROLE not in output_contract:

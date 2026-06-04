@@ -83,6 +83,7 @@ def test_import_synthetic_artifact_bundle_uses_manifest_jsonl_artifacts_without_
             if artifact["artifact_id"] == "submissions":
                 artifact["path"] = "artifacts/db_seed/custom_submissions.jsonl"
                 break
+        manifest["exports"] = []
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         for path in (run_dir / "db_seed").glob("*.csv"):
             path.unlink()
@@ -119,6 +120,9 @@ def test_import_synthetic_artifact_bundle_rejects_missing_required_db_seed_artif
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["artifacts"] = [
             artifact for artifact in manifest["artifacts"] if artifact["artifact_id"] != "submissions"
+        ]
+        manifest["exports"] = [
+            export for export in manifest.get("exports", []) if export["source_artifact_id"] != "submissions"
         ]
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         session = make_session()
