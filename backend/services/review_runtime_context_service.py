@@ -29,6 +29,67 @@ class LegacyReviewItemContext:
 
 class ReviewRuntimeContextService:
     @staticmethod
+    def list_all_runtime_links(db: Session) -> list[ReviewRuntimeLink]:
+        direct_rows = (
+            db.query(SubmissionAnalysisQueueLink)
+            .order_by(
+                SubmissionAnalysisQueueLink.sub_id,
+                SubmissionAnalysisQueueLink.link_id,
+            )
+            .all()
+        )
+        links: list[ReviewRuntimeLink] = []
+        seen_queue_items: set[tuple[int | None, str, str, str]] = set()
+        legacy_ids_by_submission: dict[int | None, dict[tuple[str, str, str], int]] = {}
+        for row in direct_rows:
+            legacy_ids = legacy_ids_by_submission.setdefault(
+                row.sub_id,
+                _legacy_validation_log_ids_by_queue_key(db, row.sub_id),
+            )
+            link = link_from_submission_analysis_queue_link(
+                row,
+                legacy_validation_log_id=legacy_ids.get(
+                    (row.synthetic_bundle_id, row.analysis_run_id, row.queue_item_id)
+                ),
+            )
+            key = (
+                link.sub_id,
+                link.synthetic_bundle_id,
+                link.analysis_run_id,
+                link.queue_item_id,
+            )
+            seen_queue_items.add(key)
+            links.append(link)
+
+        logs = (
+            db.query(ValidationLog)
+            .filter(
+                ValidationLog.synthetic_bundle_id.isnot(None),
+                ValidationLog.analysis_run_id.isnot(None),
+                ValidationLog.queue_item_id.isnot(None),
+            )
+            .order_by(ValidationLog.log_id)
+            .all()
+        )
+
+        for log in logs:
+            link = link_from_validation_log(log)
+            if link is None:
+                continue
+            key = (
+                link.sub_id,
+                link.synthetic_bundle_id,
+                link.analysis_run_id,
+                link.queue_item_id,
+            )
+            if key in seen_queue_items:
+                continue
+            seen_queue_items.add(key)
+            links.append(link)
+
+        return links
+
+    @staticmethod
     def list_links_for_submission(db: Session, submission_id: int) -> list[ReviewRuntimeLink]:
         direct_links = (
             db.query(SubmissionAnalysisQueueLink)

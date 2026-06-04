@@ -23,8 +23,10 @@ The second boundary is the review queue projection contract, documented in
 payload, and legacy bridge compatibility should be separated before the
 projection owner can stop depending on `ValidationLog`. The internal
 implementation has started with `ReviewQueueProjectionService`, including a
-direct `ReviewRuntimeLink` projection source backed by analysis runtime rows,
-while the governance route still returns the legacy flat response.
+direct `ReviewRuntimeLink` projection source backed by analysis runtime rows.
+The legacy governance route still returns the legacy flat response, while
+`GET /api/governance/review-queue-v2` exposes a transitional bridge-free read
+view for consumer cutover.
 
 The committed payload trace identity plan is documented in
 `../superpowers/plans/2026-06-03-review-trace-identity-contract.md`. Projection
@@ -159,6 +161,22 @@ ValidationLog.status
 
 Runtime review state must come from `AnalysisReviewEvent` projection or explicit
 runtime queue state.
+
+## Review Queue Legacy Bridge Coupling Retirement Trigger
+
+The legacy Review Queue flat response can be retired after all of these are
+true:
+
+1. Frontend Review Queue components consume `ReviewQueueViewItem`, not legacy
+   `ReviewQueueItem` bridge fields.
+2. Frontend comparison flow uses
+   `GET /api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison`.
+3. `GET /api/governance/review-queue-v2` has been promoted back to canonical
+   `GET /api/governance/review-queue`.
+4. No non-adapter frontend code reads `review_item_id`, `queue_status`,
+   `bridge_status`, or `bridge_status_source`.
+5. Tests prove `ValidationLog.status` cannot drive canonical review status,
+   accepted-emission eligibility, or rollup eligibility.
 
 ## Retirement Sequence
 

@@ -1,6 +1,6 @@
 # Review Queue Projection Contract
 
-Status: internal projection service and runtime-link projection source started for Wave 4.
+Status: internal projection service, runtime-link projection source, and transitional v2 read view started for Wave 4.
 
 This document defines the backend contract for the governance review queue
 projection. It does not change the current `/api/governance/review-queue`
@@ -88,6 +88,23 @@ through a legacy flat response adapter. The service can also build this shape
 from a direct `ReviewRuntimeLink` and analysis runtime rows without reading
 `ValidationLog`; route cutover is still a later step.
 
+## External Review Queue Read View v2
+
+`GET /api/governance/review-queue-v2` is a transitional endpoint for retiring
+Review Queue legacy bridge coupling. It is not the final canonical URL. After
+frontend consumers switch to the bridge-free shape and the legacy flat response
+is removed, the canonical target is `/api/governance/review-queue`.
+
+The response schema is `review_queue_read.v2`. It may be assembled from the
+internal projection contract, but route output must not expose `legacy_bridge`,
+`bridge_status`, `bridge_status_source`, `queue_status`, or legacy
+`review_item_id` as primary frontend fields.
+
+The v2 route is still a read view. It must not create review decisions, applied
+results, audit records, accepted emissions, integrity commits, or decision
+receipts. Runtime status remains projected from runtime review authority rather
+than `ValidationLog.status`.
+
 ## Source Rules
 
 | Section | Current source | Target source | Rule |
@@ -174,6 +191,7 @@ observation source before the legacy review payload responsibility can retire.
 5. Add runtime-link projection assembly from `ReviewRuntimeLink` plus
    `AnalysisDbReadService`, without reading `ValidationLog`. Done.
 6. Add a route or opt-in response version only after consumers are ready.
+   Started with the transitional `/api/governance/review-queue-v2` read view.
 7. Replace legacy display payload source with projection snapshot or runtime
    observation source for route-facing consumers.
 8. Retire `ReviewQueueService.from_validation_log()`.

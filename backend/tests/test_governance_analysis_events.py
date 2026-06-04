@@ -511,6 +511,70 @@ def test_governance_review_queue_labels_validation_log_status_as_bridge_state():
     assert item["runtime_status_source"] == "analysis_review_event_projection"
 
 
+def test_governance_review_queue_v2_strips_bridge_fields_and_uses_runtime_status():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    GovernanceService.approve_submission(
+        session,
+        submission.sub_id,
+        reviewer_id="buyer-admin@local",
+    )
+    material_link = runtime_links_for_submission(session, submission)[0]
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id=material_link.queue_item_id).one()
+    validation_log.status = "RFI_PENDING"
+    session.commit()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get("/api/governance/review-queue-v2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["meta"]["schema_version"] == "review_queue_read.v2"
+    assert payload["meta"]["endpoint_lifecycle"] == "transitional"
+    item = next(row for row in payload["items"] if row["runtime_ref"]["queue_item_id"] == material_link.queue_item_id)
+    assert item["status"] == {
+        "review_status": "HUMAN_CONFIRMED",
+        "resolution_status": "RESOLVED",
+        "source": "analysis_review_event_projection",
+    }
+    assert item["runtime_ref"]["analysis_run_id"] == material_link.analysis_run_id
+    assert item["runtime_ref"]["queue_item_id"] == material_link.queue_item_id
+    assert "rfi_template_draft" not in item["observation"]
+    assert "review_item_id" not in item
+    assert "queue_status" not in item
+    assert "bridge_status" not in item
+    assert "bridge_status_source" not in item
+    assert "legacy_bridge" not in item
+
+
+def test_governance_review_queue_v2_does_not_create_authority_records():
+    session = make_session()
+    create_pcf_runtime_submission(session)
+    before = {
+        "review_events": session.query(AnalysisReviewEvent).count(),
+        "applied_results": session.query(AnalysisAppliedResult).count(),
+        "audit_trails": session.query(AuditTrail).count(),
+    }
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get("/api/governance/review-queue-v2")
+
+    assert response.status_code == 200
+    assert {
+        "review_events": session.query(AnalysisReviewEvent).count(),
+        "applied_results": session.query(AnalysisAppliedResult).count(),
+        "audit_trails": session.query(AuditTrail).count(),
+    } == before
+
+
 def test_governance_review_queue_keeps_closed_bridge_status_separate_from_runtime_review_status():
     session = make_session()
     submission = create_pcf_runtime_submission(session)

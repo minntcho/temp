@@ -178,6 +178,57 @@ def test_review_runtime_context_enriches_direct_links_with_matching_legacy_ids()
     assert legacy_review_item_ids == [first_log.log_id, duplicate_log.log_id, unlinked_log.log_id]
 
 
+def test_review_runtime_context_lists_all_runtime_links_per_submission():
+    session = make_session()
+    direct_submission = Submission(
+        company_id=101,
+        reporting_month="2026-06",
+        workflow_status="SUBMITTED",
+    )
+    legacy_submission = Submission(
+        company_id=102,
+        reporting_month="2026-06",
+        workflow_status="SUBMITTED",
+    )
+    session.add_all([direct_submission, legacy_submission])
+    session.flush()
+    activity = ActivityData(sub_id=direct_submission.sub_id, raw_input="material")
+    session.add(activity)
+    session.flush()
+    direct_link = SubmissionAnalysisQueueLink(
+        sub_id=direct_submission.sub_id,
+        act_id=activity.act_id,
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        initial_result_id="IAR-0001",
+        queue_item_id="RQ-0001",
+        field_path="activity_data.raw_input",
+        source="pcf_runtime",
+        created_at="2026-06-01T10:00:00",
+    )
+    legacy_link = ValidationLog(
+        sub_id=legacy_submission.sub_id,
+        raw_input="material",
+        ai_suggestion="review",
+        rfi_template_draft="{}",
+        status="OPEN",
+        synthetic_bundle_id="pcf_runtime",
+        analysis_run_id="AR-0001",
+        queue_item_id="RQ-0001",
+    )
+    session.add_all([direct_link, legacy_link])
+    session.commit()
+
+    links = ReviewRuntimeContextService.list_all_runtime_links(session)
+
+    assert [(link.sub_id, link.queue_item_id) for link in links] == [
+        (direct_submission.sub_id, "RQ-0001"),
+        (legacy_submission.sub_id, "RQ-0001"),
+    ]
+    assert links[0].source == "pcf_runtime"
+    assert links[1].source == "validation_log_bridge"
+
+
 def test_review_runtime_context_resolves_legacy_review_item_link_context():
     session = make_session()
     submission = Submission(company_id=101, reporting_month="2026-06", workflow_status="SUBMITTED")

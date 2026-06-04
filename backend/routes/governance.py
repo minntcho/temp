@@ -7,6 +7,7 @@ from database.models import User
 from security.authz import Action, require_action
 from services.analysis_db_service import AnalysisDbReadService
 from services.governance_service import GovernanceService
+from services.review_queue_read_view_service import ReviewQueueReadViewService
 from services.review_queue_service import ReviewQueueService
 from services.review_runtime_context_service import ReviewRuntimeContextService
 
@@ -62,6 +63,14 @@ def get_review_queue(
     current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_QUEUE_READ)),
 ):
     return {"items": ReviewQueueService.list_review_items(db)}
+
+
+@router.get("/review-queue-v2")
+def get_review_queue_v2(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_action(Action.GOVERNANCE_REVIEW_QUEUE_READ)),
+):
+    return ReviewQueueReadViewService.list_items(db)
 
 
 @router.get("/review-queue/{review_item_id}/comparison")
