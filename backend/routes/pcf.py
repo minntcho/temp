@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from database import schemas
 from database.connection import get_db
-from database.models import Submission, User
+from database.models import Product, Submission, User
 from security.authz import Action, require_action
 from services.pcf_submission_command_service import (
     PcfSubmissionCommandService,
@@ -15,6 +15,11 @@ from services.pcf_submission_command_service import (
 from services.rollup_service import RollupService
 
 router = APIRouter(prefix="/api/pcf", tags=["PCF Calculation"])
+
+
+def _can_view_all_pcf_data(current_user: User) -> bool:
+    company = getattr(current_user, "company", None)
+    return getattr(company, "tier_level", None) == 0
 
 
 @router.post("/calculate")
@@ -65,7 +70,12 @@ def get_pcf_dashboard(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.PCF_DASHBOARD_READ)),
 ):
-    submissions = db.query(Submission).all()
+    submissions_query = db.query(Submission)
+    if not _can_view_all_pcf_data(current_user):
+        submissions_query = submissions_query.filter(
+            Submission.company_id == current_user.company_id
+        )
+    submissions = submissions_query.all()
     return [
         schemas.SubmissionResponse.from_orm_with_masking(
             submission,
@@ -81,4 +91,15 @@ def get_product_rollup(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.PCF_ROLLUP_READ)),
 ):
+    if not _can_view_all_pcf_data(current_user):
+        product = (
+            db.query(Product)
+            .filter(
+                Product.product_id == product_id,
+                Product.company_id == current_user.company_id,
+            )
+            .first()
+        )
+        if product is None:
+            raise HTTPException(status_code=404, detail="Product not found")
     return RollupService.calculate_accepted_emission_rollup(db, product_id)
