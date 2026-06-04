@@ -4,11 +4,12 @@ import csv
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from sqlalchemy.orm import Session
 
 from database.models import ActivityData, Company, Product, Site, Submission, ValidationLog
+from tools.synthetic_data.jsonl_io import read_jsonl
 
 MIN_SYNTHETIC_ID = 9000
 
@@ -26,18 +27,55 @@ def import_synthetic_seed_run(db: Session, run_dir: Path | str) -> SyntheticSeed
     run_id = str(manifest.get("run_id") or resolved_run_dir.name)
     bundle_id = str(manifest.get("bundle_id") or run_id)
 
+    rows_by_artifact_id = {
+        artifact_id_for_spec(spec): read_csv(resolved_run_dir / "db_seed" / spec.file_name)
+        for spec in IMPORT_SPECS
+    }
+    record_counts = import_seed_rows(db=db, bundle_id=bundle_id, rows_by_artifact_id=rows_by_artifact_id)
+
+    db.commit()
+    return SyntheticSeedImportResult(run_id=run_id, run_dir=resolved_run_dir, record_counts=record_counts)
+
+
+def import_synthetic_seed_artifacts(
+    db: Session,
+    run_dir: Path | str,
+    artifact_paths: Mapping[str, Path | str],
+) -> SyntheticSeedImportResult:
+    resolved_run_dir = Path(run_dir)
+    manifest = load_manifest(resolved_run_dir)
+    run_id = str(manifest.get("run_id") or resolved_run_dir.name)
+    bundle_id = str(manifest.get("bundle_id") or run_id)
+
+    rows_by_artifact_id: dict[str, list[dict[str, Any]]] = {}
+    for spec in IMPORT_SPECS:
+        artifact_id = artifact_id_for_spec(spec)
+        if artifact_id not in artifact_paths:
+            raise ValueError(f"missing db_seed artifact path: {artifact_id}")
+        rows_by_artifact_id[artifact_id] = read_jsonl(Path(artifact_paths[artifact_id]))
+
+    record_counts = import_seed_rows(db=db, bundle_id=bundle_id, rows_by_artifact_id=rows_by_artifact_id)
+    db.commit()
+    return SyntheticSeedImportResult(run_id=run_id, run_dir=resolved_run_dir, record_counts=record_counts)
+
+
+def import_seed_rows(
+    *,
+    db: Session,
+    bundle_id: str,
+    rows_by_artifact_id: Mapping[str, list[dict[str, Any]]],
+) -> dict[str, int]:
     record_counts: dict[str, int] = {}
     for spec in IMPORT_SPECS:
-        rows = read_csv(resolved_run_dir / "db_seed" / spec.file_name)
+        artifact_id = artifact_id_for_spec(spec)
+        rows = rows_by_artifact_id[artifact_id]
         for row in rows:
             spec.validate(row)
             record = spec.build(row)
             attach_synthetic_bundle_id(record=record, bundle_id=bundle_id)
             db.merge(record)
         record_counts[spec.result_key] = len(rows)
-
-    db.commit()
-    return SyntheticSeedImportResult(run_id=run_id, run_dir=resolved_run_dir, record_counts=record_counts)
+    return record_counts
 
 
 def load_manifest(run_dir: Path) -> dict[str, Any]:
@@ -47,32 +85,36 @@ def load_manifest(run_dir: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def read_csv(path: Path) -> list[dict[str, str]]:
+def read_csv(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         raise FileNotFoundError(f"Missing synthetic seed file: {path}")
     with path.open(encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
 
 
-def none_if_blank(value: str | None) -> str | None:
+def none_if_blank(value: Any) -> str | None:
     if value is None:
         return None
-    value = value.strip()
-    return value if value else None
+    if isinstance(value, str):
+        value = value.strip()
+        return value if value else None
+    return str(value)
 
 
-def int_or_none(value: str | None) -> int | None:
+def int_or_none(value: Any) -> int | None:
     value = none_if_blank(value)
     return int(value) if value is not None else None
 
 
-def float_or_none(value: str | None) -> float | None:
+def float_or_none(value: Any) -> float | None:
     value = none_if_blank(value)
     return float(value) if value is not None else None
 
 
-def bool_from_seed(value: str | None) -> bool:
-    normalized = (value or "").strip().lower()
+def bool_from_seed(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    normalized = (str(value) if value is not None else "").strip().lower()
     return normalized in {"1", "true", "y", "yes"}
 
 
@@ -81,7 +123,7 @@ def attach_synthetic_bundle_id(*, record: Any, bundle_id: str) -> None:
         record.synthetic_bundle_id = bundle_id
 
 
-def build_company(row: dict[str, str]) -> Company:
+def build_company(row: dict[str, Any]) -> Company:
     return Company(
         company_id=int(row["company_id"]),
         company_name=row["company_name"],
@@ -89,7 +131,7 @@ def build_company(row: dict[str, str]) -> Company:
     )
 
 
-def build_site(row: dict[str, str]) -> Site:
+def build_site(row: dict[str, Any]) -> Site:
     return Site(
         site_id=int(row["site_id"]),
         company_id=int(row["company_id"]),
@@ -99,7 +141,7 @@ def build_site(row: dict[str, str]) -> Site:
     )
 
 
-def build_product(row: dict[str, str]) -> Product:
+def build_product(row: dict[str, Any]) -> Product:
     return Product(
         product_id=int(row["product_id"]),
         product_name=row["product_name"],
@@ -107,7 +149,7 @@ def build_product(row: dict[str, str]) -> Product:
     )
 
 
-def build_submission(row: dict[str, str]) -> Submission:
+def build_submission(row: dict[str, Any]) -> Submission:
     return Submission(
         sub_id=int(row["sub_id"]),
         company_id=int(row["company_id"]),
@@ -125,7 +167,7 @@ def build_submission(row: dict[str, str]) -> Submission:
     )
 
 
-def build_activity(row: dict[str, str]) -> ActivityData:
+def build_activity(row: dict[str, Any]) -> ActivityData:
     return ActivityData(
         act_id=int(row["act_id"]),
         sub_id=int(row["sub_id"]),
@@ -138,7 +180,7 @@ def build_activity(row: dict[str, str]) -> ActivityData:
     )
 
 
-def build_validation_log(row: dict[str, str]) -> ValidationLog:
+def build_validation_log(row: dict[str, Any]) -> ValidationLog:
     return ValidationLog(
         log_id=int(row["log_id"]),
         sub_id=int(row["sub_id"]),
@@ -149,8 +191,8 @@ def build_validation_log(row: dict[str, str]) -> ValidationLog:
     )
 
 
-def require_synthetic_ids(*field_names: str) -> Callable[[dict[str, str]], None]:
-    def validate(row: dict[str, str]) -> None:
+def require_synthetic_ids(*field_names: str) -> Callable[[dict[str, Any]], None]:
+    def validate(row: dict[str, Any]) -> None:
         for field_name in field_names:
             value = int_or_none(row.get(field_name))
             if value is not None and value < MIN_SYNTHETIC_ID:
@@ -163,8 +205,12 @@ def require_synthetic_ids(*field_names: str) -> Callable[[dict[str, str]], None]
 class ImportSpec:
     file_name: str
     result_key: str
-    build: Callable[[dict[str, str]], Any]
-    validate: Callable[[dict[str, str]], None]
+    build: Callable[[dict[str, Any]], Any]
+    validate: Callable[[dict[str, Any]], None]
+
+
+def artifact_id_for_spec(spec: ImportSpec) -> str:
+    return Path(spec.file_name).stem
 
 
 IMPORT_SPECS = (

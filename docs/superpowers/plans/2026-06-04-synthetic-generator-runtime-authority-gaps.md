@@ -219,7 +219,8 @@ Success criteria:
 Foundation status:
 
 - `synthetic_artifact_importer` can resolve required `db_seed` JSONL artifact paths from `manifest.json`;
-- the actual seed import path still reads fixed `db_seed/*.csv` files until the next importer migration slice.
+- `synthetic_seed_importer` exposes a parallel JSONL seed artifact import path that reuses the existing DB row builders and validators;
+- `import_synthetic_artifact_bundle()` still reads fixed `db_seed/*.csv` files until the next importer migration slice switches its default source.
 
 ## Current Order And Remaining Work
 
