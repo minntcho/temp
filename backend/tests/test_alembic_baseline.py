@@ -33,6 +33,10 @@ def test_alembic_upgrade_head_creates_runtime_authority_tables(tmp_path):
             column["name"]
             for column in inspector.get_columns("analysis_applied_results")
         }
+        decision_receipt_columns = {
+            column["name"]
+            for column in inspector.get_columns("decision_receipts")
+        }
     finally:
         engine.dispose()
 
@@ -51,6 +55,7 @@ def test_alembic_upgrade_head_creates_runtime_authority_tables(tmp_path):
         "input_snapshot_hash_sha256",
     }.issubset(x_resolution_columns)
     assert "review_event_id" in applied_result_columns
+    assert {"policy_bundle_hash", "action_gate_hash"}.issubset(decision_receipt_columns)
     assert "audit_logs" not in tables
 
 
@@ -73,6 +78,10 @@ def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path)
             column["name"]
             for column in inspector.get_columns("analysis_applied_results")
         }
+        decision_receipt_columns = {
+            column["name"]
+            for column in inspector.get_columns("decision_receipts")
+        }
     finally:
         engine.dispose()
 
@@ -91,4 +100,5 @@ def test_backend_local_alembic_config_creates_runtime_authority_tables(tmp_path)
         "input_snapshot_hash_sha256",
     }.issubset(x_resolution_columns)
     assert "review_event_id" in applied_result_columns
+    assert {"policy_bundle_hash", "action_gate_hash"}.issubset(decision_receipt_columns)
     assert "audit_logs" not in tables

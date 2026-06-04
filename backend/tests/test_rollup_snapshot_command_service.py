@@ -437,6 +437,8 @@ def test_publish_creates_decision_receipt_for_publish_event_with_canonical_hashe
     assert receipt.outcome == "ALLOW"
     assert receipt.input_payload_schema_version == "rollup_publish_input_payload.v1"
     assert receipt.result_payload_schema_version == "rollup_publish_result_payload.v1"
+    assert receipt.policy_bundle_hash is None
+    assert receipt.action_gate_hash is None
     assert receipt.reproducibility_level == "implementation_bound"
     assert receipt.created_at == "2026-06-02T13:00:00"
     snapshot_items = (

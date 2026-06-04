@@ -569,6 +569,8 @@ def test_get_publish_decision_receipt_route_returns_recorded_hashes():
         "input_payload_hash": receipt.input_payload_hash,
         "result_payload_schema_version": "rollup_publish_result_payload.v1",
         "result_payload_hash": receipt.result_payload_hash,
+        "policy_bundle_hash": None,
+        "action_gate_hash": None,
         "reproducibility_level": "implementation_bound",
         "created_at": "2026-06-02T13:00:00",
     }

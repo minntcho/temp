@@ -441,6 +441,8 @@ class DecisionReceipt(Base):
     input_payload_hash = Column(String(64), nullable=False)
     result_payload_schema_version = Column(String(80), nullable=False)
     result_payload_hash = Column(String(64), nullable=False)
+    policy_bundle_hash = Column(String(64), nullable=True)
+    action_gate_hash = Column(String(64), nullable=True)
     reproducibility_level = Column(String(80), nullable=False)
     created_at = Column(String(32), nullable=False)
 

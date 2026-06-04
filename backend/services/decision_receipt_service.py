@@ -55,6 +55,8 @@ class DecisionReceiptService:
         actor_company_id: int | None,
         decided_at: str,
         input_payload: dict[str, Any],
+        policy_bundle_hash: str | None = None,
+        action_gate_hash: str | None = None,
     ) -> DecisionReceipt:
         result_payload = DecisionReceiptService.build_rollup_publish_result_payload(
             snapshot,
@@ -78,6 +80,8 @@ class DecisionReceiptService:
             input_payload_hash=canonical_hash(input_payload),
             result_payload_schema_version=ROLLUP_PUBLISH_RESULT_SCHEMA_VERSION,
             result_payload_hash=canonical_hash(result_payload),
+            policy_bundle_hash=policy_bundle_hash,
+            action_gate_hash=action_gate_hash,
             reproducibility_level=IMPLEMENTATION_BOUND_REPRODUCIBILITY,
             created_at=decided_at,
         )
@@ -99,6 +103,8 @@ class DecisionReceiptService:
             "input_payload_hash": receipt.input_payload_hash,
             "result_payload_schema_version": receipt.result_payload_schema_version,
             "result_payload_hash": receipt.result_payload_hash,
+            "policy_bundle_hash": receipt.policy_bundle_hash,
+            "action_gate_hash": receipt.action_gate_hash,
             "reproducibility_level": receipt.reproducibility_level,
             "created_at": receipt.created_at,
         }
