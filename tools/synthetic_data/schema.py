@@ -244,6 +244,7 @@ ANALYSIS_OPTIONAL_HEADERS: dict[str, list[str]] = {
     ],
     "applied_results.jsonl": [
         "applied_id",
+        "review_event_id",
         "analysis_run_id",
         "queue_item_id",
         "initial_result_id",

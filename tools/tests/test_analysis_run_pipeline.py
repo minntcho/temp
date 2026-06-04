@@ -295,7 +295,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             )
             self.assertEqual(
                 artifacts_by_id["applied_results"]["depends_on"],
-                ["analysis_runs", "review_queue_items", "initial_analysis_results"],
+                ["analysis_runs", "review_queue_items", "initial_analysis_results", "review_events"],
             )
             self.assertEqual(manifest["analysis_files"], list(ANALYSIS_FILES))
             self.assertEqual(validation.artifact_count, len(manifest["artifacts"]))
@@ -319,6 +319,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
 
             self.assertEqual(len(applied_results), 1)
             self.assertEqual(applied_results[0]["initial_result_id"], proxy_initial["initial_result_id"])
+            self.assertEqual(applied_results[0]["review_event_id"], proxy_event["review_event_id"])
             self.assertEqual(applied_results[0]["applied_value"], proxy_initial["normalized_value"])
             self.assertEqual(applied_results[0]["applied_policy"], "ACCEPT_PROXY")
 

@@ -286,7 +286,12 @@ def dependencies_for(artifact_id: str) -> list[str]:
         "activity_data": ["submissions"],
         "validation_logs": ["submissions"],
         "review_events": ["analysis_runs", "review_queue_items"],
-        "applied_results": ["analysis_runs", "review_queue_items", "initial_analysis_results"],
+        "applied_results": [
+            "analysis_runs",
+            "review_queue_items",
+            "initial_analysis_results",
+            "review_events",
+        ],
         "submission_analysis_queue_links": [
             "submissions",
             "activity_data",
@@ -791,9 +796,10 @@ def build_analysis_review_outcome_rows(
         created_at = str(outcome.get("created_at", "2026-05-29T10:00:05"))
         queue_item_id = str(queue_item["queue_item_id"])
         analysis_run_id = str(initial_result["analysis_run_id"])
+        review_event_id = f"REV-{index:04d}"
         review_events.append(
             {
-                "review_event_id": f"REV-{index:04d}",
+                "review_event_id": review_event_id,
                 "analysis_run_id": analysis_run_id,
                 "queue_item_id": queue_item_id,
                 "reviewer_id": reviewer_id,
@@ -813,6 +819,7 @@ def build_analysis_review_outcome_rows(
             applied_results.append(
                 {
                     "applied_id": f"APP-{len(applied_results) + 1:04d}",
+                    "review_event_id": review_event_id,
                     "analysis_run_id": analysis_run_id,
                     "queue_item_id": queue_item_id,
                     "initial_result_id": initial_result_id,
