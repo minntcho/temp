@@ -72,10 +72,10 @@ Rules:
 
 ## Implementation Steps
 
-- [ ] Update `tools/synthetic_data/schema.py`.
-  - [ ] Add `REVIEW_CONTEXT_HEADERS`.
-  - [ ] Add `REVIEW_CONTEXT_FILES`.
-  - [ ] Header order must be:
+- [x] Update `tools/synthetic_data/schema.py`.
+  - [x] Add `REVIEW_CONTEXT_HEADERS`.
+  - [x] Add `REVIEW_CONTEXT_FILES`.
+  - [x] Header order must be:
     - `sub_id`
     - `act_id`
     - `synthetic_bundle_id`
@@ -86,22 +86,22 @@ Rules:
     - `source`
     - `created_at`
 
-- [ ] Update `tools/synthetic_data/generator.py`.
-  - [ ] Import the new review context schema constants.
-  - [ ] Add `review_context` support to `import_target_for()`.
-  - [ ] Add `submission_analysis_queue_links` dependencies to `dependencies_for()`.
-  - [ ] Add a link-building helper that reuses generated seed and analysis rows.
-  - [ ] Map `monthly_observation` initial results through `monthly_observed.csv` back to seed submission/activity rows.
-  - [ ] Map `field_value` targets like `ACT-9203.total_power` only when the referenced `activity_data` row exists.
-  - [ ] Skip unresolved analysis queue items instead of inventing seed rows.
-  - [ ] For `anomaly_mvp_v1`, expect link rows for `RQ-0001` and `RQ-0003` only.
-  - [ ] Write both CSV role output and JSONL artifact output when links exist.
-  - [ ] Render CSV and JSONL from the same in-memory link row list; do not build the two formats through separate code paths that can drift.
-  - [ ] Add `review_context` to `output_contract` only when links exist.
+- [x] Update `tools/synthetic_data/generator.py`.
+  - [x] Import the new review context schema constants.
+  - [x] Add `review_context` support to `import_target_for()`.
+  - [x] Add `submission_analysis_queue_links` dependencies to `dependencies_for()`.
+  - [x] Add a link-building helper that reuses generated seed and analysis rows.
+  - [x] Map `monthly_observation` initial results through `monthly_observed.csv` back to seed submission/activity rows.
+  - [x] Map `field_value` targets like `ACT-9203.total_power` only when the referenced `activity_data` row exists.
+  - [x] Skip unresolved analysis queue items instead of inventing seed rows.
+  - [x] For `anomaly_mvp_v1`, expect link rows for `RQ-0001` and `RQ-0003` only.
+  - [x] Write both CSV role output and JSONL artifact output when links exist.
+  - [x] Render CSV and JSONL from the same in-memory link row list; do not build the two formats through separate code paths that can drift.
+  - [x] Add `review_context` to `output_contract` only when links exist.
 
-- [ ] Update `tools/synthetic_data/manifest_validator.py`.
-  - [ ] Add `submission_analysis_queue_links` to `SUPPORTED_ARTIFACT_SCHEMAS`.
-  - [ ] Ensure the schema recognizes the new `review_context` artifact without weakening validation for existing artifacts.
+- [x] Update `tools/synthetic_data/manifest_validator.py`.
+  - [x] Add `submission_analysis_queue_links` to `SUPPORTED_ARTIFACT_SCHEMAS`.
+  - [x] Ensure the schema recognizes the new `review_context` artifact without weakening validation for existing artifacts.
 
 - [x] Add `backend/services/review_context_artifact_importer.py`.
   - [x] Validate the bundle manifest with `validate_manifest_bundle()`.
@@ -131,18 +131,18 @@ Rules:
 
 ## Tests
 
-- [ ] Update `tools/tests/test_analysis_run_pipeline.py`.
-  - [ ] Assert `anomaly_mvp_v1` output contract includes `review_context`.
-  - [ ] Assert `manifest["review_context_files"]` lists `submission_analysis_queue_links.csv`.
-  - [ ] Assert the JSONL artifact exists under `artifacts/review_context/`.
-  - [ ] Assert artifact metadata has role, import target, and dependencies listed above.
-  - [ ] Assert generated rows do not contain `link_id`.
-  - [ ] Assert generated rows contain `created_at`.
-  - [ ] Assert generated sources are all `synthetic_generator`.
-  - [ ] Assert generated queue ids are exactly `RQ-0001` and `RQ-0003`.
-  - [ ] Assert generated field paths are `activity_data.total_power` and `activity_data.total_lng`.
-  - [ ] Assert generated CSV and JSONL rows normalize to the same records.
-  - [ ] Keep `review_smoke` without `review_context` when no analysis rows exist.
+- [x] Update `tools/tests/test_analysis_run_pipeline.py`.
+  - [x] Assert `anomaly_mvp_v1` output contract includes `review_context`.
+  - [x] Assert `manifest["review_context_files"]` lists `submission_analysis_queue_links.csv`.
+  - [x] Assert the JSONL artifact exists under `artifacts/review_context/`.
+  - [x] Assert artifact metadata has role, import target, and dependencies listed above.
+  - [x] Assert generated rows do not contain `link_id`.
+  - [x] Assert generated rows contain `created_at`.
+  - [x] Assert generated sources are all `synthetic_generator`.
+  - [x] Assert generated queue ids are exactly `RQ-0001` and `RQ-0003`.
+  - [x] Assert generated field paths are `activity_data.total_power` and `activity_data.total_lng`.
+  - [x] Assert generated CSV and JSONL rows normalize to the same records.
+  - [x] Keep `review_smoke` without `review_context` when no analysis rows exist.
 
 - [x] Add `backend/tests/test_review_context_artifact_importer.py`.
   - [x] Generate an `anomaly_mvp_v1` run.

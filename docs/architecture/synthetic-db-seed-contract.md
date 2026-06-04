@@ -102,6 +102,12 @@ act_id,sub_id,raw_input,normalized_material,raw_input_data,total_power,total_lng
 log_id,sub_id,raw_input,ai_suggestion,rfi_template_draft,status
 ```
 
+Compatibility note (2026-06-04):
+
+- `validation_logs.csv` remains part of the generated seed bundle for legacy review queue projection and fallback compatibility.
+- New synthetic review runtime links are emitted separately as `review_context/submission_analysis_queue_links.csv` and `artifacts/review_context/submission_analysis_queue_links.jsonl`.
+- `ValidationLog.rfi_template_draft` should not be treated as review authority for new runtime paths. `SubmissionAnalysisQueueLink` is the primary synthetic input for link-only review runtime context once seed and analysis artifacts are imported.
+
 `status`는 queue 상태이며 초기값은 `OPEN`이다. 실제 field-level decision은 `rfi_template_draft` JSON 안에 들어간다. 이 구조는 현재 `ReviewQueueService.from_validation_log()`가 읽는 방식과 맞춘 것이다.
 
 예시:

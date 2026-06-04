@@ -1,6 +1,6 @@
 # Synthetic Generator Runtime Authority Gap Plan
 
-Status: planning document for the next tools/generator alignment step.
+Status: current tracker. G1, G4, and G5 are complete; G3 documentation cleanup is in progress; G2 JSONL seed import remains pending.
 
 This plan audits the `tools/synthetic_data` generator and backend import path against the runtime authority work that has landed so far: DB-backed analysis runtime, `ReviewRuntimeContextService`, direct review links, X-resolution packet snapshots, review queue projection contracts, and review trace identity planning.
 
@@ -58,27 +58,34 @@ status
 
 `rfi_template_draft` still carries the review item display payload. This is now legacy bridge/projection fixture behavior, not the future runtime authority path.
 
-### Direct review runtime links are not generated yet
+### Direct review runtime links are generated and importable
 
-Runtime now has `SubmissionAnalysisQueueLink` and `ReviewRuntimeContextService` prefers direct links before falling back to `ValidationLog`.
+Runtime has `SubmissionAnalysisQueueLink` and `ReviewRuntimeContextService` prefers direct links before falling back to `ValidationLog`.
 
-The generator seed contract does not yet emit a link artifact that proves imported synthetic data can exercise that direct-link path.
+The generator now emits a dedicated `review_context` artifact:
 
-That means synthetic imports can still pass through the legacy fallback even though runtime code has moved to a direct-link-first boundary.
+```text
+review_context/submission_analysis_queue_links.csv
+artifacts/review_context/submission_analysis_queue_links.jsonl
+```
 
-### Applied result artifacts do not carry review_event_id
+The review context importer persists those rows into `submission_analysis_queue_links` after seed and analysis artifacts are imported.
+
+That closes G4. Synthetic bundles can now prove the direct-link path without silently relying on the legacy `ValidationLog` fallback.
+
+### Applied result artifacts now carry review_event_id
 
 The generator can emit optional `review_events.jsonl` and `applied_results.jsonl` for analysis review outcomes.
 
-Current `applied_results` records include applied result content, but not explicit `review_event_id` linkage.
+Current `applied_results` records include explicit `review_event_id` linkage, and the analysis artifact importer persists it into `AnalysisAppliedResult.review_event_id`.
 
-Future review trace identity work requires explicit applied-result-to-review-event linkage before `pcf_committed_payload.v2` can use canonical review trace refs.
+That closes G5 for newly generated synthetic artifacts. Older generated bundles without `review_event_id` remain historical compatibility inputs.
 
 ### Documentation is split across generations
 
 `generator-artifact-contract.md` says JSON/JSONL are canonical and CSV is compatibility/export.
 
-`synthetic-db-seed-contract.md` still describes `db_seed/*.csv` and `ValidationLog.rfi_template_draft` as the importer/review queue shape.
+`synthetic-db-seed-contract.md` still describes `db_seed/*.csv` and `ValidationLog.rfi_template_draft` as the legacy seed/import bridge shape.
 
 This is expected during transition, but it must be named: `synthetic-db-seed-contract.md` is now a legacy CSV bridge contract unless and until it is rewritten under the manifest/JSONL contract.
 
@@ -107,6 +114,8 @@ Purpose:
 
 This document is G1.
 
+Status: complete.
+
 ### G4. Synthetic review runtime link artifact
 
 Purpose:
@@ -123,7 +132,6 @@ submission_analysis_queue_links
 Minimum fields:
 
 ```text
-link_id
 sub_id
 act_id
 synthetic_bundle_id
@@ -132,6 +140,7 @@ initial_result_id
 queue_item_id
 field_path
 source
+created_at
 ```
 
 Open design question:
@@ -147,6 +156,8 @@ Success criteria:
 - tests prove `ReviewRuntimeContextService.list_links_for_submission()` uses direct links for generated/imported synthetic data;
 - tests can fail if the direct-link path silently falls back to `ValidationLog` for the new fixture.
 
+Status: complete. The implemented artifact omits DB-owned `link_id`, uses the `review_context` role, and is imported through an explicit review context artifact importer.
+
 ### G3. Mark synthetic validation logs as legacy bridge fixtures
 
 Purpose:
@@ -154,7 +165,7 @@ Purpose:
 - explicitly downgrade generated `validation_logs` to legacy projection/fallback fixtures;
 - prevent readers from treating `ValidationLog` rows as review authority.
 
-This should happen after G4, because direct links give the generator an actual replacement path for link-only context.
+This now follows G4, because direct links give the generator an actual replacement path for link-only context.
 
 Expected result:
 
@@ -162,6 +173,8 @@ Expected result:
 ValidationLog fixture = display/legacy bridge input
 SubmissionAnalysisQueueLink = primary review runtime link input
 ```
+
+Status: in progress for documentation. The fixture still exists for compatibility, but it must be described as bridge/projection input rather than review authority.
 
 ### G5. Synthetic applied result review_event_id linkage
 
@@ -173,18 +186,19 @@ Purpose:
 Dependency:
 
 ```text
-Runtime must first add AnalysisAppliedResult.review_event_id.
+Runtime schema now includes AnalysisAppliedResult.review_event_id.
 ```
 
-After that runtime migration lands, generator/importer work should:
+Completed generator/importer work now:
 
-- add `review_event_id` to `applied_results` artifacts;
-- populate it from the review event generated in the same outcome case;
-- update `analysis_artifact_importer` to import it;
-- bump the applied result artifact schema version;
-- bump `GENERATOR_VERSION` if generator output contract changes.
+- adds `review_event_id` to `applied_results` artifacts;
+- populates it from the review event generated in the same outcome case;
+- updates `analysis_artifact_importer` to import it;
+- keeps future-valid generated rows explicit about applied-result-to-review-event linkage.
 
 Do not infer historical links. Synthetic generation can produce future-valid data; it does not need to pretend older rows had explicit linkage.
+
+Status: complete for newly generated synthetic artifacts.
 
 ### G2. Manifest JSONL DB seed import
 
@@ -202,13 +216,18 @@ Success criteria:
 - CSV files are optional compatibility exports or explicit legacy fallback;
 - tests prove JSONL-only bundles can import.
 
-## Proposed Order
+## Current Order And Remaining Work
 
 ```text
+Done:
 G1. map synthetic generator runtime authority gaps
 G4. emit/import synthetic review runtime links
+G5. add review_event_id to synthetic applied result artifacts
+
+In progress / next:
 G3. mark synthetic validation logs as legacy bridge fixtures
-G5. add review_event_id to synthetic applied result artifacts, after runtime linkage migration
+
+Pending:
 G2. switch db seed importer from CSV paths to manifest JSONL artifacts
 ```
 
@@ -227,6 +246,8 @@ The safer sequence is:
 2. then move the importer to canonical JSONL transport.
 ```
 
+The repo has followed this sequence for G4 and G5. G3 keeps the documentation and contracts honest before the remaining G2 importer migration.
+
 ## Non-Goals
 
 This plan does not:
@@ -237,15 +258,15 @@ This plan does not:
 - remove CSV outputs;
 - delete or rename `ValidationLog`;
 - require JSONL-only imports immediately;
-- add `review_event_id` before the runtime schema exists;
+- infer historical `review_event_id` links for rows generated before explicit linkage existed;
 - make synthetic expected effects into governance authority.
 
 ## Success Criteria
 
-This planning step is complete when the repo records that:
+This tracker is current when the repo records that:
 
 - generator JSONL emission is not enough while DB seed import still reads CSV;
-- the first implementation priority is exercising direct review runtime links with synthetic data;
+- synthetic `review_context` artifacts now exercise direct review runtime links with synthetic data;
 - `ValidationLog` generated rows are legacy bridge/projection fixtures, not authority;
-- `review_event_id` in generated applied result artifacts depends on runtime schema support;
+- `review_event_id` in generated applied result artifacts is explicit for newly generated bundles;
 - JSONL import migration is important but should follow path-coverage work.

@@ -111,6 +111,8 @@ out/synthetic_runs/<bundle_id>/
       review_events.jsonl
       applied_results.jsonl
       analysis_comparison.jsonl
+    review_context/
+      submission_analysis_queue_links.jsonl
     comparisons/
       emission_series_initial.jsonl
       emission_series_applied.jsonl
@@ -121,6 +123,8 @@ out/synthetic_runs/<bundle_id>/
       activity_data.csv
     analysis/
       review_queue_items.csv
+    review_context/
+      submission_analysis_queue_links.csv
 ```
 
 The layout is recommended, not authoritative by itself. `manifest.json` is the authority for which artifacts exist, where they are stored, and which schema version they use.
@@ -191,7 +195,7 @@ Each artifact entry must include:
 | `schema_version` | Record schema version for this artifact |
 | `path` | Path relative to the bundle root |
 | `format` | `json`, `jsonl`, or `csv` |
-| `role` | Logical role such as `db_seed`, `evaluation`, `analysis`, `catalog`, or `rule` |
+| `role` | Logical role such as `db_seed`, `evaluation`, `analysis`, `review_context`, `catalog`, or `rule` |
 | `row_count` | Number of records for row-oriented artifacts |
 | `sha256` | Content hash of the artifact bytes |
 
@@ -248,6 +252,7 @@ Each JSONL record should carry a stable primary identifier using the native doma
 | `analysis_runs` | `analysis_run_id` |
 | `initial_analysis_results` | `initial_result_id` |
 | `review_queue_items` | `queue_item_id` |
+| `submission_analysis_queue_links` | Natural key: `sub_id`, `synthetic_bundle_id`, `analysis_run_id`, `queue_item_id` |
 | `review_events` | `review_event_id` |
 | `applied_results` | `applied_id` |
 | `quantity_observations` | `quantity_id` |
@@ -255,6 +260,24 @@ Each JSONL record should carry a stable primary identifier using the native doma
 Records may include `bundle_id` when that makes debugging or safe import easier. Importers should not rely on that field alone. Import audit state must still record which DB rows came from which bundle.
 
 Timestamps should use ISO 8601 strings. Reporting months should use `YYYY-MM`.
+
+## Review Context Link Artifacts
+
+`review_context` artifacts connect submitted seed rows to imported analysis runtime rows. They are not `db_seed` artifacts because they depend on both seed records and analysis artifacts already being present.
+
+The current link artifact is `submission_analysis_queue_links`. Its JSONL rows omit DB-owned `link_id`; importers persist links through the natural key `sub_id`, `synthetic_bundle_id`, `analysis_run_id`, and `queue_item_id`.
+
+Required dependencies:
+
+```text
+submissions
+activity_data
+analysis_runs
+initial_analysis_results
+review_queue_items
+```
+
+The compatibility CSV renderer may exist for inspection and parity tests, but the manifest-declared JSONL artifact is the canonical exchange record.
 
 ## Quantity Observations
 
