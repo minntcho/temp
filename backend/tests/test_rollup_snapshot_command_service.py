@@ -212,6 +212,76 @@ def test_marks_ready_for_review_rollup_snapshot_approved():
     assert row.status_changed_at == "2026-06-02T12:00:00"
 
 
+def test_approve_creates_decision_receipt_for_approve_event_with_canonical_hashes():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+
+    RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T12:00:00",
+    )
+
+    approve_event = (
+        session.query(db_models.RollupSnapshotStatusEvent)
+        .filter(db_models.RollupSnapshotStatusEvent.to_status == "APPROVED")
+        .one()
+    )
+    receipt = session.query(db_models.DecisionReceipt).one()
+
+    assert_runtime_id(receipt.decision_receipt_id, "DR")
+    assert receipt.status_event_id == approve_event.event_id
+    assert receipt.action == "rollup_snapshot.approve"
+    assert receipt.subject_type == "RollupSnapshot"
+    assert receipt.subject_id == snapshot["snapshot_id"]
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+    assert receipt.outcome == "ALLOW"
+    assert receipt.input_payload_schema_version == "rollup_approve_input_payload.v1"
+    assert receipt.result_payload_schema_version == "rollup_approve_result_payload.v1"
+    assert receipt.policy_bundle_hash is None
+    assert receipt.action_gate_hash is None
+    assert receipt.reproducibility_level == "implementation_bound"
+    assert receipt.created_at == "2026-06-02T12:00:00"
+    snapshot_items = (
+        session.query(RollupSnapshotItem)
+        .filter(RollupSnapshotItem.snapshot_id == snapshot["snapshot_id"])
+        .order_by(
+            RollupSnapshotItem.product_id,
+            RollupSnapshotItem.bom_edge_id,
+            RollupSnapshotItem.accepted_emission_id,
+        )
+        .all()
+    )
+    assert receipt.input_payload_hash == canonical_hash(
+        expected_rollup_approve_input_payload(
+            snapshot_id=snapshot["snapshot_id"],
+            snapshot_items=snapshot_items,
+        )
+    )
+    assert receipt.result_payload_hash == canonical_hash(
+        expected_rollup_approve_result_payload(
+            snapshot_id=snapshot["snapshot_id"],
+            status_event_id=approve_event.event_id,
+        )
+    )
+
+
 def test_rejects_approved_transition_from_draft_snapshot():
     session = make_session()
     product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
@@ -425,7 +495,11 @@ def test_publish_creates_decision_receipt_for_publish_event_with_canonical_hashe
         .filter(db_models.RollupSnapshotStatusEvent.to_status == "PUBLISHED")
         .one()
     )
-    receipt = session.query(db_models.DecisionReceipt).one()
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .one()
+    )
 
     assert_runtime_id(receipt.decision_receipt_id, "DR")
     assert receipt.status_event_id == publish_event.event_id
@@ -484,7 +558,12 @@ def test_rejects_publish_when_snapshot_item_source_emission_is_not_created():
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
     assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
-    assert session.query(db_models.DecisionReceipt).count() == 0
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .count()
+        == 0
+    )
 
 
 def test_publish_rolls_back_status_event_and_snapshot_status_when_receipt_creation_fails(monkeypatch):
@@ -515,7 +594,12 @@ def test_publish_rolls_back_status_event_and_snapshot_status_when_receipt_creati
     assert row.status_changed_by == "buyer-admin@local"
     assert row.status_changed_at == "2026-06-02T12:00:00"
     assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
-    assert session.query(db_models.DecisionReceipt).count() == 0
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .count()
+        == 0
+    )
 
 
 def test_rejects_publish_from_draft_snapshot():
@@ -829,6 +913,29 @@ def expected_rollup_publish_input_payload(
     }
 
 
+def expected_rollup_approve_input_payload(
+    *,
+    snapshot_id: str,
+    snapshot_items: list[RollupSnapshotItem],
+):
+    return {
+        "schema_version": "rollup_approve_input_payload.v1",
+        "snapshot": {
+            "snapshot_id": snapshot_id,
+            "status": "READY_FOR_REVIEW",
+        },
+        "items": [
+            {
+                "snapshot_item_id": item.snapshot_item_id,
+                "accepted_emission_id": item.accepted_emission_id,
+                "scaled_value_tco2eq": item.scaled_value_tco2eq,
+                "bom_quantity": item.bom_quantity,
+            }
+            for item in snapshot_items
+        ],
+    }
+
+
 def expected_rollup_publish_result_payload(*, snapshot_id: str, status_event_id: str):
     return {
         "schema_version": "rollup_publish_result_payload.v1",
@@ -837,6 +944,19 @@ def expected_rollup_publish_result_payload(*, snapshot_id: str, status_event_id:
             "status": "PUBLISHED",
             "status_changed_by": "buyer-admin@local",
             "status_changed_at": "2026-06-02T13:00:00",
+        },
+        "status_event_id": status_event_id,
+    }
+
+
+def expected_rollup_approve_result_payload(*, snapshot_id: str, status_event_id: str):
+    return {
+        "schema_version": "rollup_approve_result_payload.v1",
+        "snapshot": {
+            "snapshot_id": snapshot_id,
+            "status": "APPROVED",
+            "status_changed_by": "buyer-admin@local",
+            "status_changed_at": "2026-06-02T12:00:00",
         },
         "status_event_id": status_event_id,
     }

@@ -217,6 +217,11 @@ def test_approve_route_uses_authenticated_user():
     assert row.status == "APPROVED"
     assert row.status_changed_by == "buyer-admin@local"
 
+    receipt = session.query(db_models.DecisionReceipt).one()
+    assert receipt.action == "rollup_snapshot.approve"
+    assert receipt.actor_user_id == "buyer-admin@local"
+    assert receipt.actor_company_id == 1
+
 
 def test_approve_route_rejects_invalid_transition():
     session = make_session()
@@ -445,7 +450,11 @@ def test_publish_route_uses_authenticated_user_and_records_event():
     assert publish_event.reason is None
     assert publish_event.created_at == "2026-06-02T13:00:00"
 
-    receipt = session.query(db_models.DecisionReceipt).one()
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .one()
+    )
     assert receipt.status_event_id == publish_event.event_id
     assert receipt.action == "rollup_snapshot.publish"
     assert receipt.subject_type == "RollupSnapshot"
@@ -555,7 +564,11 @@ def test_get_publish_decision_receipt_route_returns_recorded_hashes():
     assert payload["status"] == "success"
 
     data = payload["data"]
-    receipt = session.query(db_models.DecisionReceipt).one()
+    receipt = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .one()
+    )
     assert data == {
         "decision_receipt_id": receipt.decision_receipt_id,
         "status_event_id": receipt.status_event_id,
@@ -598,7 +611,26 @@ def test_get_publish_decision_receipt_route_returns_404_before_publish():
 def test_list_decision_receipts_route_returns_recorded_receipt_history():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)
-    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T12:00:00",
+    )
     RollupSnapshotCommandService.mark_published(
         session,
         snapshot["snapshot_id"],
@@ -619,11 +651,33 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
     payload = response.json()
     assert payload["status"] == "success"
 
-    receipt = session.query(db_models.DecisionReceipt).one()
+    receipts = (
+        session.query(db_models.DecisionReceipt)
+        .order_by(db_models.DecisionReceipt.created_at)
+        .all()
+    )
     assert payload["data"] == [
         {
-            "decision_receipt_id": receipt.decision_receipt_id,
-            "status_event_id": receipt.status_event_id,
+            "decision_receipt_id": receipts[0].decision_receipt_id,
+            "status_event_id": receipts[0].status_event_id,
+            "action": "rollup_snapshot.approve",
+            "subject_type": "RollupSnapshot",
+            "subject_id": snapshot["snapshot_id"],
+            "actor_user_id": "buyer-admin@local",
+            "actor_company_id": 1,
+            "outcome": "ALLOW",
+            "input_payload_schema_version": "rollup_approve_input_payload.v1",
+            "input_payload_hash": receipts[0].input_payload_hash,
+            "result_payload_schema_version": "rollup_approve_result_payload.v1",
+            "result_payload_hash": receipts[0].result_payload_hash,
+            "policy_bundle_hash": None,
+            "action_gate_hash": None,
+            "reproducibility_level": "implementation_bound",
+            "created_at": "2026-06-02T12:00:00",
+        },
+        {
+            "decision_receipt_id": receipts[1].decision_receipt_id,
+            "status_event_id": receipts[1].status_event_id,
             "action": "rollup_snapshot.publish",
             "subject_type": "RollupSnapshot",
             "subject_id": snapshot["snapshot_id"],
@@ -631,9 +685,9 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
             "actor_company_id": 1,
             "outcome": "ALLOW",
             "input_payload_schema_version": "rollup_publish_input_payload.v1",
-            "input_payload_hash": receipt.input_payload_hash,
+            "input_payload_hash": receipts[1].input_payload_hash,
             "result_payload_schema_version": "rollup_publish_result_payload.v1",
-            "result_payload_hash": receipt.result_payload_hash,
+            "result_payload_hash": receipts[1].result_payload_hash,
             "policy_bundle_hash": None,
             "action_gate_hash": None,
             "reproducibility_level": "implementation_bound",
@@ -645,7 +699,13 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
 def test_list_decision_receipts_route_returns_empty_history_before_receipts_exist():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)
-    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_current_user] = fake_buyer_user
     client = TestClient(app)

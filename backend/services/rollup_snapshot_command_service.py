@@ -120,6 +120,7 @@ class RollupSnapshotCommandService:
         snapshot_id: str,
         *,
         changed_by: str,
+        changed_by_company_id: int | None = None,
         changed_at: str,
     ) -> dict[str, int | float | str | None]:
         return RollupSnapshotCommandService._mark_status(
@@ -128,7 +129,9 @@ class RollupSnapshotCommandService:
             from_status="READY_FOR_REVIEW",
             to_status="APPROVED",
             changed_by=changed_by,
+            changed_by_company_id=changed_by_company_id,
             changed_at=changed_at,
+            decision_receipt_kind="approve",
         )
 
     @staticmethod
@@ -228,7 +231,7 @@ class RollupSnapshotCommandService:
             changed_by_company_id=changed_by_company_id,
             changed_at=changed_at,
             before_transition=RollupSnapshotCommandService._assert_snapshot_items_publishable,
-            create_decision_receipt=True,
+            decision_receipt_kind="publish",
         )
 
     @staticmethod
@@ -244,7 +247,7 @@ class RollupSnapshotCommandService:
         reason: str | None = None,
         replacement_snapshot_id: str | None = None,
         before_transition: Callable[[Session, RollupSnapshot], None] | None = None,
-        create_decision_receipt: bool = False,
+        decision_receipt_kind: str | None = None,
     ) -> dict[str, int | float | str | None]:
         try:
             snapshot = db.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot_id).first()
@@ -263,7 +266,9 @@ class RollupSnapshotCommandService:
             if before_transition is not None:
                 before_transition(db, snapshot)
             decision_input_payload = None
-            if create_decision_receipt:
+            if decision_receipt_kind == "approve":
+                decision_input_payload = DecisionReceiptService.build_rollup_approve_input_payload(db, snapshot)
+            elif decision_receipt_kind == "publish":
                 decision_input_payload = DecisionReceiptService.build_rollup_publish_input_payload(db, snapshot)
 
             status_event = RollupSnapshotStatusEvent(
@@ -285,7 +290,17 @@ class RollupSnapshotCommandService:
             snapshot.status = to_status
             snapshot.status_changed_by = changed_by
             snapshot.status_changed_at = changed_at
-            if create_decision_receipt:
+            if decision_receipt_kind == "approve":
+                DecisionReceiptService.create_rollup_approve_receipt(
+                    db,
+                    snapshot=snapshot,
+                    status_event=status_event,
+                    actor_user_id=changed_by,
+                    actor_company_id=changed_by_company_id,
+                    decided_at=changed_at,
+                    input_payload=decision_input_payload or {},
+                )
+            elif decision_receipt_kind == "publish":
                 DecisionReceiptService.create_rollup_publish_receipt(
                     db,
                     snapshot=snapshot,

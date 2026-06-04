@@ -227,7 +227,7 @@ as a separate fixture contract.
 | `backend/services/accepted_emission_eligibility_service.py` | Read-only eligibility guard for future `AcceptedEmission` creation | Future accepted-emission command precondition | Does not create rollup authority; reads review runtime links through `ReviewRuntimeContextService`, then checks accepted submission state, review-event projection, and applied-result presence. |
 | `AcceptedEmission` / `backend/services/accepted_emission_command_service.py` / `backend/routes/accepted_emissions.py` | Creates accepted-emission records from eligible reviewed submissions and exposes Tier-0 eligibility preview plus explicit promotion | First rollup-eligible emission authority | Creation is guarded by eligibility checks; rollup consumes `AcceptedEmission` rows. Promotion remains an explicit Tier-0 command, not an automatic governance side effect; bodyless promotion uses the authenticated actor and server timestamp fallback. |
 | `backend/services/rollup_service.py` | Reads latest `AcceptedEmission` rows and recursively sums BOM quantities | Live rollup read model | Do not reintroduce `Submission.total_tco2eq` fallback; reproducible writes belong to `RollupSnapshotCommandService`. |
-| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `DecisionReceipt` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` / `PUBLISHED -> SUPERSEDED` are exposed through Tier 0 routes and remain behind the command service. Supersede events record `replacement_snapshot_id`; publish events now receive an implementation-bound receipt that hashes the publish input/result payloads. |
+| `RollupSnapshot` / `RollupSnapshotItem` / `RollupSnapshotStatusEvent` / `DecisionReceipt` / `backend/services/rollup_snapshot_command_service.py` / `backend/routes/rollup_snapshots.py` | Freezes which accepted emissions and BOM quantities produced a rollup result | Reproducible rollup authority | Creation, `DRAFT -> READY_FOR_REVIEW`, `READY_FOR_REVIEW -> APPROVED`, pre-publication approval revocation, `APPROVED -> PUBLISHED`, and post-publication `PUBLISHED -> RETRACTED` / `PUBLISHED -> SUPERSEDED` are exposed through Tier 0 routes and remain behind the command service. Supersede events record `replacement_snapshot_id`; approve and publish events now receive implementation-bound receipts that hash their input/result payloads. |
 | `XResolutionTask` / `backend/services/x_resolution_service.py` | Tracks material resolution work and AI assist packet context | X-resolution task authority, not final governance id authority | New material tasks store packet input snapshots, packet reads require those snapshots, and PCF runtime task creation reads review items directly. `validation_log_id` remains compatibility metadata only. |
 | `alembic.ini` / `backend/alembic` | Schema migration control plane for current backend metadata | Explicit migration path for deployment schema changes | Treat the metadata baseline as a starting point. Future schema changes should be represented as Alembic revisions before removing startup compatibility. |
 | `frontend/src/components/dashboard/injectionWorkflowModel.ts` | Executable demo/scenario model | Non-authoritative scenario prototype | Useful for UX and scenario validation, not live backend authority. |
@@ -534,6 +534,10 @@ Minimal evidence that an official runtime transition was allowed and recorded.
 Current implementation:
 
 ```text
+RollupSnapshot READY_FOR_REVIEW -> APPROVED
+-> RollupSnapshotStatusEvent
+-> DecisionReceipt(action=rollup_snapshot.approve)
+
 RollupSnapshot APPROVED -> PUBLISHED
 -> RollupSnapshotStatusEvent
 -> DecisionReceipt(action=rollup_snapshot.publish)
@@ -541,8 +545,8 @@ RollupSnapshot APPROVED -> PUBLISHED
 
 `DecisionReceipt` v0 is intentionally `implementation_bound`. It records the
 actor, subject, status event, input payload hash, result payload hash, and
-nullable policy/action-gate hash slots for a successful rollup publish
-transition. The policy/action-gate slots freeze the receipt shape for a future
+nullable policy/action-gate hash slots for successful rollup approve and publish
+transitions. The policy/action-gate slots freeze the receipt shape for a future
 catalog binding; they remain `null` until that catalog exists. It does not
 replace `RollupSnapshotStatusEvent`, does not write DENY receipts, and does not
 claim policy-bundle replay. Read-only routes expose the recorded rollup publish
