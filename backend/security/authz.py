@@ -11,11 +11,14 @@ from __future__ import annotations
 
 from enum import Enum
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
 
+from database.connection import get_db
 from database.models import User
 from routes.auth import get_current_user
 from security.principal import is_assigned_principal_tier
+from services.decision_attempt_service import DecisionAttemptService
 
 
 class Action(str, Enum):
@@ -88,6 +91,7 @@ _TIER_POLICY: dict[Action, "set[int] | str"] = {
     Action.GOVERNANCE_INTEGRITY_VERIFY: ANY_ASSIGNED_PRINCIPAL,
 }
 _DEFAULT_ALLOWED_TIERS = {0}
+_DECISION_ATTEMPT_AUTHZ_ACTIONS = {Action.ROLLUP_SNAPSHOT_PUBLISH}
 
 _INSUFFICIENT_TIER_DETAIL = "권한 수준(Tier)이 부족하여 이 작업에 접근할 수 없습니다."
 
@@ -99,8 +103,13 @@ def _allowed_for(action: Action) -> "set[int] | str":
 def require_action(action: Action):
     """FastAPI dependency factory authorizing the current principal for ``action``."""
 
-    def dependency(current_user: User = Depends(get_current_user)) -> User:
+    def dependency(
+        request: Request = None,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+    ) -> User:
         if not _is_action_allowed(action, current_user):
+            _record_denied_attempt_if_enabled(action, current_user, request, db)
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=_INSUFFICIENT_TIER_DETAIL,
@@ -132,3 +141,31 @@ def _is_action_allowed(action: Action, current_user: User) -> bool:
 def _principal_tier(current_user: User) -> int | None:
     company = getattr(current_user, "company", None)
     return getattr(company, "tier_level", None)
+
+
+def _record_denied_attempt_if_enabled(
+    action: Action,
+    current_user: User,
+    request: Request | None,
+    db: Session,
+) -> None:
+    if action not in _DECISION_ATTEMPT_AUTHZ_ACTIONS or request is None or not isinstance(db, Session):
+        return
+
+    subject_id = request.path_params.get("snapshot_id")
+    if not subject_id:
+        return
+
+    try:
+        DecisionAttemptService.record_authz_denied_attempt(
+            db,
+            action=action.value,
+            subject_type="RollupSnapshot",
+            subject_id=subject_id,
+            actor=current_user,
+            request_path=request.url.path,
+            request_method=request.method,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()

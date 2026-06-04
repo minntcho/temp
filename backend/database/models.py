@@ -447,6 +447,23 @@ class DecisionReceipt(Base):
     created_at = Column(String(32), nullable=False)
 
 
+class DecisionAttempt(Base):
+    __tablename__ = "decision_attempts"
+
+    decision_attempt_id = Column(String(32), primary_key=True, index=True)
+    action = Column(String(80), nullable=False)
+    subject_type = Column(String(80), nullable=False)
+    subject_id = Column(String(64), index=True, nullable=False)
+    actor_user_id = Column(String(100), nullable=False)
+    actor_company_id = Column(Integer, ForeignKey("companies.company_id"), index=True, nullable=True)
+    outcome = Column(String(40), nullable=False)
+    deny_stage = Column(String(40), nullable=False)
+    deny_reason = Column(String(80), nullable=False)
+    request_path = Column(String(255), nullable=False)
+    request_method = Column(String(12), nullable=False)
+    created_at = Column(String(32), nullable=False)
+
+
 class XResolutionTask(Base):
     __tablename__ = "x_resolution_tasks"
 

@@ -464,6 +464,7 @@ def test_publish_route_uses_authenticated_user_and_records_event():
     assert receipt.actor_company_id == 1
     assert receipt.outcome == "ALLOW"
     assert receipt.reproducibility_level == "implementation_bound"
+    assert session.query(db_models.DecisionAttempt).count() == 0
 
 
 def test_publish_route_rejects_snapshot_with_non_created_source_emission():
@@ -537,6 +538,46 @@ def test_publish_route_rejects_supplier_tier_user():
     assert response.status_code == 403
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .count()
+        == 0
+    )
+
+    attempt = session.query(db_models.DecisionAttempt).one()
+    assert_runtime_id(attempt.decision_attempt_id, "DA")
+    assert attempt.action == "rollup_snapshot.publish"
+    assert attempt.subject_type == "RollupSnapshot"
+    assert attempt.subject_id == snapshot["snapshot_id"]
+    assert attempt.actor_user_id == "supplier-admin@local"
+    assert attempt.actor_company_id == 2
+    assert attempt.outcome == "DENY"
+    assert attempt.deny_stage == "AUTHZ"
+    assert attempt.deny_reason == "missing_required_action"
+    assert attempt.request_path == f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish"
+    assert attempt.request_method == "POST"
+
+
+def test_publish_route_rejects_anonymous_request_without_decision_attempt():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            json={"changed_at": "2026-06-02T13:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 401
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "APPROVED"
+    assert session.query(db_models.DecisionAttempt).count() == 0
 
 
 def test_get_publish_decision_receipt_route_returns_recorded_hashes():
