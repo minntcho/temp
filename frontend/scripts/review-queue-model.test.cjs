@@ -48,28 +48,33 @@ const {
   resolveAnalysisComparisons,
   resolveReviewQueueItems,
   resolveXResolutionTasks,
-  toReviewQueueViewItem,
+  toLegacyReviewQueueViewItem,
   toReviewQueueViewItemFromReadView,
 } = moduleRef.exports;
+
+assert.doesNotMatch(source, /export interface ReviewQueueItem\b/);
+assert.match(source, /export interface LegacyReviewQueueItem\b/);
+assert.match(source, /toLegacyReviewQueueViewItem/);
+assert.doesNotMatch(source, /\btoReviewQueueViewItem\(/);
 
 assert.equal(DEMO_REVIEW_ITEMS.length, 3);
 
 const materialItem = DEMO_REVIEW_ITEMS[0];
-const materialViewItem = toReviewQueueViewItem(materialItem);
+const materialViewItem = toLegacyReviewQueueViewItem(materialItem);
 const materialDraft = buildMockAgentDraft(materialViewItem);
 assert.equal(materialDraft.suggested_action, 'match_existing_material');
 assert.equal(materialDraft.target_entity_id, 'MAT_ALUMINUM_SHEET');
 assert.match(materialDraft.explanation, /governance/i);
 
-const outlierDraft = buildMockAgentDraft(toReviewQueueViewItem(DEMO_REVIEW_ITEMS[1]));
+const outlierDraft = buildMockAgentDraft(toLegacyReviewQueueViewItem(DEMO_REVIEW_ITEMS[1]));
 assert.equal(outlierDraft.suggested_action, 'review_numeric_outlier');
 assert.match(outlierDraft.rfi_question, /period|scope/i);
 
-const evidenceDraft = buildMockAgentDraft(toReviewQueueViewItem(DEMO_REVIEW_ITEMS[2]));
+const evidenceDraft = buildMockAgentDraft(toLegacyReviewQueueViewItem(DEMO_REVIEW_ITEMS[2]));
 assert.equal(evidenceDraft.suggested_action, 'request_evidence');
 assert.match(evidenceDraft.rfi_question, /evidence|spec/i);
 
-const demoViewItems = DEMO_REVIEW_ITEMS.map(toReviewQueueViewItem);
+const demoViewItems = DEMO_REVIEW_ITEMS.map(toLegacyReviewQueueViewItem);
 const rows = buildTransformationRows(demoViewItems, {
   [getReviewItemKey(materialViewItem)]: materialDraft,
 });
@@ -95,7 +100,7 @@ const apiOnlyItems = [
   },
 ];
 
-const apiViewItems = apiOnlyItems.map(toReviewQueueViewItem);
+const apiViewItems = apiOnlyItems.map(toLegacyReviewQueueViewItem);
 const resolvedApi = resolveReviewQueueItems({
   apiItems: apiViewItems,
   isError: false,
@@ -105,7 +110,7 @@ assert.equal(resolvedApi.source, 'api');
 assert.equal(resolvedApi.items.length, 1);
 assert.equal(resolvedApi.items[0].raw_value, 'synthetic-api-row');
 
-const legacyViewItem = toReviewQueueViewItem({
+const legacyViewItem = toLegacyReviewQueueViewItem({
   ...apiOnlyItems[0],
   review_item_id: 777,
   queue_status: 'OPEN',
@@ -128,7 +133,7 @@ assert.equal(Object.hasOwn(legacyViewItem, 'queue_status'), false);
 assert.equal(Object.hasOwn(legacyViewItem, 'bridge_status'), false);
 assert.equal(Object.hasOwn(legacyViewItem, 'bridge_status_source'), false);
 assert.equal(
-  getReviewItemKey(toReviewQueueViewItem({
+  getReviewItemKey(toLegacyReviewQueueViewItem({
     ...apiOnlyItems[0],
     source_queue_item_id: 'RQ-9999',
   })),
@@ -212,7 +217,7 @@ const linkedReviewItem = {
   analysis_run_id: 'AR-0001',
   queue_item_id: 'RQ-0001',
 };
-const linkedViewItem = toReviewQueueViewItem(linkedReviewItem);
+const linkedViewItem = toLegacyReviewQueueViewItem(linkedReviewItem);
 const xResolutionTasks = [
   {
     synthetic_bundle_id: 'pcf_runtime',
@@ -254,7 +259,7 @@ assert.equal(
 );
 assert.equal(
   findXResolutionTaskForReviewItem(
-    toReviewQueueViewItem({
+    toLegacyReviewQueueViewItem({
       ...apiOnlyItems[0],
       raw_value: '高导热复合片',
     }),

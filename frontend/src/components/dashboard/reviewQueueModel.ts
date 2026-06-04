@@ -13,7 +13,7 @@ export interface ReviewCandidate {
   normalized?: number;
 }
 
-export interface ReviewQueueItem {
+export interface LegacyReviewQueueItem {
   review_item_id?: number;
   source_queue_item_id?: string;
   source_analysis_run_id?: string;
@@ -261,7 +261,7 @@ export interface ReviewQueueSummary {
   aiPending: number;
 }
 
-export const DEMO_REVIEW_ITEMS: ReviewQueueItem[] = [
+export const DEMO_REVIEW_ITEMS: LegacyReviewQueueItem[] = [
   {
     review_item_id: 90001,
     sub_id: 123,
@@ -470,13 +470,13 @@ export function resolveReviewQueueItems({
   }
 
   if (isError || showInspectionData) {
-    return { items: DEMO_REVIEW_ITEMS.map(toReviewQueueViewItem), source: 'demo' };
+    return { items: DEMO_REVIEW_ITEMS.map(toLegacyReviewQueueViewItem), source: 'demo' };
   }
 
   return { items: [], source: 'empty' };
 }
 
-export function toReviewQueueViewItem(item: ReviewQueueItem): ReviewQueueViewItem {
+export function toLegacyReviewQueueViewItem(item: LegacyReviewQueueItem): ReviewQueueViewItem {
   const legacyId =
     item.review_item_id !== undefined && item.review_item_id !== null
       ? Number(item.review_item_id)
@@ -603,7 +603,7 @@ export function getReviewItemKey(item: ReviewQueueViewItem) {
   return item.item_key;
 }
 
-function rawReviewItemKey(item: ReviewQueueItem) {
+function rawReviewItemKey(item: LegacyReviewQueueItem) {
   if (item.source_queue_item_id) {
     return item.source_queue_item_id;
   }
@@ -615,7 +615,7 @@ function rawReviewItemKey(item: ReviewQueueItem) {
   return `${item.sub_id ?? 'draft'}-${item.field_path}-${String(item.raw_value)}`;
 }
 
-function rawReviewItemRuntimeKey(item: ReviewQueueItem) {
+function rawReviewItemRuntimeKey(item: LegacyReviewQueueItem) {
   const bundleId = item.synthetic_bundle_id || item.source_batch_id || '';
   const analysisRunId = item.analysis_run_id || item.source_analysis_run_id;
   const queueItemId = item.queue_item_id || item.source_queue_item_id;
