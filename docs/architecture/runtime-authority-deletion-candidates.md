@@ -52,12 +52,14 @@ import, and export ownership move to replacement artifact services.
 
 ### Wave 4: ValidationLog bridge retirement
 
-Status: direct link storage started; do not delete yet.
+Status: direct link storage started; do not delete yet. The canonical review
+queue read is promoted.
 
 - `database.models.ValidationLog`
 - `database.models.SubmissionAnalysisQueueLink`
 - `backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter`
-- `backend/services/review_queue_service.py:ValidationLog bridge projection`
+- `backend/services/review_queue_service.py:ValidationLog bridge writer`
+- `backend/services/review_queue_projection_service.py:ValidationLog legacy flat adapter`
 
 Delete only after review queue and X-resolution read direct runtime
 associations. `ReviewRuntimeContextService` now owns accepted-emission and
@@ -70,9 +72,7 @@ creation now reads review items directly. X-resolution packet reads now require
 stored snapshots instead of reconstructing legacy bridge payloads. Governance
 review queue runtime status overlay also resolves through
 `ReviewRuntimeContextService`, and `ReviewQueueProjectionService` can project
-direct runtime links from analysis runtime rows. The governance route still
-returns the legacy flat response, and legacy bridge status fields remain
-compatibility projection behind `ReviewQueueProjectionService`.
+direct runtime links from analysis runtime rows. The canonical governance review queue route returns the bridge-free read view; the projection-level legacy flat adapter is fixture/compatibility-only, and legacy bridge status fields remain isolated behind `ReviewQueueProjectionService`.
 ValidationLog deletion also waits until
 committed payload trace identity no longer depends on `validation_log_ids`.
 The target projection split is documented in
@@ -101,7 +101,8 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 | `DB-imported synthetic analysis projection bundles` | Analysis runtime-table rows imported from generated analysis artifacts under their manifest bundle id. | Preserves import verification, fixture replay, and migration audit evidence; this state is not live runtime authority and is not returned by `/api/analysis-runs` by default. | Delete or replace after replay/import/export ownership no longer needs DB-imported synthetic analysis projections; until then, keep them out of live reads except through an explicit bundle override. | `backend/tests/test_analysis_runtime_bundle_default.py`, `backend/tests/test_analysis_artifact_importer.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
 | `database.models.SubmissionAnalysisQueueLink` | Direct PCF submission/activity to analysis queue link storage behind `ReviewRuntimeContextService`. | Link-only consumers need direct association storage before `ValidationLog` can be retired. | Keep as the replacement association; do not expose it outside the context boundary. | `backend/tests/test_review_runtime_context_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter` | Anti-corruption boundary for link and trace review runtime context. | Accepted-emission eligibility, governance link consumers, and integrity review trace have moved behind this boundary; direct link storage is preferred, but legacy fallback still reads bridge rows. | Delete or rewrite the adapter after direct runtime association storage covers legacy data, committed payload trace compatibility, and legacy review item id compatibility are replaced. | `backend/tests/test_review_runtime_context_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
-| `backend/services/review_queue_service.py:ValidationLog bridge projection` | Legacy flat adapter for governance review queue projection. | Governance route still exposes bridge metadata for transition visibility; `ReviewQueueProjectionService` now owns the internal v1 shape and direct runtime-link projection source, but route-facing legacy payload and bridge status still come from `ValidationLog`. | Delete bridge projection after governance review queue reads direct runtime associations and compatibility payload/status without `ValidationLog`. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_review_queue_projection_service.py` |
+| `backend/services/review_queue_service.py:ValidationLog bridge writer` | Fixture and compatibility writer for legacy review queue rows. | PCF submission and seed/import compatibility paths still create `ValidationLog` rows while bridge consumers are being retired. | Delete after fixture/import paths no longer create `ValidationLog` rows or after a dedicated legacy writer owns that compatibility shape. | `backend/tests/test_pcf_analysis_runtime.py`, `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_review_queue_service.py` |
+| `backend/services/review_queue_projection_service.py:ValidationLog legacy flat adapter` | Projection-level legacy flat adapter for `ValidationLog` display payload and bridge status compatibility. | The canonical review queue route is bridge-free, but tests and explicit legacy compatibility still need the flat shape until legacy review-item id compatibility is retired. | Delete after legacy flat review-item compatibility no longer needs `ValidationLog.rfi_template_draft`, `ValidationLog.status`, or `ValidationLog.log_id` as adapter inputs. | `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_review_queue_projection_service.py` |
 | `database.models.ValidationLog` | Legacy bridge model between submissions and analysis runtime queue items. | Holds submission-to-analysis references, compatibility payload/status, fixture shape, and v1 committed payload legacy trace ids during transition. | Delete or rename after `Submission` and analysis runtime objects have direct stable associations, X-resolution no longer depends on bridge payloads, review queue projection has a replacement observation source, and committed payload trace identity no longer depends on `validation_log_ids`. | `backend/tests/test_pcf_analysis_runtime.py`, `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `SCHEMA_BOOTSTRAP_MODE=legacy` | Explicit opt-in for startup `create_all()` and `sync_schema()`. | Local or transitional deployments may still need legacy bootstrap while Alembic coverage is audited. | Delete after deployment scripts and CI run migrations out of process or default migrations startup consistently. | `backend/tests/test_schema_bootstrap_service.py` |
 

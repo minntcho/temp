@@ -12,7 +12,8 @@ REQUIRED_ENTRIES = {
     "DB-imported synthetic analysis projection bundles",
     "database.models.SubmissionAnalysisQueueLink",
     "backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter",
-    "backend/services/review_queue_service.py:ValidationLog bridge projection",
+    "backend/services/review_queue_service.py:ValidationLog bridge writer",
+    "backend/services/review_queue_projection_service.py:ValidationLog legacy flat adapter",
     "backend/services/x_resolution_service.py:ValidationLog bridge consumer",
     "database.models.ValidationLog",
     "SCHEMA_BOOTSTRAP_MODE=legacy",
@@ -43,7 +44,8 @@ RETIREMENT_WAVES = {
         "database.models.ValidationLog",
         "database.models.SubmissionAnalysisQueueLink",
         "backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter",
-        "backend/services/review_queue_service.py:ValidationLog bridge projection",
+        "backend/services/review_queue_service.py:ValidationLog bridge writer",
+        "backend/services/review_queue_projection_service.py:ValidationLog legacy flat adapter",
     },
     "### Wave 5: Legacy schema bootstrap removal": {
         "backend/database/connection.py:init_triggers",
@@ -158,6 +160,9 @@ def test_validation_log_wave_points_to_bridge_retirement_map():
     assert "`ReviewRuntimeContextService` now owns accepted-emission and" in wave_4_section
     assert "prefers `SubmissionAnalysisQueueLink`" in wave_4_section
     assert "X-resolution material tasks store packet input snapshots" in wave_4_section
+    assert "canonical governance review queue route returns the bridge-free read view" in wave_4_section
+    assert "projection-level legacy flat adapter is fixture/compatibility-only" in wave_4_section
+    assert "governance route still returns the legacy flat response" not in wave_4_section
     assert "`docs/architecture/validation-log-bridge-retirement.md`" in wave_4_section
     assert "`docs/architecture/review-runtime-context.md`" in wave_4_section
     assert "`docs/architecture/review-queue-projection-contract.md`" in wave_4_section

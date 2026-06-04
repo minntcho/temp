@@ -87,6 +87,19 @@ No live route, authority service, accepted-emission service, X Resolution servic
 
 Delete this registry when the projection-level legacy adapter and legacy review-item id compatibility route are retired.
 
+## ValidationLog direct model access registry
+
+This registry is the only non-test backend model import allowlist for `ValidationLog`.
+Adding another backend file that imports `ValidationLog` must update this table and the boundary test in the same PR.
+
+| File | Allowed reason | Delete trigger |
+|---|---|---|
+| `backend/services/review_queue_projection_service.py` | Owns the projection-level legacy flat adapter. It may read `rfi_template_draft` as display payload and `status` only under `legacy_bridge`. | Delete after legacy flat review-item compatibility no longer needs a `ValidationLog` payload/status adapter. |
+| `backend/services/review_queue_service.py` | Writes `ValidationLog` rows for current fixture and compatibility creation paths. The route-facing legacy flat facade is retired. | Delete after fixture/import paths no longer create `ValidationLog` rows. |
+| `backend/services/review_runtime_context_service.py` | Anti-corruption boundary for direct-link lookup, legacy row fallback, and legacy review-item id compatibility. | Delete or rewrite after direct runtime association storage covers legacy data, committed trace compatibility, and legacy review-item id compatibility. |
+| `backend/services/synthetic_seed_importer.py` | Imports legacy seed fixture rows that still contain `validation_logs` for bridge/display compatibility. | Delete after generated fixture contracts no longer create `ValidationLog` rows or after a dedicated legacy import adapter owns the shape. |
+| `backend/services/x_resolution_service.py` | Reads optional legacy log metadata only to preserve `XResolutionTask.validation_log_id` and legacy timestamp compatibility during task creation. It must not read `rfi_template_draft` or `status` as packet authority. | Delete after `XResolutionTask.validation_log_id` response compatibility is intentionally retired. |
+
 ## Link-Only Consumers
 
 Governance approval, accepted-emission eligibility, integrity commit payloads,

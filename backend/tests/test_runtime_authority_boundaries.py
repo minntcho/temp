@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -29,6 +30,13 @@ ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
 }
 ALLOWED_VALIDATION_LOG_STATUS_FILES = {
     "backend/services/review_queue_projection_service.py",
+}
+ALLOWED_VALIDATION_LOG_MODEL_IMPORT_FILES = {
+    "backend/services/review_queue_projection_service.py",
+    "backend/services/review_queue_service.py",
+    "backend/services/review_runtime_context_service.py",
+    "backend/services/synthetic_seed_importer.py",
+    "backend/services/x_resolution_service.py",
 }
 ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES = {
     "backend/services/analysis_runtime_service.py",
@@ -98,6 +106,29 @@ def test_review_queue_projection_from_validation_log_has_no_direct_backend_calle
     assert offenders == []
 
 
+def test_validation_log_model_imports_have_explicit_owner_allowlist():
+    offenders = []
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith(("backend/tests/", "backend/alembic/")):
+            continue
+        if rel_path == "backend/database/models.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel_path)
+        imports_validation_log = any(
+            isinstance(node, ast.ImportFrom)
+            and node.module == "database.models"
+            and any(alias.name == "ValidationLog" for alias in node.names)
+            for node in ast.walk(tree)
+        )
+        if not imports_validation_log:
+            continue
+        if rel_path not in ALLOWED_VALIDATION_LOG_MODEL_IMPORT_FILES:
+            offenders.append(rel_path)
+
+    assert offenders == []
+
+
 def test_validation_log_bridge_retirement_doc_lists_legacy_adapter_allowed_consumers():
     text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
 
@@ -108,6 +139,24 @@ def test_validation_log_bridge_retirement_doc_lists_legacy_adapter_allowed_consu
         "`ReviewQueueProjectionService.legacy_flat_from_validation_log()`",
         "No live route, authority service, accepted-emission service, X Resolution service, or frontend component may call these adapters.",
         "Delete this registry when the projection-level legacy adapter and legacy review-item id compatibility route are retired.",
+    }
+    missing = sorted(entry for entry in expected_entries if entry not in text)
+
+    assert missing == []
+
+
+def test_validation_log_bridge_retirement_doc_lists_direct_model_access_registry():
+    text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
+
+    expected_entries = {
+        "ValidationLog direct model access registry",
+        "This registry is the only non-test backend model import allowlist for `ValidationLog`.",
+        "Adding another backend file that imports `ValidationLog` must update this table and the boundary test in the same PR.",
+        "backend/services/review_queue_projection_service.py",
+        "backend/services/review_queue_service.py",
+        "backend/services/review_runtime_context_service.py",
+        "backend/services/synthetic_seed_importer.py",
+        "backend/services/x_resolution_service.py",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)
 
