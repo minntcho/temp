@@ -61,7 +61,7 @@ be retired.
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
 | `backend/services/review_queue_projection_service.py` | projection contract owner | Builds the internal v1 projection shape, separates `runtime_status` from `legacy_bridge`, can project direct `ReviewRuntimeLink` rows through analysis runtime data, and adapts back to the legacy flat response. | Canonical route consumers are cut over to the bridge-free read view; remaining blocker is deleting or replacing internal legacy flat adapter dependencies. |
-| `backend/services/review_queue_service.py` | bridge writer and legacy route adapter | Creates `ValidationLog` rows and delegates legacy flat response assembly to `ReviewQueueProjectionService`. | Delete `legacy_flat_from_validation_log()` after routes or consumers use the projection contract directly. |
+| `backend/services/review_queue_service.py` | bridge writer | Creates `ValidationLog` rows for fixture and compatibility paths. The legacy flat facade is retired. | Delete the bridge writer after fixture/import paths no longer create `ValidationLog` rows. |
 | `backend/services/x_resolution_service.py` | retired payload consumer | Material task creation reads runtime `review_items` directly, packet reads require `input_snapshot_json`, and `validation_log_id` is compatibility metadata only. | Keep `validation_log_id` nullable until task/list response compatibility is intentionally changed. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads; the legacy route's replacement header reuses the read-view canonical comparison URL helper. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
 | `backend/services/governance_service.py` | link-only consumer | Uses `ReviewRuntimeContextService` to find linked queue items for a submission, then reads runtime review state. | Move the context service from legacy bridge lookup to direct runtime association storage. |
@@ -76,16 +76,16 @@ The remaining Review Queue legacy flat adapters are compatibility surfaces, not
 runtime authority readers. Their allowed consumers are intentionally narrower
 than the broader `ValidationLog` bridge taxonomy above.
 
+Legacy flat `ReviewQueueService` facade is retired.
+
 | Adapter | Allowed consumer | Delete trigger |
 |---|---|---|
-| `ReviewQueueService.list_legacy_review_items()` | Tests, fixture compatibility, and explicit legacy adapter verification only. No non-test backend caller is allowed. | Delete when no compatibility route, fixture, or manual inspection path needs the legacy flat list shape. |
-| `ReviewQueueService.legacy_flat_from_validation_log()` | Tests and explicit compatibility verification only. No non-test backend caller is allowed. | Delete when legacy review-item id compatibility no longer needs a flat adapter. |
 | `ReviewQueueProjectionService.from_validation_log()` | Internal implementation detail of `ReviewQueueProjectionService.legacy_flat_from_validation_log()`. No direct backend caller is allowed. | Delete with the projection-level legacy adapter. |
-| `ReviewQueueProjectionService.legacy_flat_from_validation_log()` | `ReviewQueueService.legacy_flat_from_validation_log()` is the only non-test backend facade. | Delete when the service facade is removed. |
+| `ReviewQueueProjectionService.legacy_flat_from_validation_log()` | Tests, fixture compatibility, and explicit legacy adapter verification only. No non-test backend caller is allowed. | Delete when legacy review-item id compatibility no longer needs a flat adapter. |
 
 No live route, authority service, accepted-emission service, X Resolution service, or frontend component may call these adapters.
 
-Delete this registry when the legacy flat adapter and legacy review-item id compatibility route are retired.
+Delete this registry when the projection-level legacy adapter and legacy review-item id compatibility route are retired.
 
 ## Link-Only Consumers
 
@@ -154,7 +154,7 @@ Allowed use:
 
 ```text
 ValidationLog.status
--> ReviewQueueService.legacy_flat_from_validation_log()
+-> ReviewQueueProjectionService.legacy_flat_from_validation_log()
 -> bridge_status / queue_status compatibility fields
 ```
 
@@ -217,17 +217,18 @@ Wave 4 should split into small implementation PRs:
    under `legacy_bridge`.
 6. Add an X-resolution packet input snapshot or runtime packet source. Done for
    material task packet reads with `XResolutionTask.input_snapshot_json`.
-7. Move X-resolution task creation off
-   `ReviewQueueService.legacy_flat_from_validation_log()`. Done for PCF runtime
-   material tasks.
-8. Remove the X-resolution packet fallback to
-   `ReviewQueueService.legacy_flat_from_validation_log()`. Done.
+7. Move X-resolution task creation off the legacy flat projection adapter. Done
+   for PCF runtime material tasks.
+8. Remove the X-resolution packet fallback to the legacy flat projection
+   adapter. Done.
 9. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`. Started for runtime status
    overlay, internal `ReviewQueueProjectionService`, and direct runtime-link
    projection. Done for the route-facing review queue response:
    `/api/governance/review-queue` now returns the bridge-free read view, and
-   the legacy flat adapter is no longer the canonical route contract.
+   the legacy flat adapter is no longer the canonical route contract. The
+   `ReviewQueueService` legacy flat facade is retired; the projection-level
+   adapter remains fixture/compatibility-only.
 10. Define committed payload trace identity replacement before removing
    `review_trace.validation_log_ids`.
 11. Retire fixture/import paths that still create `ValidationLog`.

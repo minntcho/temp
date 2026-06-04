@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from database.connection import Base
 from database.models import ActivityData, Company, Product, Site, Submission, ValidationLog
+from services.review_queue_projection_service import ReviewQueueProjectionService
 from services.review_queue_service import ReviewQueueService
 from services.synthetic_artifact_importer import resolve_db_seed_artifact_paths
 from services.synthetic_seed_importer import import_synthetic_seed_artifacts, import_synthetic_seed_run
@@ -55,7 +56,7 @@ def test_import_synthetic_seed_run_loads_db_seed_contract():
         payload = json.loads(log.rfi_template_draft)
         assert payload["decision"] == "evidence_required"
 
-        review_item = ReviewQueueService.legacy_flat_from_validation_log(log)
+        review_item = ReviewQueueProjectionService.legacy_flat_from_validation_log(log)
         assert review_item["decision"] == "evidence_required"
         assert review_item["field_path"] == "activity_data.raw_input"
 

@@ -22,7 +22,7 @@ from database.models import (
     XResolutionTask,
 )
 from services.pcf_submission_command_service import PcfSubmissionCommandService
-from services.review_queue_service import ReviewQueueService
+from services.review_queue_projection_service import ReviewQueueProjectionService
 
 
 def test_pcf_submission_command_service_creates_submission_runtime_bridge_and_x_task():
@@ -61,7 +61,7 @@ def test_pcf_submission_command_service_creates_x_task_without_bridge_projection
         raise AssertionError("PCF runtime X-resolution creation must use review items directly")
 
     monkeypatch.setattr(
-        ReviewQueueService,
+        ReviewQueueProjectionService,
         "legacy_flat_from_validation_log",
         fail_legacy_flat_from_validation_log,
     )

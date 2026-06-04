@@ -72,9 +72,3 @@ def test_validation_log_preserves_analysis_runtime_bridge_keys():
     assert log.analysis_run_id == "AR-0002"
     assert log.queue_item_id == "RQ-0005"
     assert log.synthetic_bundle_id == "anomaly_mvp_v1_seed_1"
-
-    restored = ReviewQueueService.legacy_flat_from_validation_log(log)
-
-    assert restored["analysis_run_id"] == "AR-0002"
-    assert restored["queue_item_id"] == "RQ-0005"
-    assert restored["synthetic_bundle_id"] == "anomaly_mvp_v1_seed_1"

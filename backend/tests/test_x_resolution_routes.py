@@ -19,6 +19,7 @@ from database.models import ActivityData, Submission, ValidationLog, XResolution
 from main import app
 from routes.auth import get_current_user
 from services.analysis_runtime_service import AnalysisRuntimeService
+from services.review_queue_projection_service import ReviewQueueProjectionService
 from services.review_queue_service import ReviewQueueService
 from services.x_resolution_service import (
     X_RESOLUTION_INPUT_SNAPSHOT_SCHEMA_VERSION,
@@ -178,7 +179,7 @@ def test_material_x_resolution_task_creation_uses_review_items_without_bridge_pr
         raise AssertionError("runtime X-resolution task creation must not read bridge payload")
 
     monkeypatch.setattr(
-        ReviewQueueService,
+        ReviewQueueProjectionService,
         "legacy_flat_from_validation_log",
         fail_legacy_flat_from_validation_log,
     )

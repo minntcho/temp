@@ -15,8 +15,8 @@ The goal is to separate these concerns before retiring `ValidationLog`:
 
 ## Why This Exists
 
-`ReviewQueueService.legacy_flat_from_validation_log()` combines several jobs in
-one flat compatibility dictionary:
+The retired `ReviewQueueService` legacy flat facade used to combine several
+jobs in one flat compatibility dictionary:
 
 - reads display payload from `ValidationLog.rfi_template_draft`;
 - exposes `ValidationLog.log_id` as `review_item_id`;
@@ -86,10 +86,11 @@ The canonical route now returns the bridge-free read view assembled from direct
 `ReviewRuntimeLink` and analysis runtime rows. `ReviewQueueProjectionService`
 still owns the internal projection shape and legacy flat adapter, but that
 adapter is no longer the route-facing review queue contract.
-Bulk reads of that adapter must stay explicitly named as
-`ReviewQueueService.legacy_flat_from_validation_log()` and
-`ReviewQueueService.list_legacy_review_items()` so fixture and compatibility
-tests do not look like runtime-authority readers.
+The legacy flat `ReviewQueueService` facade methods are retired. Fixture and
+compatibility tests that still need the flat bridge shape call the
+projection-level legacy adapter,
+`ReviewQueueProjectionService.legacy_flat_from_validation_log()`, directly, and
+no non-test backend caller may use that adapter.
 
 ## External Review Queue Read View
 
@@ -197,8 +198,7 @@ observation source before the legacy review payload responsibility can retire.
 2. Add `ReviewQueueProjectionService` that builds a v1 projection internally
    while preserving the current route response through a legacy flat adapter.
    Done.
-3. Move `ReviewQueueService.legacy_flat_from_validation_log()` transformation
-   logic into the projection service. Done.
+3. Move the legacy flat transformation logic into the projection service. Done.
 4. Add tests that runtime status is read from the v1 `runtime_status` section
    and legacy bridge state is isolated under `legacy_bridge`. Started.
 5. Add runtime-link projection assembly from `ReviewRuntimeLink` plus
@@ -208,7 +208,7 @@ observation source before the legacy review payload responsibility can retire.
 7. Replace legacy display payload source with projection snapshot or runtime
    observation source for route-facing consumers. Started with runtime initial
    result projection.
-8. Retire `ReviewQueueService.legacy_flat_from_validation_log()`.
+8. Retire the `ReviewQueueService` legacy flat facade. Done.
 9. Revisit `ValidationLog` deletion only after fixture/import, legacy id
    compatibility, committed payload trace ids, and observation source
    replacement are retired or explicitly replaced.

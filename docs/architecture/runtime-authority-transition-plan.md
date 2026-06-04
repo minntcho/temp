@@ -188,7 +188,7 @@ Current allowed external direct bridge projection consumer:
 None. X-resolution task creation reads runtime review items directly, and packet
 reads require stored `XResolutionTask.input_snapshot_json`.
 
-New runtime authority consumers must not call `ReviewQueueService.legacy_flat_from_validation_log()` directly.
+New runtime authority consumers must not call the legacy flat projection adapter directly.
 
 Current link-only context boundary:
 

@@ -6,8 +6,6 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from database.models import ValidationLog
-from services.review_queue_projection_service import ReviewQueueProjectionService
-from services.review_runtime_context_service import ReviewRuntimeLink
 
 
 class ReviewQueueService:
@@ -101,11 +99,6 @@ class ReviewQueueService:
             db.add(log)
         return logs
 
-    @classmethod
-    def list_legacy_review_items(cls, db: Session) -> list[dict[str, Any]]:
-        logs = db.query(ValidationLog).order_by(ValidationLog.created_at.desc()).all()
-        return [cls.legacy_flat_from_validation_log(log, db=db) for log in logs]
-
     @staticmethod
     def to_validation_log(sub_id: int, review_item: dict[str, Any]) -> ValidationLog:
         raw_value = str(review_item.get("raw_value", ""))
@@ -119,18 +112,6 @@ class ReviewQueueService:
             synthetic_bundle_id=review_item.get("synthetic_bundle_id"),
             analysis_run_id=review_item.get("analysis_run_id"),
             queue_item_id=review_item.get("queue_item_id"),
-        )
-
-    @staticmethod
-    def legacy_flat_from_validation_log(
-        log: ValidationLog,
-        db: Session | None = None,
-        runtime_link: ReviewRuntimeLink | None = None,
-    ) -> dict[str, Any]:
-        return ReviewQueueProjectionService.legacy_flat_from_validation_log(
-            log,
-            db=db,
-            runtime_link=runtime_link,
         )
 
     @classmethod

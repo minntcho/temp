@@ -19,8 +19,8 @@ REVIEW_TRACE_IDENTITY_PLAN_DOC = (
     / "2026-06-03-review-trace-identity-contract.md"
 )
 
-# review_queue_service.py owns ReviewQueueService.legacy_flat_from_validation_log();
-# non-test backend callers must not depend on that bridge projection API.
+# Legacy flat review queue projection is now fixture/compatibility-only.
+# Non-test backend callers must not depend on that bridge projection API.
 ALLOWED_VALIDATION_LOG_BRIDGE_CONSUMERS: set[str] = set()
 ALLOWED_VALIDATION_LOG_PAYLOAD_FILES = {
     "backend/services/review_queue_projection_service.py",
@@ -35,9 +35,7 @@ ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES = {
     "backend/services/review_context_artifact_importer.py",
     "backend/services/review_runtime_context_service.py",
 }
-ALLOWED_REVIEW_QUEUE_PROJECTION_LEGACY_ADAPTER_CALLERS = {
-    "backend/services/review_queue_service.py",
-}
+ALLOWED_REVIEW_QUEUE_PROJECTION_LEGACY_ADAPTER_CALLERS: set[str] = set()
 
 
 def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
@@ -68,7 +66,7 @@ def test_review_queue_legacy_bulk_adapter_has_no_live_backend_callers():
     assert offenders == []
 
 
-def test_review_queue_projection_legacy_adapter_stays_behind_service_facade():
+def test_review_queue_projection_legacy_adapter_has_no_live_backend_callers():
     offenders = []
     for path in (REPO_ROOT / "backend").rglob("*.py"):
         rel_path = path.relative_to(REPO_ROOT).as_posix()
@@ -105,12 +103,11 @@ def test_validation_log_bridge_retirement_doc_lists_legacy_adapter_allowed_consu
 
     expected_entries = {
         "Legacy adapter allowed consumer registry",
-        "`ReviewQueueService.list_legacy_review_items()`",
-        "`ReviewQueueService.legacy_flat_from_validation_log()`",
+        "Legacy flat `ReviewQueueService` facade is retired.",
         "`ReviewQueueProjectionService.from_validation_log()`",
         "`ReviewQueueProjectionService.legacy_flat_from_validation_log()`",
         "No live route, authority service, accepted-emission service, X Resolution service, or frontend component may call these adapters.",
-        "Delete this registry when the legacy flat adapter and legacy review-item id compatibility route are retired.",
+        "Delete this registry when the projection-level legacy adapter and legacy review-item id compatibility route are retired.",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)
 
@@ -219,26 +216,28 @@ def test_review_queue_runtime_projection_uses_review_runtime_context_boundary():
         REPO_ROOT / "backend" / "services" / "review_queue_projection_service.py"
     ).read_text(encoding="utf-8")
 
-    assert "ReviewQueueProjectionService.legacy_flat_from_validation_log" in queue_service_text
+    assert "ReviewQueueProjectionService.legacy_flat_from_validation_log" not in queue_service_text
     assert "ReviewRuntimeContextService.get_legacy_review_item_context" in projection_service_text
+    assert "def legacy_flat_from_validation_log(" in projection_service_text
     assert "ReviewRuntimeLink" in projection_service_text
     assert "bundle_id=runtime_link.synthetic_bundle_id" in projection_service_text
     assert "_runtime_review_projection(db, log)" not in queue_service_text
     assert "_runtime_review_projection(db, log)" not in projection_service_text
 
 
-def test_review_queue_legacy_flat_list_adapter_is_explicitly_named():
+def test_review_queue_service_legacy_flat_facade_is_retired():
     queue_service_text = (REPO_ROOT / "backend" / "services" / "review_queue_service.py").read_text(
         encoding="utf-8"
     )
     projection_contract_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
 
-    assert "def legacy_flat_from_validation_log(" in queue_service_text
+    assert "def legacy_flat_from_validation_log(" not in queue_service_text
     assert "def from_validation_log(" not in queue_service_text
-    assert "def list_legacy_review_items(" in queue_service_text
+    assert "def list_legacy_review_items(" not in queue_service_text
     assert "def list_review_items(" not in queue_service_text
-    assert "`ReviewQueueService.legacy_flat_from_validation_log()`" in projection_contract_text
-    assert "`ReviewQueueService.list_legacy_review_items()`" in projection_contract_text
+    assert "`ReviewQueueService.legacy_flat_from_validation_log()`" not in projection_contract_text
+    assert "`ReviewQueueService.list_legacy_review_items()`" not in projection_contract_text
+    assert "`ReviewQueueProjectionService.legacy_flat_from_validation_log()`" in projection_contract_text
 
 
 def test_integrity_review_trace_uses_review_runtime_context_boundary():

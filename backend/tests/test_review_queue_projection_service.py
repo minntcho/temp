@@ -16,7 +16,6 @@ from services.review_queue_projection_service import (
     REVIEW_QUEUE_PROJECTION_SCHEMA_VERSION,
     ReviewQueueProjectionService,
 )
-from services.review_queue_service import ReviewQueueService
 from services.review_runtime_context_service import ReviewRuntimeLink
 
 
@@ -96,7 +95,7 @@ def test_review_queue_projection_separates_runtime_and_legacy_sections():
     }
 
 
-def test_review_queue_service_keeps_legacy_flat_response_through_projection_adapter():
+def test_review_queue_projection_keeps_legacy_flat_response_for_compatibility():
     review_item = {
         "field_path": "activity_data.total_power",
         "raw_value": 12000,
@@ -120,7 +119,7 @@ def test_review_queue_service_keeps_legacy_flat_response_through_projection_adap
         queue_item_id="RQ-0005",
     )
 
-    restored = ReviewQueueService.legacy_flat_from_validation_log(log)
+    restored = ReviewQueueProjectionService.legacy_flat_from_validation_log(log)
 
     assert restored["review_item_id"] == 456
     assert restored["sub_id"] == 20

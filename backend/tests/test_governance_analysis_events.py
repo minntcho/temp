@@ -44,6 +44,7 @@ from services.integrity_commit_service import (
     canonical_json,
     verify_stored_snapshot_integrity,
 )
+from services.review_queue_projection_service import ReviewQueueProjectionService
 from services.review_queue_service import ReviewQueueService
 from services.review_runtime_context_service import ReviewRuntimeContextService
 
@@ -480,7 +481,10 @@ def test_validation_log_status_does_not_override_review_event_projection():
     service = AnalysisDbReadService(session, bundle_id="pcf_runtime")
     queue_item = service.get_review_queue_item(material_link.analysis_run_id, material_link.queue_item_id)
 
-    assert ReviewQueueService.legacy_flat_from_validation_log(validation_log)["queue_status"] == "RFI_PENDING"
+    assert (
+        ReviewQueueProjectionService.legacy_flat_from_validation_log(validation_log)["queue_status"]
+        == "RFI_PENDING"
+    )
     assert queue_item["review_status"] == "HUMAN_CONFIRMED"
     assert queue_item["resolution_status"] == "RESOLVED"
 
@@ -497,7 +501,7 @@ def test_legacy_review_queue_adapter_labels_validation_log_status_as_bridge_stat
     validation_log = session.query(ValidationLog).filter_by(queue_item_id=material_link.queue_item_id).one()
     validation_log.status = "RFI_PENDING"
     session.commit()
-    items = ReviewQueueService.list_legacy_review_items(session)
+    items = legacy_flat_review_items(session)
 
     item = next(row for row in items if row["queue_item_id"] == material_link.queue_item_id)
     assert item["bridge_status"] == "RFI_PENDING"
@@ -625,7 +629,7 @@ def test_legacy_review_queue_adapter_keeps_closed_bridge_status_separate_from_ru
     validation_log.status = "CLOSED"
     session.commit()
 
-    items = ReviewQueueService.list_legacy_review_items(session)
+    items = legacy_flat_review_items(session)
 
     item = next(row for row in items if row["queue_item_id"] == material_link.queue_item_id)
     assert item["queue_status"] == "CLOSED"
@@ -655,7 +659,7 @@ def test_legacy_review_queue_adapter_uses_review_runtime_context_boundary(monkey
         "get_legacy_review_item_context",
         tracking_get_context,
     )
-    ReviewQueueService.list_legacy_review_items(session)
+    legacy_flat_review_items(session)
 
     assert sorted(calls) == validation_log_ids
 
@@ -941,6 +945,14 @@ def runtime_links_for_submission(session, submission):
         .order_by(SubmissionAnalysisQueueLink.link_id)
         .all()
     )
+
+
+def legacy_flat_review_items(session):
+    logs = session.query(ValidationLog).order_by(ValidationLog.created_at.desc()).all()
+    return [
+        ReviewQueueProjectionService.legacy_flat_from_validation_log(log, db=session)
+        for log in logs
+    ]
 
 
 def applied_results_for_links(session, links):
