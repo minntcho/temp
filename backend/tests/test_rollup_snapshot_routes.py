@@ -247,6 +247,21 @@ def test_approve_route_rejects_invalid_transition():
 
     assert response.status_code == 409
     assert "APPROVED" in response.json()["detail"]
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "DRAFT"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.approve")
+        .count()
+        == 0
+    )
+    assert_command_guard_decision_attempt(
+        session,
+        action="rollup_snapshot.approve",
+        snapshot_id=snapshot["snapshot_id"],
+        deny_reason="invalid_status_transition",
+        request_path=f"/api/rollup-snapshots/{snapshot['snapshot_id']}/approve",
+    )
 
 
 def test_approve_route_rejects_supplier_tier_user_with_decision_attempt():
@@ -1046,6 +1061,21 @@ def test_retract_route_rejects_invalid_transition():
 
     assert response.status_code == 409
     assert "RETRACTED" in response.json()["detail"]
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "APPROVED"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.retract")
+        .count()
+        == 0
+    )
+    assert_command_guard_decision_attempt(
+        session,
+        action="rollup_snapshot.retract",
+        snapshot_id=snapshot["snapshot_id"],
+        deny_reason="invalid_status_transition",
+        request_path=f"/api/rollup-snapshots/{snapshot['snapshot_id']}/retract",
+    )
 
 
 def test_retract_route_rejects_blank_reason():
@@ -1200,6 +1230,19 @@ def test_supersede_route_rejects_non_published_replacement():
     assert "replacement rollup snapshot" in response.json()["detail"]
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == original["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.supersede")
+        .count()
+        == 0
+    )
+    assert_command_guard_decision_attempt(
+        session,
+        action="rollup_snapshot.supersede",
+        snapshot_id=original["snapshot_id"],
+        deny_reason="replacement_snapshot_not_publishable",
+        request_path=f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+    )
 
 
 def test_supersede_route_rejects_missing_replacement():
@@ -1415,6 +1458,28 @@ def assert_authz_decision_attempt(session, *, action: str, snapshot_id: str, req
     assert attempt.outcome == "DENY"
     assert attempt.deny_stage == "AUTHZ"
     assert attempt.deny_reason == "missing_required_action"
+    assert attempt.request_path == request_path
+    assert attempt.request_method == "POST"
+
+
+def assert_command_guard_decision_attempt(
+    session,
+    *,
+    action: str,
+    snapshot_id: str,
+    deny_reason: str,
+    request_path: str,
+) -> None:
+    attempt = session.query(db_models.DecisionAttempt).one()
+    assert_runtime_id(attempt.decision_attempt_id, "DA")
+    assert attempt.action == action
+    assert attempt.subject_type == "RollupSnapshot"
+    assert attempt.subject_id == snapshot_id
+    assert attempt.actor_user_id == "buyer-admin@local"
+    assert attempt.actor_company_id == 1
+    assert attempt.outcome == "DENY"
+    assert attempt.deny_stage == "COMMAND_GUARD"
+    assert attempt.deny_reason == deny_reason
     assert attempt.request_path == request_path
     assert attempt.request_method == "POST"
 

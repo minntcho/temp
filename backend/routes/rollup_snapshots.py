@@ -147,6 +147,7 @@ def mark_rollup_snapshot_ready_for_review(
 def approve_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotStatusChange,
+    http_request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_APPROVE)),
 ):
@@ -161,6 +162,14 @@ def approve_rollup_snapshot(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidRollupSnapshotTransition as exc:
+        _record_rollup_command_guard_attempt(
+            db,
+            snapshot_id,
+            current_user,
+            http_request,
+            action=Action.ROLLUP_SNAPSHOT_APPROVE,
+            deny_reason=_rollup_command_guard_reason(Action.ROLLUP_SNAPSHOT_APPROVE, str(exc)),
+        )
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"status": "success", "data": snapshot}
@@ -185,27 +194,36 @@ def publish_rollup_snapshot(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidRollupSnapshotTransition as exc:
-        _record_publish_command_guard_attempt(db, snapshot_id, current_user, http_request, exc)
+        _record_rollup_command_guard_attempt(
+            db,
+            snapshot_id,
+            current_user,
+            http_request,
+            action=Action.ROLLUP_SNAPSHOT_PUBLISH,
+            deny_reason=_rollup_command_guard_reason(Action.ROLLUP_SNAPSHOT_PUBLISH, str(exc)),
+        )
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"status": "success", "data": snapshot}
 
 
-def _record_publish_command_guard_attempt(
+def _record_rollup_command_guard_attempt(
     db: Session,
     snapshot_id: str,
     current_user: User,
     request: Request,
-    exc: InvalidRollupSnapshotTransition,
+    *,
+    action: Action,
+    deny_reason: str,
 ) -> None:
     try:
         DecisionAttemptService.record_command_guard_denied_attempt(
             db,
-            action=Action.ROLLUP_SNAPSHOT_PUBLISH.value,
+            action=action.value,
             subject_type="RollupSnapshot",
             subject_id=snapshot_id,
             actor=current_user,
-            deny_reason=_rollup_publish_command_guard_reason(str(exc)),
+            deny_reason=deny_reason,
             request_path=request.url.path,
             request_method=request.method,
         )
@@ -214,9 +232,14 @@ def _record_publish_command_guard_attempt(
         db.rollback()
 
 
-def _rollup_publish_command_guard_reason(message: str) -> str:
-    if message.startswith("accepted emissions are no longer publishable"):
+def _rollup_command_guard_reason(action: Action, message: str) -> str:
+    if (
+        action == Action.ROLLUP_SNAPSHOT_PUBLISH
+        and message.startswith("accepted emissions are no longer publishable")
+    ):
         return "source_emission_not_publishable"
+    if action == Action.ROLLUP_SNAPSHOT_SUPERSEDE and "must be PUBLISHED" in message:
+        return "replacement_snapshot_not_publishable"
     if "cannot transition from" in message:
         return "invalid_status_transition"
     return "command_guard_rejected"
@@ -268,6 +291,7 @@ def list_rollup_snapshot_decision_attempts(
 def retract_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotRetraction,
+    http_request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_RETRACT)),
 ):
@@ -283,6 +307,14 @@ def retract_rollup_snapshot(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidRollupSnapshotTransition as exc:
+        _record_rollup_command_guard_attempt(
+            db,
+            snapshot_id,
+            current_user,
+            http_request,
+            action=Action.ROLLUP_SNAPSHOT_RETRACT,
+            deny_reason=_rollup_command_guard_reason(Action.ROLLUP_SNAPSHOT_RETRACT, str(exc)),
+        )
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -294,6 +326,7 @@ def retract_rollup_snapshot(
 def supersede_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotSupersede,
+    http_request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_SUPERSEDE)),
 ):
@@ -310,6 +343,14 @@ def supersede_rollup_snapshot(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidRollupSnapshotTransition as exc:
+        _record_rollup_command_guard_attempt(
+            db,
+            snapshot_id,
+            current_user,
+            http_request,
+            action=Action.ROLLUP_SNAPSHOT_SUPERSEDE,
+            deny_reason=_rollup_command_guard_reason(Action.ROLLUP_SNAPSHOT_SUPERSEDE, str(exc)),
+        )
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
