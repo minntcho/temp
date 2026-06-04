@@ -9,7 +9,7 @@ from typing import Any
 class AnomalyArtifactService:
     def __init__(self, run_dir: Path) -> None:
         self.run_dir = run_dir
-        self.evaluation_dir = run_dir / "evaluation"
+        self.evaluation_dir = self._csv_dir("evaluation")
 
     @classmethod
     def from_environment(cls) -> "AnomalyArtifactService":
@@ -92,3 +92,10 @@ class AnomalyArtifactService:
 
         with path.open(encoding="utf-8", newline="") as f:
             return list(csv.DictReader(f))
+
+    def _csv_dir(self, section: str) -> Path:
+        preferred = self.run_dir / "exports" / section
+        legacy = self.run_dir / section
+        if preferred.exists() or not legacy.exists():
+            return preferred
+        return legacy

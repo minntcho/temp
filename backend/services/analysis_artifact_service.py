@@ -34,7 +34,7 @@ APPLIED_RESULT_HEADERS = [
 class AnalysisArtifactService:
     def __init__(self, run_dir: Path) -> None:
         self.run_dir = run_dir
-        self.analysis_dir = run_dir / "analysis"
+        self.analysis_dir = self._csv_dir("analysis")
 
     @classmethod
     def from_environment(cls) -> "AnalysisArtifactService":
@@ -207,6 +207,13 @@ class AnalysisArtifactService:
             if needs_header:
                 writer.writeheader()
             writer.writerow(row)
+
+    def _csv_dir(self, section: str) -> Path:
+        preferred = self.run_dir / "exports" / section
+        legacy = self.run_dir / section
+        if preferred.exists() or not legacy.exists():
+            return preferred
+        return legacy
 
     def _latest_review_events_by_queue_item(self, analysis_run_id: str) -> dict[str, dict[str, str]]:
         latest_events: dict[str, dict[str, str]] = {}
