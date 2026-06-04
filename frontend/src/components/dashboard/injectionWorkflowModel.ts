@@ -1,5 +1,5 @@
 import type { AnomalyCandidate } from './anomalyReviewModel';
-import type { AnalysisComparison, LegacyReviewQueueItem, ReviewCandidate } from './reviewQueueModel';
+import type { AnalysisComparison, ReviewCandidate, ReviewQueueViewItem } from './reviewQueueModel';
 
 export interface EmissionDeltaReason {
   queue_item_id: string;
@@ -603,8 +603,9 @@ function findInjectedQueueRow(state: InjectionWorkflowState, queueItemId: string
 function toInjectedReviewQueueItem(
   batch: InjectionBatchRun,
   row: InjectionReviewQueueRow,
-): LegacyReviewQueueItem {
+): ReviewQueueViewItem {
   return {
+    item_key: row.queue_item_id,
     source_queue_item_id: row.queue_item_id,
     source_analysis_run_id: batch.analysis_run_id,
     source_batch_id: batch.batch_id,
@@ -620,7 +621,12 @@ function toInjectedReviewQueueItem(
     confidence: confidenceForStatus(row.auto_status),
     ai_status: 'not_run',
     admin_action: adminActionForRow(row),
-    queue_status: 'OPEN',
+    status: {},
+    runtime_ref: {
+      synthetic_bundle_id: batch.batch_id,
+      analysis_run_id: batch.analysis_run_id,
+      queue_item_id: row.queue_item_id,
+    },
     created_at: `${batch.period}-28T00:00:00`,
   };
 }
@@ -870,7 +876,7 @@ export function buildInjectionReviewQueueRows(
 
 export function buildInjectedReviewQueueItems(
   state: InjectionWorkflowState,
-): LegacyReviewQueueItem[] {
+): ReviewQueueViewItem[] {
   return state.appliedBatches.flatMap((batch) =>
     batch.queue_rows.map((row) => toInjectedReviewQueueItem(batch, row)),
   );

@@ -14,6 +14,14 @@ const sourcePath = path.join(
 );
 
 const source = fs.readFileSync(sourcePath, 'utf8');
+const dashboardPageSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'app', 'dashboard', 'page.tsx'),
+  'utf8',
+);
+
+assert.doesNotMatch(source, /\bLegacyReviewQueueItem\b/);
+assert.doesNotMatch(dashboardPageSource, /\btoLegacyReviewQueueViewItem\b/);
+
 const transpiled = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.CommonJS,
@@ -83,8 +91,13 @@ assert(!firstQueueRows.some((row) => row.effect_type === 'normal_monthly_submiss
 
 const firstProjectedReviewItems = buildInjectedReviewQueueItems(firstState);
 assert.equal(firstProjectedReviewItems.length, 3);
+assert.equal(firstProjectedReviewItems[0].item_key, 'RQ-0005');
 assert.equal(firstProjectedReviewItems[0].source_queue_item_id, 'RQ-0005');
 assert.equal(firstProjectedReviewItems[0].source_analysis_run_id, 'AR-0002');
+assert.equal(firstProjectedReviewItems[0].runtime_ref.synthetic_bundle_id, 'IB-202606-0042');
+assert.equal(firstProjectedReviewItems[0].runtime_ref.analysis_run_id, 'AR-0002');
+assert.equal(firstProjectedReviewItems[0].runtime_ref.queue_item_id, 'RQ-0005');
+assert.equal(Object.hasOwn(firstProjectedReviewItems[0], 'queue_status'), false);
 assert.equal(firstProjectedReviewItems[0].engine, 'analysis_run_projection');
 assert.equal(firstProjectedReviewItems[0].decision, 'evidence_required');
 assert.equal(firstProjectedReviewItems[1].decision, 'numeric_outlier');

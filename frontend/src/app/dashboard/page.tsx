@@ -32,7 +32,6 @@ import {
   AgentDraft,
   ReviewQueueViewItem,
   getReviewItemKey,
-  toLegacyReviewQueueViewItem,
 } from '@/components/dashboard/reviewQueueModel';
 import {
   INITIAL_INJECTION_WORKFLOW_STATE,
@@ -69,7 +68,7 @@ export default function DashboardPage() {
     [injectedReviewEvents],
   );
   const injectedReviewItems = useMemo(
-    () => buildInjectedReviewQueueItems(injectionWorkflow).map(toLegacyReviewQueueViewItem),
+    () => buildInjectedReviewQueueItems(injectionWorkflow),
     [injectionWorkflow],
   );
   const injectedAnomalyCandidates = useMemo(
