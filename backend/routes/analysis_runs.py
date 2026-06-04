@@ -18,6 +18,7 @@ from services.analysis_review_command_service import (
     ResolveReviewItemCommand,
     ReviewEventCommand,
 )
+from services.analysis_runtime_service import AnalysisRuntimeService
 
 router = APIRouter(prefix="/api/analysis-runs", tags=["Analysis Runs"])
 
@@ -51,7 +52,10 @@ def get_analysis_read_service() -> Iterator[AnalysisService]:
 def get_analysis_write_service() -> Iterator[AnalysisReviewCommandService]:
     db = open_analysis_db_session()
     try:
-        yield AnalysisReviewCommandService(db, bundle_id=os.getenv(ANALYSIS_DB_BUNDLE_ID_ENV))
+        yield AnalysisReviewCommandService(
+            db,
+            bundle_id=AnalysisRuntimeService.bundle_id_from_environment(),
+        )
     finally:
         db.close()
 
