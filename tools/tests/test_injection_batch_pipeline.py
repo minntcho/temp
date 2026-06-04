@@ -227,7 +227,7 @@ class InjectionBatchPipelineTest(unittest.TestCase):
 
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertIn("[OK] injection analysis generated:", completed.stdout)
-            analysis_runs = read_csv(run_dir / "analysis" / "analysis_runs.csv")
+            analysis_runs = read_csv(run_dir / "exports" / "analysis" / "analysis_runs.csv")
             self.assertEqual(analysis_runs[-1]["analysis_run_id"], "AR-0002")
             self.assertEqual(analysis_runs[-1]["input_source"], "injection_batch")
 

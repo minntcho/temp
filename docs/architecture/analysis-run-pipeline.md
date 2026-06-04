@@ -171,31 +171,22 @@ RQ-0002,999999,,AUTO_BLOCKED,,REQUEST_EVIDENCE_NO_APPLY,NEEDS_EVIDENCE,RFI_PENDI
 out/synthetic_runs/<run_id>/
   manifest.json
   generation_report.json
-  db_seed/
-    companies.csv
-    sites.csv
-    products.csv
-    submissions.csv
-    activity_data.csv
-    validation_logs.csv
-  source_trace/
-    source_to_seed_map.csv
-  evaluation/
-    company_profiles.csv
-    monthly_baseline.csv
-    monthly_observed.csv
-    anomaly_events.csv
-    anomaly_candidates.csv
-    baseline_confidence.csv
-    review_seed_cases.csv
-    source_to_observation_map.csv
-  analysis/
-    analysis_runs.csv
-    initial_analysis_results.csv
-    review_queue_items.csv
-    review_events.csv
-    applied_results.csv
-    analysis_comparison.csv
+  artifacts/
+    db_seed/
+    source_trace/
+    evaluation/
+    analysis/
+  exports/
+    db_seed/
+    source_trace/
+    evaluation/
+    analysis/
+      analysis_runs.csv
+      initial_analysis_results.csv
+      review_queue_items.csv
+      review_events.csv
+      applied_results.csv
+      analysis_comparison.csv
 ```
 
 의미 차이는 다음과 같다.
@@ -309,10 +300,12 @@ Plotly 또는 SVG evidence chart는 이 비교 구조 안에서 무엇을 설명
 
 ## Implementation Slices
 
+Current generator output note: analysis CSV renderers live under `exports/analysis/...`, while canonical analysis artifacts live under `artifacts/analysis/*.jsonl`.
+
 권장 순서:
 
 1. `analysis-run-pipeline.md`로 계약 고정
-2. generator에 `analysis/analysis_runs.csv`, `analysis/initial_analysis_results.csv`, `analysis/review_queue_items.csv` 추가
+2. generator에 `exports/analysis/analysis_runs.csv`, `exports/analysis/initial_analysis_results.csv`, `exports/analysis/review_queue_items.csv` CSV renderers and `artifacts/analysis/*.jsonl` 추가
 3. proxy case를 initial analysis result에 포함
 4. `analysis-runs` read API 추가
 5. review event append API 추가

@@ -85,7 +85,7 @@ def test_import_synthetic_artifact_bundle_uses_manifest_jsonl_artifacts_without_
                 break
         manifest["exports"] = []
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
-        for path in (run_dir / "db_seed").glob("*.csv"):
+        for path in (run_dir / "exports" / "db_seed").glob("*.csv"):
             path.unlink()
         session = make_session()
 
@@ -180,7 +180,7 @@ def test_resolve_db_seed_artifact_paths_rejects_non_jsonl_seed_artifact():
         for artifact in manifest["artifacts"]:
             if artifact["artifact_id"] == "submissions":
                 artifact["format"] = "csv"
-                artifact["path"] = "db_seed/submissions.csv"
+                artifact["path"] = "exports/db_seed/submissions.csv"
                 break
 
         with pytest.raises(ValueError, match="db_seed artifact must be jsonl: submissions"):

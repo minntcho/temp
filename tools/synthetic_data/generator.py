@@ -42,8 +42,8 @@ def generate_db_seed_run(
 ) -> GenerationResult:
     profile = load_profile(profile_name=profile_name, profile_path=profile_path)
     run_id = out_dir.name
-    db_seed_dir = out_dir / "db_seed"
-    trace_dir = out_dir / "source_trace"
+    db_seed_dir = out_dir / "exports" / "db_seed"
+    trace_dir = out_dir / "exports" / "source_trace"
     db_seed_dir.mkdir(parents=True, exist_ok=True)
     trace_dir.mkdir(parents=True, exist_ok=True)
 
@@ -53,7 +53,7 @@ def generate_db_seed_run(
     export_entries: list[ExportEntry] = []
     for file_name, headers in DB_SEED_HEADERS.items():
         csv_path = db_seed_dir / file_name
-        record_counts[f"db_seed/{file_name}"] = write_csv(csv_path, headers, rows[file_name])
+        record_counts[f"exports/db_seed/{file_name}"] = write_csv(csv_path, headers, rows[file_name])
         export_entries.append(
             write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path)
         )
@@ -69,7 +69,7 @@ def generate_db_seed_run(
         )
     for file_name, headers in SOURCE_TRACE_HEADERS.items():
         csv_path = trace_dir / file_name
-        record_counts[f"source_trace/{file_name}"] = write_csv(csv_path, headers, rows[file_name])
+        record_counts[f"exports/source_trace/{file_name}"] = write_csv(csv_path, headers, rows[file_name])
         export_entries.append(write_csv_export_entry(out_dir=out_dir, file_name=file_name, path=csv_path))
         artifact_entries.append(
             write_artifact_jsonl(
@@ -85,12 +85,12 @@ def generate_db_seed_run(
     output_contract = ["db_seed", "source_trace"]
     if profile.get("evaluation"):
         output_contract.append("evaluation")
-        evaluation_dir = out_dir / "evaluation"
+        evaluation_dir = out_dir / "exports" / "evaluation"
         evaluation_dir.mkdir(parents=True, exist_ok=True)
         evaluation_rows = build_evaluation_rows(profile=profile, seed=seed, run_id=run_id)
         for file_name, headers in EVALUATION_HEADERS.items():
             csv_path = evaluation_dir / file_name
-            record_counts[f"evaluation/{file_name}"] = write_csv(
+            record_counts[f"exports/evaluation/{file_name}"] = write_csv(
                 csv_path,
                 headers,
                 evaluation_rows[file_name],
@@ -107,12 +107,12 @@ def generate_db_seed_run(
                 )
             )
         output_contract.append("analysis")
-        analysis_dir = out_dir / "analysis"
+        analysis_dir = out_dir / "exports" / "analysis"
         analysis_dir.mkdir(parents=True, exist_ok=True)
         analysis_rows = build_analysis_rows(profile=profile, run_id=run_id, evaluation_rows=evaluation_rows)
         for file_name, headers in ANALYSIS_HEADERS.items():
             csv_path = analysis_dir / file_name
-            record_counts[f"analysis/{file_name}"] = write_csv(
+            record_counts[f"exports/analysis/{file_name}"] = write_csv(
                 csv_path,
                 headers,
                 analysis_rows[file_name],
@@ -148,12 +148,12 @@ def generate_db_seed_run(
         )
         if review_context_rows["submission_analysis_queue_links.csv"]:
             output_contract.append("review_context")
-            review_context_dir = out_dir / "review_context"
+            review_context_dir = out_dir / "exports" / "review_context"
             review_context_dir.mkdir(parents=True, exist_ok=True)
             for file_name, headers in REVIEW_CONTEXT_HEADERS.items():
                 link_rows = review_context_rows[file_name]
                 csv_path = review_context_dir / file_name
-                record_counts[f"review_context/{file_name}"] = write_csv(
+                record_counts[f"exports/review_context/{file_name}"] = write_csv(
                     csv_path,
                     headers,
                     link_rows,

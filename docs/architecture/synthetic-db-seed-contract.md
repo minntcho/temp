@@ -6,7 +6,7 @@ Legacy CSV helper scope (2026-06-04):
 
 - `import_synthetic_artifact_bundle()` is the default backend import CLI path.
 - manifest-declared `artifacts/db_seed/*.jsonl` rows are canonical for artifact-bundle import.
-- `db_seed/*.csv` remains documented only for compatibility and `import_synthetic_seed_run()` direct-helper tests.
+- `exports/db_seed/*.csv` is the generated compatibility path; `db_seed/*.csv` is historical fallback for `import_synthetic_seed_run()` direct-helper tests.
 - The canonical generator handoff contract lives in `generator-artifact-contract.md`; this document preserves the legacy CSV seed shape for compatibility, fixture review, and explicit direct-helper coverage.
 
 ## 목적
@@ -29,15 +29,26 @@ Legacy CSV helper scope (2026-06-04):
 out/synthetic_runs/<run_id>/
   manifest.json
   generation_report.json
-  db_seed/
-    companies.csv
-    sites.csv
-    products.csv
-    submissions.csv
-    activity_data.csv
-    validation_logs.csv
-  source_trace/
-    source_to_seed_map.csv
+  artifacts/
+    db_seed/
+      companies.jsonl
+      sites.jsonl
+      products.jsonl
+      submissions.jsonl
+      activity_data.jsonl
+      validation_logs.jsonl
+    source_trace/
+      source_to_seed_map.jsonl
+  exports/
+    db_seed/
+      companies.csv
+      sites.csv
+      products.csv
+      submissions.csv
+      activity_data.csv
+      validation_logs.csv
+    source_trace/
+      source_to_seed_map.csv
 ```
 
 `truth`라는 이름은 쓰지 않는다. 이 생성기는 운영 정답을 만드는 도구가 아니라, 검토 흐름에 들어갈 문제 입력과 기대 상태를 만드는 개발용 도구다.
@@ -207,6 +218,8 @@ Current state: artifact-bundle import reads manifest JSONL artifacts. This CSV c
 ## Importer
 
 Current default backend CLI import goes through `backend/tools/import_synthetic_seed.py`, which calls `import_synthetic_artifact_bundle()` and imports manifest-declared JSONL seed artifacts. The older `import_synthetic_seed_run()` helper remains for direct CSV compatibility coverage; do not treat it as artifact-bundle source of truth.
+
+`import_synthetic_seed_run()` reads generated CSV compatibility rows from `exports/db_seed/*.csv` first and falls back to historical `db_seed/*.csv` paths for older bundles. The artifact-bundle importer remains JSONL-first and manifest-declared.
 
 `backend/services/synthetic_seed_importer.py`는 `db_seed/*.csv`를 SQLAlchemy 모델로 적재한다. importer는 `source_trace`를 DB에 쓰지 않는다.
 

@@ -294,6 +294,8 @@ python -m tools.synthetic_data inject `
 
 ### PR C: analysis run이 batch를 읽도록 확장
 
+Current generator output note: injection analysis appends CSV renderers under `exports/analysis/...` and keeps `analysis_run_metadata.json` under `analysis/`.
+
 목표:
 
 - analysis artifact에 `input_source=injection_batch` 실행을 추가한다.
@@ -314,7 +316,7 @@ python -m tools.synthetic_data analyze-injection `
   --batch-id IB-202606-0042
 ```
 
-이 명령은 기존 `analysis/analysis_runs.csv`, `analysis/initial_analysis_results.csv`, `analysis/review_queue_items.csv`에 새 `analysis_run_id`를 append한다. `analysis_run_metadata.json`에는 `batch_id`, `detector_version`, `proxy_policy_version`, `scenario_id`, `random_seed`를 보존한다.
+이 명령은 기존 `exports/analysis/analysis_runs.csv`, `exports/analysis/initial_analysis_results.csv`, `exports/analysis/review_queue_items.csv`에 새 `analysis_run_id`를 append한다. `analysis/analysis_run_metadata.json`에는 `batch_id`, `detector_version`, `proxy_policy_version`, `scenario_id`, `random_seed`를 보존한다.
 
 ### PR D: dashboard 주입/비교 surface
 

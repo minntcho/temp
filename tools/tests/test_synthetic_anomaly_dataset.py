@@ -21,11 +21,14 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
 
             self.assertEqual(result.run_id, "anomaly_mvp_v1_seed_1")
             for file_name in EVALUATION_FILES:
-                self.assertTrue((out_dir / "evaluation" / file_name).exists(), file_name)
+                self.assertTrue((out_dir / "exports" / "evaluation" / file_name).exists(), file_name)
+                self.assertFalse((out_dir / "evaluation" / file_name).exists(), file_name)
             for file_name in ANALYSIS_FILES:
-                self.assertTrue((out_dir / "analysis" / file_name).exists(), file_name)
+                self.assertTrue((out_dir / "exports" / "analysis" / file_name).exists(), file_name)
+                self.assertFalse((out_dir / "analysis" / file_name).exists(), file_name)
             for file_name in REVIEW_CONTEXT_FILES:
-                self.assertTrue((out_dir / "review_context" / file_name).exists(), file_name)
+                self.assertTrue((out_dir / "exports" / "review_context" / file_name).exists(), file_name)
+                self.assertFalse((out_dir / "review_context" / file_name).exists(), file_name)
 
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["profile"], "anomaly_mvp_v1")
@@ -52,20 +55,20 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
             self.assertEqual(link_entry["role"], "review_context")
             self.assertEqual(link_entry["row_count"], 2)
 
-            company_profiles = read_csv(out_dir / "evaluation" / "company_profiles.csv")
+            company_profiles = read_csv(out_dir / "exports" / "evaluation" / "company_profiles.csv")
             self.assertEqual(len(company_profiles), 16)
             self.assertEqual(
                 {row["size_class"] for row in company_profiles},
                 {"enterprise", "large", "mid", "small"},
             )
 
-            baseline_rows = read_csv(out_dir / "evaluation" / "monthly_baseline.csv")
+            baseline_rows = read_csv(out_dir / "exports" / "evaluation" / "monthly_baseline.csv")
             self.assertGreater(len(baseline_rows), 1000)
             self.assertIn("2024-01", {row["period"] for row in baseline_rows})
             self.assertIn("2026-04", {row["period"] for row in baseline_rows})
             self.assertNotIn("2026-05", {row["period"] for row in baseline_rows})
 
-            observed_rows = read_csv(out_dir / "evaluation" / "monthly_observed.csv")
+            observed_rows = read_csv(out_dir / "exports" / "evaluation" / "monthly_observed.csv")
             current_rows = [row for row in observed_rows if row["period"] == "2026-05"]
             self.assertGreater(len(current_rows), 0)
             self.assertIn("true", {row["is_anomaly"] for row in current_rows})
@@ -73,24 +76,24 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
             self.assertEqual(len(observed_jsonl_rows), len(observed_rows))
             self.assertIn(True, {row["is_anomaly"] for row in observed_jsonl_rows})
 
-            event_rows = read_csv(out_dir / "evaluation" / "anomaly_events.csv")
+            event_rows = read_csv(out_dir / "exports" / "evaluation" / "anomaly_events.csv")
             self.assertEqual(
                 {row["anomaly_type"] for row in event_rows},
                 {"intensity_spike", "gradual_drift", "unit_error"},
             )
 
-            confidence_rows = read_csv(out_dir / "evaluation" / "baseline_confidence.csv")
+            confidence_rows = read_csv(out_dir / "exports" / "evaluation" / "baseline_confidence.csv")
             self.assertEqual(
                 {row["baseline_confidence"] for row in confidence_rows},
                 {"high", "medium", "low"},
             )
 
             self.assertEqual(
-                result.record_counts["evaluation/anomaly_candidates.csv"],
+                result.record_counts["exports/evaluation/anomaly_candidates.csv"],
                 3,
             )
 
-            candidate_rows = read_csv(out_dir / "evaluation" / "anomaly_candidates.csv")
+            candidate_rows = read_csv(out_dir / "exports" / "evaluation" / "anomaly_candidates.csv")
             self.assertEqual({row["auto_status"] for row in candidate_rows}, {"AUTO_SUSPECTED", "AUTO_BLOCKED"})
             self.assertEqual(
                 {row["reason_code"] for row in candidate_rows},
@@ -99,7 +102,7 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
             self.assertTrue(all(row["baseline_value"] for row in candidate_rows))
             self.assertTrue(all(row["observed_value"] for row in candidate_rows))
 
-            review_seed_rows = read_csv(out_dir / "evaluation" / "review_seed_cases.csv")
+            review_seed_rows = read_csv(out_dir / "exports" / "evaluation" / "review_seed_cases.csv")
             self.assertEqual(len(review_seed_rows), 3)
             self.assertEqual(
                 {row["expected_review_status"] for row in review_seed_rows},
@@ -115,12 +118,12 @@ class SyntheticAnomalyDatasetTest(unittest.TestCase):
             generate_db_seed_run(out_dir=second, seed=11, profile_name="anomaly_mvp_v1")
 
             self.assertEqual(
-                (first / "evaluation" / "monthly_observed.csv").read_text(encoding="utf-8"),
-                (second / "evaluation" / "monthly_observed.csv").read_text(encoding="utf-8"),
+                (first / "exports" / "evaluation" / "monthly_observed.csv").read_text(encoding="utf-8"),
+                (second / "exports" / "evaluation" / "monthly_observed.csv").read_text(encoding="utf-8"),
             )
             self.assertEqual(
-                (first / "evaluation" / "baseline_confidence.csv").read_text(encoding="utf-8"),
-                (second / "evaluation" / "baseline_confidence.csv").read_text(encoding="utf-8"),
+                (first / "exports" / "evaluation" / "baseline_confidence.csv").read_text(encoding="utf-8"),
+                (second / "exports" / "evaluation" / "baseline_confidence.csv").read_text(encoding="utf-8"),
             )
 
 

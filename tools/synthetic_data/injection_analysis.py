@@ -22,15 +22,16 @@ class InjectionAnalysisResult:
 
 
 def analyze_injection_batch(*, run_dir: Path, batch_id: str) -> InjectionAnalysisResult:
-    analysis_dir = run_dir / "analysis"
+    analysis_export_dir = run_dir / "exports" / "analysis"
+    analysis_metadata_dir = run_dir / "analysis"
     batch_dir = run_dir / "injections" / batch_id
     batch = load_json(batch_dir / "injection_batch.json")
     submitted_rows = read_csv(batch_dir / "submitted_rows.csv")
     expected_effects = {row["target_id"]: row for row in read_csv(batch_dir / "expected_effects.csv")}
 
-    analysis_runs = read_csv(analysis_dir / "analysis_runs.csv")
-    initial_results = read_csv(analysis_dir / "initial_analysis_results.csv")
-    queue_items = read_csv(analysis_dir / "review_queue_items.csv")
+    analysis_runs = read_csv(analysis_export_dir / "analysis_runs.csv")
+    initial_results = read_csv(analysis_export_dir / "initial_analysis_results.csv")
+    queue_items = read_csv(analysis_export_dir / "review_queue_items.csv")
 
     analysis_run_id = next_analysis_run_id(analysis_runs)
     created_at = batch["created_at"]
@@ -81,22 +82,26 @@ def analyze_injection_batch(*, run_dir: Path, batch_id: str) -> InjectionAnalysi
             )
             next_queue_index += 1
 
-    write_csv(analysis_dir / "analysis_runs.csv", ANALYSIS_HEADERS["analysis_runs.csv"], analysis_runs)
+    write_csv(analysis_export_dir / "analysis_runs.csv", ANALYSIS_HEADERS["analysis_runs.csv"], analysis_runs)
     write_csv(
-        analysis_dir / "initial_analysis_results.csv",
+        analysis_export_dir / "initial_analysis_results.csv",
         ANALYSIS_HEADERS["initial_analysis_results.csv"],
         initial_results,
     )
-    write_csv(analysis_dir / "review_queue_items.csv", ANALYSIS_HEADERS["review_queue_items.csv"], queue_items)
+    write_csv(
+        analysis_export_dir / "review_queue_items.csv",
+        ANALYSIS_HEADERS["review_queue_items.csv"],
+        queue_items,
+    )
     append_analysis_run_metadata(
-        analysis_dir=analysis_dir,
+        analysis_dir=analysis_metadata_dir,
         analysis_run_id=analysis_run_id,
         batch=batch,
     )
     record_counts = {
-        "analysis/analysis_runs.csv": len(analysis_runs),
-        "analysis/initial_analysis_results.csv": len(initial_results),
-        "analysis/review_queue_items.csv": len(queue_items),
+        "exports/analysis/analysis_runs.csv": len(analysis_runs),
+        "exports/analysis/initial_analysis_results.csv": len(initial_results),
+        "exports/analysis/review_queue_items.csv": len(queue_items),
     }
     write_analysis_jsonl_artifacts(
         run_dir=run_dir,
@@ -120,7 +125,7 @@ def write_analysis_jsonl_artifacts(
     rows_by_file: dict[str, list[dict[str, str]]],
     record_counts: dict[str, int],
 ) -> list[ArtifactEntry]:
-    analysis_dir = run_dir / ANALYSIS_ARTIFACT_ROLE
+    analysis_dir = run_dir / "exports" / ANALYSIS_ARTIFACT_ROLE
     artifact_entries = [
         write_artifact_jsonl(
             out_dir=run_dir,

@@ -23,7 +23,8 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             result = generate_db_seed_run(out_dir=out_dir, seed=1, profile_name="anomaly_mvp_v1")
 
             for file_name in ANALYSIS_FILES:
-                self.assertTrue((out_dir / "analysis" / file_name).exists(), file_name)
+                self.assertTrue((out_dir / "exports" / "analysis" / file_name).exists(), file_name)
+                self.assertFalse((out_dir / "analysis" / file_name).exists(), file_name)
 
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(
@@ -33,7 +34,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(manifest["analysis_files"], list(ANALYSIS_FILES))
             self.assertEqual(manifest["review_context_files"], list(REVIEW_CONTEXT_FILES))
 
-            analysis_runs = read_csv(out_dir / "analysis" / "analysis_runs.csv")
+            analysis_runs = read_csv(out_dir / "exports" / "analysis" / "analysis_runs.csv")
             self.assertEqual(
                 analysis_runs,
                 [
@@ -49,7 +50,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
                 ],
             )
 
-            initial_results = read_csv(out_dir / "analysis" / "initial_analysis_results.csv")
+            initial_results = read_csv(out_dir / "exports" / "analysis" / "initial_analysis_results.csv")
             self.assertEqual(len(initial_results), 4)
             self.assertEqual(
                 {row["reason_code"] for row in initial_results},
@@ -69,7 +70,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertTrue(all(row["target_type"] == "monthly_observation" for row in non_proxy_results))
             self.assertTrue(all(row["target_id"].startswith("OBS-") for row in non_proxy_results))
 
-            queue_items = read_csv(out_dir / "analysis" / "review_queue_items.csv")
+            queue_items = read_csv(out_dir / "exports" / "analysis" / "review_queue_items.csv")
             self.assertEqual(len(queue_items), 4)
             self.assertEqual(
                 {row["initial_result_id"] for row in queue_items},
@@ -88,11 +89,13 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual(item_by_reason["missing_amount"]["item_type"], "PROXY_REVIEW")
             self.assertEqual(item_by_reason["missing_amount"]["auto_status"], "AUTO_WATCH")
 
-            self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 1)
-            self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 4)
-            self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 4)
+            self.assertEqual(result.record_counts["exports/analysis/analysis_runs.csv"], 1)
+            self.assertEqual(result.record_counts["exports/analysis/initial_analysis_results.csv"], 4)
+            self.assertEqual(result.record_counts["exports/analysis/review_queue_items.csv"], 4)
 
-            review_context_rows = read_csv(out_dir / "review_context" / "submission_analysis_queue_links.csv")
+            review_context_rows = read_csv(
+                out_dir / "exports" / "review_context" / "submission_analysis_queue_links.csv"
+            )
             review_context_jsonl = read_jsonl(
                 out_dir / "artifacts" / "review_context" / "submission_analysis_queue_links.jsonl"
             )
@@ -128,7 +131,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             )
             self.assertEqual(link_artifact["row_count"], 2)
             self.assertEqual(
-                result.record_counts["review_context/submission_analysis_queue_links.csv"],
+                result.record_counts["exports/review_context/submission_analysis_queue_links.csv"],
                 2,
             )
             self.assertEqual(
@@ -153,7 +156,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
 
             self.assertEqual(result.analysis_run_id, "AR-0002")
 
-            analysis_runs = read_csv(out_dir / "analysis" / "analysis_runs.csv")
+            analysis_runs = read_csv(out_dir / "exports" / "analysis" / "analysis_runs.csv")
             self.assertEqual(len(analysis_runs), 2)
             self.assertEqual(
                 analysis_runs[-1],
@@ -176,7 +179,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
 
             initial_results = [
                 row
-                for row in read_csv(out_dir / "analysis" / "initial_analysis_results.csv")
+                for row in read_csv(out_dir / "exports" / "analysis" / "initial_analysis_results.csv")
                 if row["analysis_run_id"] == "AR-0002"
             ]
             self.assertEqual(len(initial_results), 4)
@@ -199,7 +202,7 @@ class AnalysisRunPipelineTest(unittest.TestCase):
 
             queue_items = [
                 row
-                for row in read_csv(out_dir / "analysis" / "review_queue_items.csv")
+                for row in read_csv(out_dir / "exports" / "analysis" / "review_queue_items.csv")
                 if row["analysis_run_id"] == "AR-0002"
             ]
             self.assertEqual(len(queue_items), 3)
@@ -211,9 +214,9 @@ class AnalysisRunPipelineTest(unittest.TestCase):
             self.assertEqual({row["review_status"] for row in queue_items}, {"UNREVIEWED"})
             self.assertEqual({row["resolution_status"] for row in queue_items}, {"OPEN"})
 
-            self.assertEqual(result.record_counts["analysis/analysis_runs.csv"], 2)
-            self.assertEqual(result.record_counts["analysis/initial_analysis_results.csv"], 8)
-            self.assertEqual(result.record_counts["analysis/review_queue_items.csv"], 7)
+            self.assertEqual(result.record_counts["exports/analysis/analysis_runs.csv"], 2)
+            self.assertEqual(result.record_counts["exports/analysis/initial_analysis_results.csv"], 8)
+            self.assertEqual(result.record_counts["exports/analysis/review_queue_items.csv"], 7)
             self.assertEqual(result.record_counts["artifacts/analysis/analysis_runs.jsonl"], 2)
             self.assertEqual(result.record_counts["artifacts/analysis/initial_analysis_results.jsonl"], 8)
             self.assertEqual(result.record_counts["artifacts/analysis/review_queue_items.jsonl"], 7)

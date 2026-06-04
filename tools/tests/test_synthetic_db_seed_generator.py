@@ -24,9 +24,11 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             self.assertTrue((out_dir / "generation_report.json").exists())
 
             for file_name in DB_SEED_FILES:
-                self.assertTrue((out_dir / "db_seed" / file_name).exists(), file_name)
+                self.assertTrue((out_dir / "exports" / "db_seed" / file_name).exists(), file_name)
+                self.assertFalse((out_dir / "db_seed" / file_name).exists(), file_name)
             for file_name in SOURCE_TRACE_FILES:
-                self.assertTrue((out_dir / "source_trace" / file_name).exists(), file_name)
+                self.assertTrue((out_dir / "exports" / "source_trace" / file_name).exists(), file_name)
+                self.assertFalse((out_dir / "source_trace" / file_name).exists(), file_name)
 
             manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["generator"], "rkbuhtig_synthetic_db_seed")
@@ -67,17 +69,20 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             })
             submissions_export = exports_by_id["submissions_csv"]
             self.assertEqual(submissions_export["source_artifact_id"], "submissions")
-            self.assertEqual(submissions_export["path"], "db_seed/submissions.csv")
+            self.assertEqual(submissions_export["path"], "exports/db_seed/submissions.csv")
             self.assertEqual(submissions_export["format"], "csv")
             self.assertEqual(submissions_export["row_count"], 6)
-            self.assertEqual(submissions_export["sha256"], sha256_file(out_dir / "db_seed" / "submissions.csv"))
+            self.assertEqual(
+                submissions_export["sha256"],
+                sha256_file(out_dir / "exports" / "db_seed" / "submissions.csv"),
+            )
 
             report = json.loads((out_dir / "generation_report.json").read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "created")
-            self.assertEqual(report["record_counts"]["db_seed/validation_logs.csv"], 6)
+            self.assertEqual(report["record_counts"]["exports/db_seed/validation_logs.csv"], 6)
             self.assertEqual(report["record_counts"]["artifacts/db_seed/submissions.jsonl"], 6)
 
-            validation_rows = read_csv(out_dir / "db_seed" / "validation_logs.csv")
+            validation_rows = read_csv(out_dir / "exports" / "db_seed" / "validation_logs.csv")
             self.assertEqual({row["status"] for row in validation_rows}, {"OPEN"})
             decisions = {
                 json.loads(row["rfi_template_draft"])["decision"]
@@ -93,7 +98,7 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             self.assertIn("高导热复合片", raw_values)
             self.assertIn("12000 kWh", raw_values)
 
-            activity_rows = read_csv(out_dir / "db_seed" / "activity_data.csv")
+            activity_rows = read_csv(out_dir / "exports" / "db_seed" / "activity_data.csv")
             self.assertEqual(activity_rows[0]["sub_id"], "9001")
             self.assertEqual(activity_rows[0]["raw_input"], "铝板")
             self.assertEqual(activity_rows[0]["normalized_material"], "")
@@ -105,7 +110,7 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             self.assertIsNone(activity_jsonl_rows[0]["normalized_material"])
             self.assertEqual(activity_jsonl_rows[3]["total_power"], 12000)
 
-            trace_rows = read_csv(out_dir / "source_trace" / "source_to_seed_map.csv")
+            trace_rows = read_csv(out_dir / "exports" / "source_trace" / "source_to_seed_map.csv")
             self.assertEqual(len(trace_rows), 6)
             self.assertEqual(trace_rows[0]["seed_table"], "activity_data")
             self.assertEqual(trace_rows[0]["expected_decision"], "mapped_candidate")
@@ -119,12 +124,12 @@ class SyntheticDbSeedGeneratorTest(unittest.TestCase):
             generate_db_seed_run(out_dir=second, seed=7, profile_name="review_smoke")
 
             self.assertEqual(
-                (first / "db_seed" / "activity_data.csv").read_text(encoding="utf-8"),
-                (second / "db_seed" / "activity_data.csv").read_text(encoding="utf-8"),
+                (first / "exports" / "db_seed" / "activity_data.csv").read_text(encoding="utf-8"),
+                (second / "exports" / "db_seed" / "activity_data.csv").read_text(encoding="utf-8"),
             )
             self.assertEqual(
-                (first / "db_seed" / "submissions.csv").read_text(encoding="utf-8"),
-                (second / "db_seed" / "submissions.csv").read_text(encoding="utf-8"),
+                (first / "exports" / "db_seed" / "submissions.csv").read_text(encoding="utf-8"),
+                (second / "exports" / "db_seed" / "submissions.csv").read_text(encoding="utf-8"),
             )
 
 

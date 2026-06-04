@@ -18,7 +18,7 @@ The generator writes:
 
 - `manifest.json`;
 - `generation_report.json`;
-- CSV files under `db_seed/`, `source_trace/`, `evaluation/`, and `analysis/`;
+- CSV compatibility exports under `exports/db_seed/`, `exports/source_trace/`, `exports/evaluation/`, and `exports/analysis/`;
 - JSONL artifacts under `artifacts/<role>/...`;
 - manifest artifact entries with path, format, row count, hash, import target, and dependencies.
 
@@ -30,7 +30,13 @@ The backend import CLI now enters through `import_synthetic_artifact_bundle()`, 
 
 The actual artifact-bundle seed import now resolves manifest-declared JSONL paths and delegates to `import_synthetic_seed_artifacts()`.
 
-The direct helper `import_synthetic_seed_run()` still reads fixed CSV paths under:
+The direct helper `import_synthetic_seed_run()` reads generated CSV compatibility paths under:
+
+```text
+run_dir/exports/db_seed/*.csv
+```
+
+It falls back to historical bundles that still have:
 
 ```text
 run_dir/db_seed/*.csv
@@ -221,7 +227,7 @@ Foundation status:
 - `synthetic_artifact_importer` can resolve required `db_seed` JSONL artifact paths from `manifest.json`;
 - `synthetic_seed_importer` exposes a parallel JSONL seed artifact import path that reuses the existing DB row builders and validators;
 - `import_synthetic_artifact_bundle()` now uses manifest-declared JSONL artifacts as its default DB seed source;
-- `import_synthetic_seed_run()` still reads fixed `db_seed/*.csv` files as an explicit legacy direct-helper path.
+- `import_synthetic_seed_run()` reads generated `exports/db_seed/*.csv` files first and falls back to historical `db_seed/*.csv` files as an explicit legacy direct-helper path.
 
 ## Current Order And Remaining Work
 

@@ -40,7 +40,7 @@ class ManifestValidatorTest(unittest.TestCase):
             self.assertEqual(exports_by_id["analysis_runs_csv"]["row_count"], 2)
             self.assertEqual(
                 exports_by_id["analysis_runs_csv"]["sha256"],
-                sha256_file(run_dir / "analysis" / "analysis_runs.csv"),
+                sha256_file(run_dir / "exports" / "analysis" / "analysis_runs.csv"),
             )
 
     def test_rejects_artifact_hash_mismatch(self) -> None:

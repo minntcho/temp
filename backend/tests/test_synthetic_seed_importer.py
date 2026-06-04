@@ -75,10 +75,25 @@ def test_import_synthetic_seed_run_is_idempotent_for_same_run():
         assert session.query(ValidationLog).count() == 6
 
 
+def test_import_synthetic_seed_run_accepts_legacy_db_seed_csv_paths():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        legacy_seed_dir = run_dir / "db_seed"
+        legacy_seed_dir.mkdir()
+        for path in (run_dir / "exports" / "db_seed").glob("*.csv"):
+            path.rename(legacy_seed_dir / path.name)
+        session = make_session()
+
+        result = import_synthetic_seed_run(session, run_dir)
+
+        assert result.record_counts["companies"] == 3
+        assert session.query(ValidationLog).count() == 6
+
+
 def test_import_synthetic_seed_run_rejects_non_synthetic_ids():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_seed_run(Path(tmpdir))
-        companies_path = run_dir / "db_seed" / "companies.csv"
+        companies_path = run_dir / "exports" / "db_seed" / "companies.csv"
         companies_path.write_text(
             companies_path.read_text(encoding="utf-8").replace("9001,", "1,", 1),
             encoding="utf-8",
@@ -98,7 +113,7 @@ def test_import_synthetic_seed_artifacts_loads_manifest_jsonl_without_csv_seed_f
         run_dir = generate_seed_run(Path(tmpdir))
         manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
         artifact_paths = resolve_db_seed_artifact_paths(manifest=manifest, run_dir=run_dir)
-        for path in (run_dir / "db_seed").glob("*.csv"):
+        for path in (run_dir / "exports" / "db_seed").glob("*.csv"):
             path.unlink()
         session = make_session()
 

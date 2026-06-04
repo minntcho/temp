@@ -28,7 +28,7 @@ def import_synthetic_seed_run(db: Session, run_dir: Path | str) -> SyntheticSeed
     bundle_id = str(manifest.get("bundle_id") or run_id)
 
     rows_by_artifact_id = {
-        artifact_id_for_spec(spec): read_csv(resolved_run_dir / "db_seed" / spec.file_name)
+        artifact_id_for_spec(spec): read_csv(resolve_seed_csv_path(resolved_run_dir, spec))
         for spec in IMPORT_SPECS
     }
     record_counts = import_seed_rows(db=db, bundle_id=bundle_id, rows_by_artifact_id=rows_by_artifact_id)
@@ -90,6 +90,16 @@ def read_csv(path: Path) -> list[dict[str, Any]]:
         raise FileNotFoundError(f"Missing synthetic seed file: {path}")
     with path.open(encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def resolve_seed_csv_path(run_dir: Path, spec: "ImportSpec") -> Path:
+    preferred = run_dir / "exports" / "db_seed" / spec.file_name
+    if preferred.exists():
+        return preferred
+    legacy = run_dir / "db_seed" / spec.file_name
+    if legacy.exists():
+        return legacy
+    return preferred
 
 
 def none_if_blank(value: Any) -> str | None:
