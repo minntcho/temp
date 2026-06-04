@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import User
 from security.authz import Action, require_action
+from services.decision_attempt_service import DecisionAttemptService
 from services.decision_receipt_service import DecisionReceiptService
 from services.rollup_snapshot_command_service import (
     InvalidRollupSnapshotTransition,
@@ -169,6 +170,7 @@ def approve_rollup_snapshot(
 def publish_rollup_snapshot(
     snapshot_id: str,
     request: RollupSnapshotStatusChange,
+    http_request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_PUBLISH)),
 ):
@@ -183,9 +185,41 @@ def publish_rollup_snapshot(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidRollupSnapshotTransition as exc:
+        _record_publish_command_guard_attempt(db, snapshot_id, current_user, http_request, exc)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"status": "success", "data": snapshot}
+
+
+def _record_publish_command_guard_attempt(
+    db: Session,
+    snapshot_id: str,
+    current_user: User,
+    request: Request,
+    exc: InvalidRollupSnapshotTransition,
+) -> None:
+    try:
+        DecisionAttemptService.record_command_guard_denied_attempt(
+            db,
+            action=Action.ROLLUP_SNAPSHOT_PUBLISH.value,
+            subject_type="RollupSnapshot",
+            subject_id=snapshot_id,
+            actor=current_user,
+            deny_reason=_rollup_publish_command_guard_reason(str(exc)),
+            request_path=request.url.path,
+            request_method=request.method,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+def _rollup_publish_command_guard_reason(message: str) -> str:
+    if message.startswith("accepted emissions are no longer publishable"):
+        return "source_emission_not_publishable"
+    if "cannot transition from" in message:
+        return "invalid_status_transition"
+    return "command_guard_rejected"
 
 
 @router.get("/{snapshot_id}/decision-receipt")

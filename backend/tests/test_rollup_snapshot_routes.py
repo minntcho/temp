@@ -491,6 +491,25 @@ def test_publish_route_rejects_snapshot_with_non_created_source_emission():
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "APPROVED"
     assert session.query(db_models.RollupSnapshotStatusEvent).count() == 2
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .count()
+        == 0
+    )
+
+    attempt = session.query(db_models.DecisionAttempt).one()
+    assert_runtime_id(attempt.decision_attempt_id, "DA")
+    assert attempt.action == "rollup_snapshot.publish"
+    assert attempt.subject_type == "RollupSnapshot"
+    assert attempt.subject_id == snapshot["snapshot_id"]
+    assert attempt.actor_user_id == "buyer-admin@local"
+    assert attempt.actor_company_id == 1
+    assert attempt.outcome == "DENY"
+    assert attempt.deny_stage == "COMMAND_GUARD"
+    assert attempt.deny_reason == "source_emission_not_publishable"
+    assert attempt.request_path == f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish"
+    assert attempt.request_method == "POST"
 
 
 def test_publish_route_rejects_invalid_transition():
@@ -517,6 +536,28 @@ def test_publish_route_rejects_invalid_transition():
 
     assert response.status_code == 409
     assert "PUBLISHED" in response.json()["detail"]
+
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "DRAFT"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.publish")
+        .count()
+        == 0
+    )
+
+    attempt = session.query(db_models.DecisionAttempt).one()
+    assert_runtime_id(attempt.decision_attempt_id, "DA")
+    assert attempt.action == "rollup_snapshot.publish"
+    assert attempt.subject_type == "RollupSnapshot"
+    assert attempt.subject_id == snapshot["snapshot_id"]
+    assert attempt.actor_user_id == "buyer-admin@local"
+    assert attempt.actor_company_id == 1
+    assert attempt.outcome == "DENY"
+    assert attempt.deny_stage == "COMMAND_GUARD"
+    assert attempt.deny_reason == "invalid_status_transition"
+    assert attempt.request_path == f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish"
+    assert attempt.request_method == "POST"
 
 
 def test_publish_route_rejects_supplier_tier_user():
