@@ -48,6 +48,17 @@ def test_import_cli_uses_artifact_bundle_bridge(monkeypatch, capsys, tmp_path):
     assert "[OK] submissions: 2" in output
 
 
+def test_import_cli_description_names_artifact_bundle_manifest_jsonl():
+    module = load_cli_module()
+
+    parser = module.build_parser()
+
+    assert parser.description is not None
+    assert "synthetic artifact bundle" in parser.description
+    assert "manifest JSONL" in parser.description
+    assert "DB seed run" not in parser.description
+
+
 class FakeSession:
     def __init__(self):
         self.closed = False

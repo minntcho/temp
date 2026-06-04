@@ -16,7 +16,7 @@ from services.synthetic_artifact_importer import import_synthetic_artifact_bundl
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Import a synthetic DB seed run into the configured backend database.",
+        description="Import a synthetic artifact bundle using manifest JSONL db_seed artifacts.",
     )
     parser.add_argument("--run-dir", type=Path, required=True)
     return parser

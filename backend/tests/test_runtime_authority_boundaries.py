@@ -215,6 +215,10 @@ def test_synthetic_validation_logs_are_documented_as_legacy_bridge_fixtures():
             "validation_logs.csv",
             "legacy review queue projection and fallback compatibility",
             "SubmissionAnalysisQueueLink",
+            "Legacy CSV helper scope",
+            "`import_synthetic_artifact_bundle()` is the default backend import CLI path",
+            "manifest-declared `artifacts/db_seed/*.jsonl` rows are canonical for artifact-bundle import",
+            "`db_seed/*.csv` remains documented only for compatibility and `import_synthetic_seed_run()` direct-helper tests",
         ),
         "docs/architecture/anomaly-dataset-contract.md": (
             "legacy bridge/projection fixture",

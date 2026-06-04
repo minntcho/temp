@@ -1,5 +1,14 @@
 # Synthetic DB Seed Contract
 
+## Status
+
+Legacy CSV helper scope (2026-06-04):
+
+- `import_synthetic_artifact_bundle()` is the default backend import CLI path.
+- manifest-declared `artifacts/db_seed/*.jsonl` rows are canonical for artifact-bundle import.
+- `db_seed/*.csv` remains documented only for compatibility and `import_synthetic_seed_run()` direct-helper tests.
+- The canonical generator handoff contract lives in `generator-artifact-contract.md`; this document preserves the legacy CSV seed shape for compatibility, fixture review, and explicit direct-helper coverage.
+
 ## 목적
 
 이 문서는 synthetic data generator가 이 레포에 제공해야 하는 최소 인터페이스를 정의한다.
@@ -185,7 +194,7 @@ python -m tools.synthetic_data generate `
 
 ## 다음 단계
 
-PR5에서는 importer가 이 계약을 읽어서 실제 DB에 적재한다.
+Current state: artifact-bundle import reads manifest JSONL artifacts. This CSV contract remains for the explicit legacy direct helper and compatibility fixtures.
 
 권장 importer 정책:
 
@@ -196,6 +205,8 @@ PR5에서는 importer가 이 계약을 읽어서 실제 DB에 적재한다.
 - `source_trace`는 운영 테이블이 아니라 개발 평가용으로 유지한다.
 
 ## Importer
+
+Current default backend CLI import goes through `backend/tools/import_synthetic_seed.py`, which calls `import_synthetic_artifact_bundle()` and imports manifest-declared JSONL seed artifacts. The older `import_synthetic_seed_run()` helper remains for direct CSV compatibility coverage; do not treat it as artifact-bundle source of truth.
 
 `backend/services/synthetic_seed_importer.py`는 `db_seed/*.csv`를 SQLAlchemy 모델로 적재한다. importer는 `source_trace`를 DB에 쓰지 않는다.
 

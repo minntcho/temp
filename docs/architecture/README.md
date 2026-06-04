@@ -48,7 +48,7 @@ Read in this order:
 
 7. [synthetic-db-seed-contract.md](synthetic-db-seed-contract.md) and [generator-artifact-contract.md](generator-artifact-contract.md)
 
-   The seed and generated artifact contracts. Read these before changing generated data, DB importers, or scenario packs.
+   The legacy CSV seed helper contract and canonical generated artifact contract. Read these before changing generated data, DB importers, or scenario packs.
 
 8. [hardcoded-inventory.md](hardcoded-inventory.md)
 
