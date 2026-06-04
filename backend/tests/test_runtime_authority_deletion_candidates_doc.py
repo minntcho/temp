@@ -9,6 +9,7 @@ DOC_PATH = REPO_ROOT / "docs" / "architecture" / "runtime-authority-deletion-can
 REQUIRED_ENTRIES = {
     "backend/database/connection.py:init_triggers",
     "backend/services/analysis_artifact_service.py",
+    "DB-imported synthetic analysis projection bundles",
     "database.models.SubmissionAnalysisQueueLink",
     "backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter",
     "backend/services/review_queue_service.py:ValidationLog bridge projection",
@@ -36,6 +37,7 @@ RETIREMENT_WAVES = {
     },
     "### Wave 3: Replay/artifact route split": {
         "backend/services/analysis_artifact_service.py",
+        "DB-imported synthetic analysis projection bundles",
     },
     "### Wave 4: ValidationLog bridge retirement": {
         "database.models.ValidationLog",
@@ -127,6 +129,24 @@ def test_artifact_route_split_wave_marks_runtime_fallback_retired():
     assert "`backend/routes/analysis_runs.py` no longer imports `AnalysisArtifactService`" in wave_3_section
     assert "`ANALYSIS_READ_SOURCE=artifact` runtime fallback is retired" in wave_3_section
     assert "do not delete yet" in wave_3_section
+
+
+def test_artifact_route_split_wave_tracks_db_imported_synthetic_analysis_bundles():
+    text = DOC_PATH.read_text(encoding="utf-8")
+    wave_3_section = text.split("### Wave 3: Replay/artifact route split", maxsplit=1)[1]
+    wave_3_section = wave_3_section.split("### Wave 4:", maxsplit=1)[0]
+    active_section = text.split("## Candidates", maxsplit=1)[1].split(
+        "## Retired Candidates",
+        maxsplit=1,
+    )[0]
+
+    assert "`DB-imported synthetic analysis projection bundles`" in wave_3_section
+    assert "`DB-imported synthetic analysis projection bundles`" in active_section
+    assert "not live runtime authority" in active_section
+    assert "not returned by `/api/analysis-runs` by default" in active_section
+    assert "explicit bundle override" in active_section
+    assert "`backend/tests/test_analysis_runtime_bundle_default.py`" in active_section
+    assert "`backend/tests/test_analysis_artifact_importer.py`" in active_section
 
 
 def test_validation_log_wave_points_to_bridge_retirement_map():

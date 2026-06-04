@@ -35,11 +35,17 @@ Status: AuditLog retired.
 Status: runtime fallback retired; do not delete yet.
 
 - `backend/services/analysis_artifact_service.py`
+- `DB-imported synthetic analysis projection bundles`
 - `/api/replay/analysis-runs` is the explicit artifact replay surface.
 - `backend/routes/analysis_replay.py` owns the explicit artifact replay route.
 - `/api/analysis-runs` is DB-only.
 - `backend/routes/analysis_runs.py` no longer imports `AnalysisArtifactService`.
 - `ANALYSIS_READ_SOURCE=artifact` runtime fallback is retired.
+
+DB-imported synthetic analysis projection bundles are transitional fixture and
+import-verification state. They are not live runtime authority and are not
+returned by `/api/analysis-runs` by default. They remain inspectable only when
+an explicit bundle override selects the non-default bundle.
 
 Delete `backend/services/analysis_artifact_service.py` only after replay,
 import, and export ownership move to replacement artifact services.
@@ -92,6 +98,7 @@ bootstrap moves to a deployment-owned migration or explicit startup service.
 |---|---|---|---|---|
 | `backend/database/connection.py:init_triggers` | Startup compatibility wrapper around installed WORM triggers. | `schema_bootstrap_service` still calls this wrapper. | Inline wrapper can shrink only after trigger bootstrap moves to a deployment-owned migration or explicit startup service. | `backend/tests/test_schema_bootstrap_service.py`, `backend/tests/test_worm_trigger_service.py` |
 | `backend/services/analysis_artifact_service.py` | Artifact replay reader/writer service. | Preserves generator contract and replay workflows behind `backend/routes/analysis_replay.py`. | Delete only after replay, import, and export ownership move to replacement artifact services. | `backend/tests/test_analysis_artifact_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
+| `DB-imported synthetic analysis projection bundles` | Analysis runtime-table rows imported from generated analysis artifacts under their manifest bundle id. | Preserves import verification, fixture replay, and migration audit evidence; this state is not live runtime authority and is not returned by `/api/analysis-runs` by default. | Delete or replace after replay/import/export ownership no longer needs DB-imported synthetic analysis projections; until then, keep them out of live reads except through an explicit bundle override. | `backend/tests/test_analysis_runtime_bundle_default.py`, `backend/tests/test_analysis_artifact_importer.py`, `backend/tests/test_runtime_authority_deletion_candidates_doc.py` |
 | `database.models.SubmissionAnalysisQueueLink` | Direct PCF submission/activity to analysis queue link storage behind `ReviewRuntimeContextService`. | Link-only consumers need direct association storage before `ValidationLog` can be retired. | Keep as the replacement association; do not expose it outside the context boundary. | `backend/tests/test_review_runtime_context_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/review_runtime_context_service.py:ValidationLog-backed context adapter` | Anti-corruption boundary for link and trace review runtime context. | Accepted-emission eligibility, governance link consumers, and integrity review trace have moved behind this boundary; direct link storage is preferred, but legacy fallback still reads bridge rows. | Delete or rewrite the adapter after direct runtime association storage covers legacy data, committed payload trace compatibility, and legacy review item id compatibility are replaced. | `backend/tests/test_review_runtime_context_service.py`, `backend/tests/test_runtime_authority_boundaries.py` |
 | `backend/services/review_queue_service.py:ValidationLog bridge projection` | Legacy flat adapter for governance review queue projection. | Governance route still exposes bridge metadata for transition visibility; `ReviewQueueProjectionService` now owns the internal v1 shape and direct runtime-link projection source, but route-facing legacy payload and bridge status still come from `ValidationLog`. | Delete bridge projection after governance review queue reads direct runtime associations and compatibility payload/status without `ValidationLog`. | `backend/tests/test_governance_analysis_events.py`, `backend/tests/test_runtime_authority_boundaries.py`, `backend/tests/test_review_queue_projection_service.py` |
