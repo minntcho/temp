@@ -35,6 +35,9 @@ ALLOWED_REVIEW_RUNTIME_LINK_STORAGE_FILES = {
     "backend/services/review_context_artifact_importer.py",
     "backend/services/review_runtime_context_service.py",
 }
+ALLOWED_REVIEW_QUEUE_PROJECTION_LEGACY_ADAPTER_CALLERS = {
+    "backend/services/review_queue_service.py",
+}
 
 
 def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
@@ -50,6 +53,68 @@ def test_validation_log_bridge_projection_has_explicit_consumer_allowlist():
             offenders.append(rel_path)
 
     assert offenders == []
+
+
+def test_review_queue_legacy_bulk_adapter_has_no_live_backend_callers():
+    offenders = []
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith("backend/tests/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "ReviewQueueService.list_legacy_review_items(" in text:
+            offenders.append(rel_path)
+
+    assert offenders == []
+
+
+def test_review_queue_projection_legacy_adapter_stays_behind_service_facade():
+    offenders = []
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith("backend/tests/"):
+            continue
+        if rel_path == "backend/services/review_queue_projection_service.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "ReviewQueueProjectionService.legacy_flat_from_validation_log(" not in text:
+            continue
+        if rel_path not in ALLOWED_REVIEW_QUEUE_PROJECTION_LEGACY_ADAPTER_CALLERS:
+            offenders.append(rel_path)
+
+    assert offenders == []
+
+
+def test_review_queue_projection_from_validation_log_has_no_direct_backend_callers():
+    offenders = []
+    for path in (REPO_ROOT / "backend").rglob("*.py"):
+        rel_path = path.relative_to(REPO_ROOT).as_posix()
+        if rel_path.startswith("backend/tests/"):
+            continue
+        if rel_path == "backend/services/review_queue_projection_service.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "ReviewQueueProjectionService.from_validation_log(" in text:
+            offenders.append(rel_path)
+
+    assert offenders == []
+
+
+def test_validation_log_bridge_retirement_doc_lists_legacy_adapter_allowed_consumers():
+    text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
+
+    expected_entries = {
+        "Legacy adapter allowed consumer registry",
+        "`ReviewQueueService.list_legacy_review_items()`",
+        "`ReviewQueueService.legacy_flat_from_validation_log()`",
+        "`ReviewQueueProjectionService.from_validation_log()`",
+        "`ReviewQueueProjectionService.legacy_flat_from_validation_log()`",
+        "No live route, authority service, accepted-emission service, X Resolution service, or frontend component may call these adapters.",
+        "Delete this registry when the legacy flat adapter and legacy review-item id compatibility route are retired.",
+    }
+    missing = sorted(entry for entry in expected_entries if entry not in text)
+
+    assert missing == []
 
 
 def test_validation_log_payload_access_has_explicit_owner_allowlist():

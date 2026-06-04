@@ -70,6 +70,23 @@ be retired.
 | `backend/services/synthetic_seed_importer.py` | fixture/import shape | Builds `ValidationLog` rows from seed CSV fields. | Fixture contracts need either direct runtime queue/link rows or an explicit legacy import adapter. |
 | `backend/services/review_context_artifact_importer.py` | direct link import path | Imports generated `review_context` JSONL rows into `SubmissionAnalysisQueueLink` after seed and analysis artifacts are present. | Keep import order explicit and retain legacy seed fixtures until review queue projection no longer needs `ValidationLog` payload/status compatibility. |
 
+## Legacy adapter allowed consumer registry
+
+The remaining Review Queue legacy flat adapters are compatibility surfaces, not
+runtime authority readers. Their allowed consumers are intentionally narrower
+than the broader `ValidationLog` bridge taxonomy above.
+
+| Adapter | Allowed consumer | Delete trigger |
+|---|---|---|
+| `ReviewQueueService.list_legacy_review_items()` | Tests, fixture compatibility, and explicit legacy adapter verification only. No non-test backend caller is allowed. | Delete when no compatibility route, fixture, or manual inspection path needs the legacy flat list shape. |
+| `ReviewQueueService.legacy_flat_from_validation_log()` | Tests and explicit compatibility verification only. No non-test backend caller is allowed. | Delete when legacy review-item id compatibility no longer needs a flat adapter. |
+| `ReviewQueueProjectionService.from_validation_log()` | Internal implementation detail of `ReviewQueueProjectionService.legacy_flat_from_validation_log()`. No direct backend caller is allowed. | Delete with the projection-level legacy adapter. |
+| `ReviewQueueProjectionService.legacy_flat_from_validation_log()` | `ReviewQueueService.legacy_flat_from_validation_log()` is the only non-test backend facade. | Delete when the service facade is removed. |
+
+No live route, authority service, accepted-emission service, X Resolution service, or frontend component may call these adapters.
+
+Delete this registry when the legacy flat adapter and legacy review-item id compatibility route are retired.
+
 ## Link-Only Consumers
 
 Governance approval, accepted-emission eligibility, integrity commit payloads,
