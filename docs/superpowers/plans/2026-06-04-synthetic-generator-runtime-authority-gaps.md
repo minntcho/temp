@@ -1,6 +1,6 @@
 # Synthetic Generator Runtime Authority Gap Plan
 
-Status: current tracker. G1 through G5 are complete. Artifact-bundle DB seed import now uses manifest-declared JSONL artifacts; the direct CSV seed helper remains explicit legacy compatibility.
+Status: current tracker. G1 through G5 are complete. Artifact-bundle DB seed import now uses manifest-declared JSONL artifacts; CSV export migration status: complete. The direct CSV seed helper remains explicit legacy compatibility.
 
 This plan audits the `tools/synthetic_data` generator and backend import path against the runtime authority work that has landed so far: DB-backed analysis runtime, `ReviewRuntimeContextService`, direct review links, X-resolution packet snapshots, review queue projection contracts, and review trace identity planning.
 
@@ -91,7 +91,7 @@ That closes G5 for newly generated synthetic artifacts. Older generated bundles 
 
 `generator-artifact-contract.md` says JSON/JSONL are canonical and CSV is compatibility/export.
 
-`synthetic-db-seed-contract.md` still describes `db_seed/*.csv` and `ValidationLog.rfi_template_draft` as the legacy seed/import bridge shape.
+`synthetic-db-seed-contract.md` now describes generated `exports/db_seed/*.csv` files as direct-helper compatibility, historical `db_seed/*.csv` files as older-bundle fallback, and `ValidationLog.rfi_template_draft` as the legacy seed/import bridge shape.
 
 This is expected during transition, but it must be named: `synthetic-db-seed-contract.md` is now a legacy CSV bridge contract unless and until it is rewritten under the manifest/JSONL contract.
 

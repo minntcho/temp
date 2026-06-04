@@ -220,6 +220,7 @@ def test_synthetic_validation_logs_are_documented_as_legacy_bridge_fixtures():
             "manifest-declared `artifacts/db_seed/*.jsonl` rows are canonical for artifact-bundle import",
             "`exports/db_seed/*.csv` is the generated compatibility path",
             "`import_synthetic_seed_run()` reads generated CSV compatibility rows from `exports/db_seed/*.csv` first",
+            "Historical `db_seed/*.csv` fallback exists only for older bundles and direct-helper compatibility tests.",
         ),
         "docs/architecture/anomaly-dataset-contract.md": (
             "legacy bridge/projection fixture",
@@ -237,6 +238,7 @@ def test_synthetic_validation_logs_are_documented_as_legacy_bridge_fixtures():
             "G1 through G5 are complete",
             "Artifact-bundle DB seed import now uses manifest-declared JSONL artifacts",
             "`ValidationLog` generated rows are legacy bridge/projection fixtures, not authority",
+            "CSV export migration status: complete.",
         ),
     }
 

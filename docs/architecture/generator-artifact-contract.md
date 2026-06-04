@@ -408,16 +408,19 @@ Generator artifacts may include expected task types and packet inputs for testin
 
 ## Migration Slices
 
-Recommended implementation order:
+Completed transport slices:
 
 1. Add JSON manifest and JSONL IO helpers under `tools/synthetic_data`.
 2. Add schema registry checks for artifact IDs and schema versions.
 3. Add backend import ban tests for `tools/synthetic_data`.
-4. Emit canonical JSONL artifacts while preserving existing CSV outputs.
+4. Emit canonical JSONL artifacts while preserving CSV compatibility outputs.
 5. Move CSV files under `exports/` as derived renderers.
-6. Add JSON catalogs and rules for material aliases, emission factors, units, and allocation.
-7. Add a DB importer that validates manifest, hashes, row counts, and `replace_bundle` scope.
-8. Move analysis runtime reads from artifact files to DB-backed services.
+6. Add a DB importer that validates manifest, hashes, row counts, and `replace_bundle` scope.
+
+Remaining architecture slices belong outside CSV transport cleanup:
+
+1. Add JSON catalogs and rules for material aliases, emission factors, units, and allocation.
+2. Move any remaining analysis runtime reads from artifact files to DB-backed services.
 
 Each slice should keep existing tests passing or update them in the same PR that changes the contract they assert.
 

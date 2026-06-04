@@ -7,6 +7,7 @@ Legacy CSV helper scope (2026-06-04):
 - `import_synthetic_artifact_bundle()` is the default backend import CLI path.
 - manifest-declared `artifacts/db_seed/*.jsonl` rows are canonical for artifact-bundle import.
 - `exports/db_seed/*.csv` is the generated compatibility path; `db_seed/*.csv` is historical fallback for `import_synthetic_seed_run()` direct-helper tests.
+- Historical `db_seed/*.csv` fallback exists only for older bundles and direct-helper compatibility tests.
 - The canonical generator handoff contract lives in `generator-artifact-contract.md`; this document preserves the legacy CSV seed shape for compatibility, fixture review, and explicit direct-helper coverage.
 
 ## 목적
@@ -20,8 +21,9 @@ Legacy CSV helper scope (2026-06-04):
 - generator는 파일을 만든다.
 - generator는 DB에 직접 쓰지 않는다.
 - generator는 정규화, scikit-learn 판정, AI 판정의 권한을 갖지 않는다.
-- importer가 `db_seed/*.csv`를 DB 모델에 적재한다.
-- Review Queue와 Transformation Dashboard는 적재된 `ValidationLog`의 JSON payload를 읽는다.
+- artifact-bundle importer는 manifest-declared `artifacts/db_seed/*.jsonl` rows를 DB 모델에 적재한다.
+- direct CSV helper는 `exports/db_seed/*.csv`를 우선 읽고, older bundle compatibility를 위해 `db_seed/*.csv`로 fallback한다.
+- Review Queue와 Transformation Dashboard의 `ValidationLog` JSON payload 의존은 legacy bridge/projection compatibility다.
 
 ## Output Layout
 
@@ -221,7 +223,7 @@ Current default backend CLI import goes through `backend/tools/import_synthetic_
 
 `import_synthetic_seed_run()` reads generated CSV compatibility rows from `exports/db_seed/*.csv` first and falls back to historical `db_seed/*.csv` paths for older bundles. The artifact-bundle importer remains JSONL-first and manifest-declared.
 
-`backend/services/synthetic_seed_importer.py`는 `db_seed/*.csv`를 SQLAlchemy 모델로 적재한다. importer는 `source_trace`를 DB에 쓰지 않는다.
+New generated bundles place direct-helper CSV compatibility rows under `exports/db_seed/`; `source_trace` remains a development/evaluation artifact and is not written to the DB.
 
 실행 예시:
 
