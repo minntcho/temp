@@ -249,6 +249,51 @@ def test_approve_route_rejects_invalid_transition():
     assert "APPROVED" in response.json()["detail"]
 
 
+def test_approve_route_rejects_supplier_tier_user_with_decision_attempt():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/approve",
+            json={"changed_at": "2026-06-02T12:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403
+    row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
+    assert row.status == "READY_FOR_REVIEW"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.approve")
+        .count()
+        == 0
+    )
+    assert_authz_decision_attempt(
+        session,
+        action="rollup_snapshot.approve",
+        snapshot_id=snapshot["snapshot_id"],
+        request_path=f"/api/rollup-snapshots/{snapshot['snapshot_id']}/approve",
+    )
+
+
 def test_revoke_approval_route_uses_authenticated_user_and_records_event():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)
@@ -1047,6 +1092,18 @@ def test_retract_route_rejects_supplier_tier_user():
     assert response.status_code == 403
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == snapshot["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.retract")
+        .count()
+        == 0
+    )
+    assert_authz_decision_attempt(
+        session,
+        action="rollup_snapshot.retract",
+        snapshot_id=snapshot["snapshot_id"],
+        request_path=f"/api/rollup-snapshots/{snapshot['snapshot_id']}/retract",
+    )
 
 
 def test_supersede_route_uses_authenticated_user_and_records_replacement_event():
@@ -1217,6 +1274,18 @@ def test_supersede_route_rejects_supplier_tier_user():
     assert response.status_code == 403
     row = session.query(RollupSnapshot).filter(RollupSnapshot.snapshot_id == original["snapshot_id"]).one()
     assert row.status == "PUBLISHED"
+    assert (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.action == "rollup_snapshot.supersede")
+        .count()
+        == 0
+    )
+    assert_authz_decision_attempt(
+        session,
+        action="rollup_snapshot.supersede",
+        snapshot_id=original["snapshot_id"],
+        request_path=f"/api/rollup-snapshots/{original['snapshot_id']}/supersede",
+    )
 
 
 def create_approved_rollup_snapshot(session, product_id: int):
@@ -1333,6 +1402,21 @@ def make_session():
 
 def assert_runtime_id(value: str, prefix: str) -> None:
     assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
+
+
+def assert_authz_decision_attempt(session, *, action: str, snapshot_id: str, request_path: str) -> None:
+    attempt = session.query(db_models.DecisionAttempt).one()
+    assert_runtime_id(attempt.decision_attempt_id, "DA")
+    assert attempt.action == action
+    assert attempt.subject_type == "RollupSnapshot"
+    assert attempt.subject_id == snapshot_id
+    assert attempt.actor_user_id == "supplier-admin@local"
+    assert attempt.actor_company_id == 2
+    assert attempt.outcome == "DENY"
+    assert attempt.deny_stage == "AUTHZ"
+    assert attempt.deny_reason == "missing_required_action"
+    assert attempt.request_path == request_path
+    assert attempt.request_method == "POST"
 
 
 def fake_buyer_user():
