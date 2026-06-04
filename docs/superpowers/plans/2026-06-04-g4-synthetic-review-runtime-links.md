@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python, SQLAlchemy, JSONL synthetic artifacts, existing synthetic generator/importer test harness.
 
-**Status:** Generator emission and manifest validation are complete. The backend importer now imports `review_context` JSONL rows into `submission_analysis_queue_links` after seed and analysis artifacts are loaded. Optional CLI wiring remains deferred.
+**Status:** Generator emission, manifest validation, backend import, and explicit review context import CLI wiring are complete. `review_context` JSONL rows import into `submission_analysis_queue_links` after seed and analysis artifacts are loaded.
 
 ---
 
@@ -125,9 +125,9 @@ Rules:
   - [x] Do not use `db.merge()` for link rows; it keys on primary key and would not make no-`link_id` imports idempotent.
   - [x] Return an import result with `record_counts["submission_analysis_queue_links"]`.
 
-- [ ] Add optional CLI `backend/tools/import_review_context_artifacts.py`.
-  - [ ] Match the style of `backend/tools/import_analysis_artifacts.py`.
-  - [ ] Keep it separate from seed import so import order remains explicit: seed, analysis, review context.
+- [x] Add optional CLI `backend/tools/import_review_context_artifacts.py`.
+  - [x] Match the style of `backend/tools/import_analysis_artifacts.py`.
+  - [x] Keep it separate from seed import so import order remains explicit: seed, analysis, review context.
 
 ## Tests
 
@@ -160,9 +160,9 @@ Rules:
   - [x] Add a negative case where `field_path` points at a null activity value; assert import raises before commit for schema `1.0`.
   - [x] Add an atomicity assertion: when a bundle contains one valid row followed by one invalid row, no new `SubmissionAnalysisQueueLink` rows remain after the failed import.
 
-- [ ] Keep existing direct-link service tests passing.
-  - [ ] `backend/tests/test_review_runtime_context_service.py`
-  - [ ] `backend/tests/test_runtime_authority_boundaries.py`
+- [x] Keep existing direct-link service tests passing.
+  - [x] `backend/tests/test_review_runtime_context_service.py`
+  - [x] `backend/tests/test_runtime_authority_boundaries.py`
 
 ## Verification Commands
 
