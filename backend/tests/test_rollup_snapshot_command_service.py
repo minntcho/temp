@@ -254,8 +254,8 @@ def test_approve_creates_decision_receipt_for_approve_event_with_canonical_hashe
     assert receipt.outcome == "ALLOW"
     assert receipt.input_payload_schema_version == "rollup_approve_input_payload.v1"
     assert receipt.result_payload_schema_version == "rollup_approve_result_payload.v1"
-    assert receipt.policy_bundle_hash is None
-    assert receipt.action_gate_hash is None
+    assert_sha256_hash(receipt.policy_bundle_hash)
+    assert_sha256_hash(receipt.action_gate_hash)
     assert receipt.reproducibility_level == "implementation_bound"
     assert receipt.created_at == "2026-06-02T12:00:00"
     snapshot_items = (
@@ -511,8 +511,8 @@ def test_publish_creates_decision_receipt_for_publish_event_with_canonical_hashe
     assert receipt.outcome == "ALLOW"
     assert receipt.input_payload_schema_version == "rollup_publish_input_payload.v1"
     assert receipt.result_payload_schema_version == "rollup_publish_result_payload.v1"
-    assert receipt.policy_bundle_hash is None
-    assert receipt.action_gate_hash is None
+    assert_sha256_hash(receipt.policy_bundle_hash)
+    assert_sha256_hash(receipt.action_gate_hash)
     assert receipt.reproducibility_level == "implementation_bound"
     assert receipt.created_at == "2026-06-02T13:00:00"
     snapshot_items = (
@@ -724,8 +724,8 @@ def test_retracts_published_rollup_snapshot_and_records_event():
     assert receipt.outcome == "ALLOW"
     assert receipt.input_payload_schema_version == "rollup_retract_input_payload.v1"
     assert receipt.result_payload_schema_version == "rollup_retract_result_payload.v1"
-    assert receipt.policy_bundle_hash is None
-    assert receipt.action_gate_hash is None
+    assert_sha256_hash(receipt.policy_bundle_hash)
+    assert_sha256_hash(receipt.action_gate_hash)
     assert receipt.reproducibility_level == "implementation_bound"
     assert receipt.created_at == "2026-06-02T14:00:00"
     snapshot_items = (
@@ -864,8 +864,8 @@ def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event
     assert receipt.outcome == "ALLOW"
     assert receipt.input_payload_schema_version == "rollup_supersede_input_payload.v1"
     assert receipt.result_payload_schema_version == "rollup_supersede_result_payload.v1"
-    assert receipt.policy_bundle_hash is None
-    assert receipt.action_gate_hash is None
+    assert_sha256_hash(receipt.policy_bundle_hash)
+    assert_sha256_hash(receipt.action_gate_hash)
     assert receipt.reproducibility_level == "implementation_bound"
     assert receipt.created_at == "2026-06-02T15:00:00"
     original_items = (
@@ -892,6 +892,65 @@ def test_supersedes_published_rollup_snapshot_with_replacement_and_records_event
             status_event_id=supersede_event.event_id,
         )
     )
+
+
+def test_rollup_receipts_share_policy_bundle_hash_and_have_action_gate_hashes():
+    session = make_session()
+    product, _child, _parent_emission, _child_emission = create_product_tree_with_accepted_emissions(session)
+    snapshot = RollupSnapshotCommandService.create_for_product(
+        session,
+        product.product_id,
+        reporting_period="2026-06",
+        created_by="buyer-admin@local",
+        created_at="2026-06-02T10:00:00",
+    )
+    RollupSnapshotCommandService.mark_ready_for_review(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_at="2026-06-02T11:00:00",
+    )
+    RollupSnapshotCommandService.mark_approved(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T12:00:00",
+    )
+    RollupSnapshotCommandService.mark_published(
+        session,
+        snapshot["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T13:00:00",
+    )
+    replacement = create_published_rollup_snapshot(session, product.product_id)
+    RollupSnapshotCommandService.supersede_published(
+        session,
+        snapshot["snapshot_id"],
+        replacement_snapshot_id=replacement["snapshot_id"],
+        changed_by="buyer-admin@local",
+        changed_by_company_id=1,
+        changed_at="2026-06-02T15:00:00",
+        reason="Replacement package corrects supplier activity data",
+    )
+
+    receipts = (
+        session.query(db_models.DecisionReceipt)
+        .filter(db_models.DecisionReceipt.subject_id == snapshot["snapshot_id"])
+        .order_by(db_models.DecisionReceipt.created_at)
+        .all()
+    )
+    assert [receipt.action for receipt in receipts] == [
+        "rollup_snapshot.approve",
+        "rollup_snapshot.publish",
+        "rollup_snapshot.supersede",
+    ]
+    assert len({receipt.policy_bundle_hash for receipt in receipts}) == 1
+    assert len({receipt.action_gate_hash for receipt in receipts}) == 3
+    for receipt in receipts:
+        assert_sha256_hash(receipt.policy_bundle_hash)
+        assert_sha256_hash(receipt.action_gate_hash)
 
 
 def test_rejects_supersede_with_missing_replacement_snapshot():
@@ -1246,3 +1305,8 @@ def make_session():
 
 def assert_runtime_id(value: str, prefix: str) -> None:
     assert re.fullmatch(rf"{prefix}-[0-9a-f]{{16}}", value)
+
+
+def assert_sha256_hash(value: str | None) -> None:
+    assert value is not None
+    assert re.fullmatch(r"[0-9a-f]{64}", value)

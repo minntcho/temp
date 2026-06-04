@@ -107,6 +107,26 @@ def _allowed_for(action: Action) -> "set[int] | str":
     return _TIER_POLICY.get(action, _DEFAULT_ALLOWED_TIERS)
 
 
+def describe_action_policy(action: Action) -> dict[str, object]:
+    """Return the implementation-bound v1 authz policy descriptor for hashing."""
+
+    allowed = _allowed_for(action)
+    if isinstance(allowed, set):
+        allowed_descriptor: dict[str, object] = {
+            "mode": "tier_allowlist",
+            "tiers": sorted(allowed),
+        }
+    else:
+        allowed_descriptor = {
+            "mode": allowed,
+        }
+    return {
+        "action": action.value,
+        "policy_source": "security.authz.v1",
+        "allowed": allowed_descriptor,
+    }
+
+
 def require_action(action: Action):
     """FastAPI dependency factory authorizing the current principal for ``action``."""
 

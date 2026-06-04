@@ -818,8 +818,8 @@ def test_list_decision_evidence_route_returns_receipts_and_attempts_timeline():
             "input_payload_hash": receipt.input_payload_hash,
             "result_payload_schema_version": "rollup_approve_result_payload.v1",
             "result_payload_hash": receipt.result_payload_hash,
-            "policy_bundle_hash": None,
-            "action_gate_hash": None,
+            "policy_bundle_hash": receipt.policy_bundle_hash,
+            "action_gate_hash": receipt.action_gate_hash,
             "reproducibility_level": "implementation_bound",
             "created_at": "2026-06-02T12:00:00",
         },
@@ -884,11 +884,13 @@ def test_get_publish_decision_receipt_route_returns_recorded_hashes():
         "input_payload_hash": receipt.input_payload_hash,
         "result_payload_schema_version": "rollup_publish_result_payload.v1",
         "result_payload_hash": receipt.result_payload_hash,
-        "policy_bundle_hash": None,
-        "action_gate_hash": None,
+        "policy_bundle_hash": receipt.policy_bundle_hash,
+        "action_gate_hash": receipt.action_gate_hash,
         "reproducibility_level": "implementation_bound",
         "created_at": "2026-06-02T13:00:00",
     }
+    assert re.fullmatch(r"[0-9a-f]{64}", data["policy_bundle_hash"])
+    assert re.fullmatch(r"[0-9a-f]{64}", data["action_gate_hash"])
     assert "input_payload" not in data
     assert "result_payload" not in data
 
@@ -980,8 +982,8 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
             "input_payload_hash": receipts[0].input_payload_hash,
             "result_payload_schema_version": "rollup_approve_result_payload.v1",
             "result_payload_hash": receipts[0].result_payload_hash,
-            "policy_bundle_hash": None,
-            "action_gate_hash": None,
+            "policy_bundle_hash": receipts[0].policy_bundle_hash,
+            "action_gate_hash": receipts[0].action_gate_hash,
             "reproducibility_level": "implementation_bound",
             "created_at": "2026-06-02T12:00:00",
         },
@@ -998,8 +1000,8 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
             "input_payload_hash": receipts[1].input_payload_hash,
             "result_payload_schema_version": "rollup_publish_result_payload.v1",
             "result_payload_hash": receipts[1].result_payload_hash,
-            "policy_bundle_hash": None,
-            "action_gate_hash": None,
+            "policy_bundle_hash": receipts[1].policy_bundle_hash,
+            "action_gate_hash": receipts[1].action_gate_hash,
             "reproducibility_level": "implementation_bound",
             "created_at": "2026-06-02T13:00:00",
         },
@@ -1016,8 +1018,8 @@ def test_list_decision_receipts_route_returns_recorded_receipt_history():
             "input_payload_hash": receipts[2].input_payload_hash,
             "result_payload_schema_version": "rollup_retract_result_payload.v1",
             "result_payload_hash": receipts[2].result_payload_hash,
-            "policy_bundle_hash": None,
-            "action_gate_hash": None,
+            "policy_bundle_hash": receipts[2].policy_bundle_hash,
+            "action_gate_hash": receipts[2].action_gate_hash,
             "reproducibility_level": "implementation_bound",
             "created_at": "2026-06-02T14:00:00",
         }

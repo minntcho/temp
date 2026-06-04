@@ -13,6 +13,7 @@ from database.models import (
 )
 from services.integrity_commit_service import canonical_hash
 from services.runtime_id_generation import generate_unique_runtime_id
+from services.rollup_receipt_policy_hash_service import RollupReceiptPolicyHashService
 
 
 ROLLUP_PUBLISH_ACTION = "rollup_snapshot.publish"
@@ -227,6 +228,8 @@ class DecisionReceiptService:
         policy_bundle_hash: str | None,
         action_gate_hash: str | None,
     ) -> DecisionReceipt:
+        policy_bundle_hash = policy_bundle_hash or RollupReceiptPolicyHashService.policy_bundle_hash()
+        action_gate_hash = action_gate_hash or RollupReceiptPolicyHashService.action_gate_hash(action)
         receipt = DecisionReceipt(
             decision_receipt_id=generate_unique_runtime_id(
                 db,
