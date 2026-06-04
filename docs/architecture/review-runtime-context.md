@@ -137,14 +137,13 @@ matching legacy id when the bridge row still exists.
    the committed payload shape. Done.
 5. Move payload consumers to task or review item snapshots.
 6. Retire bridge projection once route/UI compatibility no longer depends on
-   `ValidationLog`. Started for the governance review queue runtime status
-   overlay; legacy payload and bridge status fields remain compatibility
-   projection. The next boundary is the review queue projection contract.
+   `ValidationLog`. Done for the canonical governance review queue response;
+   legacy payload and bridge status fields remain only in the internal
+   compatibility adapter.
 7. Delete or rename `ValidationLog` only after the deletion registry conditions
    are satisfied.
 
 ## Non-Goals
 
 - Do not delete or rename `ValidationLog`.
-- Do not change governance review queue response shape.
 - Do not create an ActionGate or policy catalog here.

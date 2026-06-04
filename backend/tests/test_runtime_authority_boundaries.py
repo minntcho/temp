@@ -275,7 +275,7 @@ def test_review_queue_projection_contract_defines_projection_not_authority():
         "pcf_committed_payload.v2",
         "legacy_bridge",
         "AnalysisAppliedResult.review_event_id",
-        "Do not change `/api/governance/review-queue` response shape",
+        "Do not reintroduce `/api/governance/review-queue-v2` as a permanent route suffix",
         "Do not treat frontend component fields as the source of truth",
         "Do not define or migrate `integrity_commit_service` committed payload trace",
         "Do not choose the final replacement source for `observation` payloads",
@@ -286,30 +286,31 @@ def test_review_queue_projection_contract_defines_projection_not_authority():
     assert "review-queue-projection-contract.md" in readme_text
 
 
-def test_review_queue_v2_contract_is_transitional_and_bridge_free():
+def test_review_queue_canonical_contract_is_bridge_free():
     text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
 
     expected_entries = {
-        "/api/governance/review-queue-v2",
-        "transitional endpoint",
+        "/api/governance/review-queue",
+        "canonical endpoint",
         "must not expose `legacy_bridge`",
-        "canonical target is `/api/governance/review-queue`",
+        "must not expose `bridge_status`",
         "review_queue_read.v2",
+        "must not reintroduce `/api/governance/review-queue-v2`",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)
 
     assert missing == []
 
 
-def test_review_queue_v2_frontend_cutover_progress_is_documented():
+def test_review_queue_canonical_promotion_progress_is_documented():
     projection_text = REVIEW_QUEUE_PROJECTION_CONTRACT_DOC.read_text(encoding="utf-8")
     bridge_text = VALIDATION_LOG_BRIDGE_DOC.read_text(encoding="utf-8")
 
     expected_entries = {
-        "frontend Review Queue consumers now fetch `/api/governance/review-queue-v2`",
-        "canonical legacy route and compatibility adapter still remain",
-        "frontend consumption of `/api/governance/review-queue-v2`",
-        "Do not promote `/api/governance/review-queue-v2`",
+        "The current `/api/governance/review-queue` response follows the\nbridge-free read view contract.",
+        "Done; `/api/governance/review-queue` now returns the bridge-free read view.",
+        "The temporary `-v2` route suffix has been removed.",
+        "Do not reintroduce `/api/governance/review-queue-v2` as a permanent route suffix",
     }
     combined_text = f"{projection_text}\n{bridge_text}"
     missing = sorted(entry for entry in expected_entries if entry not in combined_text)
@@ -317,19 +318,20 @@ def test_review_queue_v2_frontend_cutover_progress_is_documented():
     assert missing == []
 
 
-def test_authority_contract_lists_review_queue_v2_with_same_capability():
+def test_authority_contract_lists_canonical_review_queue_contract():
     text = AUTHORITY_CONTRACTS_DOC.read_text(encoding="utf-8")
 
     expected_entries = {
         "`governance.review_queue.read`",
         "GET `/api/governance/review-queue`",
-        "GET `/api/governance/review-queue-v2`",
-        "transitional v2 read view",
-        "X-Replaced-By",
+        "canonical bridge-free read view",
+        "review_queue_read.v2",
     }
     missing = sorted(entry for entry in expected_entries if entry not in text)
 
     assert missing == []
+    assert "GET `/api/governance/review-queue-v2`" not in text
+    assert "transitional v2 read view" not in text
 
 
 def test_review_trace_identity_plan_is_linked_from_projection_and_transition_docs():

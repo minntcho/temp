@@ -13,8 +13,8 @@ const sourcePath = path.join(
 
 const source = fs.readFileSync(sourcePath, 'utf8');
 
-assert.match(source, /\/api\/governance\/review-queue-v2/);
-assert.doesNotMatch(source, /\/api\/governance\/review-queue['"`]/);
+assert.match(source, /apiClient\.get<ReviewQueueReadViewResponse>\('\/api\/governance\/review-queue'\)/);
+assert.doesNotMatch(source, /\/api\/governance\/review-queue-v2/);
 assert.doesNotMatch(source, /fetchLegacyReviewQueueViewItems/);
 assert.match(source, /toReviewQueueViewItemFromReadView/);
 

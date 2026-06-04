@@ -1,10 +1,10 @@
 # Review Queue Projection Contract
 
-Status: internal projection service, runtime-link projection source, and transitional v2 read view started for Wave 4.
+Status: canonical bridge-free read view promoted for Wave 4.
 
 This document defines the backend contract for the governance review queue
-projection. It does not change the current `/api/governance/review-queue`
-response shape by itself.
+projection. The current `/api/governance/review-queue` response follows the
+bridge-free read view contract.
 
 The goal is to separate these concerns before retiring `ValidationLog`:
 
@@ -82,28 +82,30 @@ object:
 }
 ```
 
-The current route keeps returning its legacy flat response while
-`ReviewQueueProjectionService` produces this shape internally and adapts it back
-through a legacy flat response adapter. The service can also build this shape
-from a direct `ReviewRuntimeLink` and analysis runtime rows without reading
-`ValidationLog`; route cutover is still a later step.
+The canonical route now returns the bridge-free read view assembled from direct
+`ReviewRuntimeLink` and analysis runtime rows. `ReviewQueueProjectionService`
+still owns the internal projection shape and legacy flat adapter, but that
+adapter is no longer the route-facing review queue contract.
 
-## External Review Queue Read View v2
+## External Review Queue Read View
 
-`GET /api/governance/review-queue-v2` is a transitional endpoint for retiring
-Review Queue legacy bridge coupling. It is not the final canonical URL. After
-frontend consumers switch to the bridge-free shape and the legacy flat response
-is removed, the canonical target is `/api/governance/review-queue`.
+`GET /api/governance/review-queue` is the canonical endpoint for the bridge-free
+Review Queue read view.
 
 The response schema is `review_queue_read.v2`. It may be assembled from the
 internal projection contract, but route output must not expose `legacy_bridge`,
 `bridge_status`, `bridge_status_source`, `queue_status`, or legacy
 `review_item_id` as primary frontend fields.
+Route output must not expose `bridge_status`.
 
-The v2 route is still a read view. It must not create review decisions, applied
-results, audit records, accepted emissions, integrity commits, or decision
-receipts. Runtime status remains projected from runtime review authority rather
-than `ValidationLog.status`.
+The canonical endpoint is still a read view. It must not create review
+decisions, applied results, audit records, accepted emissions, integrity
+commits, or decision receipts. Runtime status remains projected from runtime
+review authority rather than `ValidationLog.status`.
+
+The project must not reintroduce `/api/governance/review-queue-v2` as a
+permanent route suffix. Temporary versioned routes are allowed only as explicit
+cutover tools with a deletion trigger.
 
 ## Source Rules
 
@@ -191,12 +193,10 @@ observation source before the legacy review payload responsibility can retire.
 5. Add runtime-link projection assembly from `ReviewRuntimeLink` plus
    `AnalysisDbReadService`, without reading `ValidationLog`. Done.
 6. Add a route or opt-in response version only after consumers are ready.
-   Done with the transitional `/api/governance/review-queue-v2` read view;
-   frontend Review Queue consumers now fetch `/api/governance/review-queue-v2`
-   through a v2 read-view adapter.
+   Done; `/api/governance/review-queue` now returns the bridge-free read view.
 7. Replace legacy display payload source with projection snapshot or runtime
-   observation source for route-facing consumers. Started for the v2 frontend
-   path; the canonical legacy route and compatibility adapter still remain.
+   observation source for route-facing consumers. Started with runtime initial
+   result projection.
 8. Retire `ReviewQueueService.from_validation_log()`.
 9. Revisit `ValidationLog` deletion only after fixture/import, legacy id
    compatibility, committed payload trace ids, and observation source
@@ -204,8 +204,7 @@ observation source before the legacy review payload responsibility can retire.
 
 ## Non-Goals
 
-- Do not change `/api/governance/review-queue` response shape in the contract
-  PR.
+- Do not reintroduce `/api/governance/review-queue-v2` as a permanent route suffix.
 - Do not treat frontend component fields as the source of truth for this
   contract.
 - Do not delete or rename `ValidationLog`.

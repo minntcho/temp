@@ -23,8 +23,7 @@ class ReviewQueueReadViewService:
             "items": items,
             "meta": {
                 "schema_version": REVIEW_QUEUE_READ_VIEW_SCHEMA_VERSION,
-                "endpoint_lifecycle": "transitional",
-                "canonical_target": "/api/governance/review-queue",
+                "endpoint_lifecycle": "canonical",
             },
         }
 

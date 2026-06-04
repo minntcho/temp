@@ -24,10 +24,10 @@ payload, and legacy bridge compatibility should be separated before the
 projection owner can stop depending on `ValidationLog`. The internal
 implementation has started with `ReviewQueueProjectionService`, including a
 direct `ReviewRuntimeLink` projection source backed by analysis runtime rows.
-The legacy governance route still returns the legacy flat response, while
-`GET /api/governance/review-queue-v2` exposes a transitional bridge-free read
-view for consumer cutover. Frontend Review Queue surfaces now consume that v2
-read view through `ReviewQueueViewItem`.
+The canonical governance route now returns the bridge-free
+`review_queue_read.v2` read view through `GET /api/governance/review-queue`.
+Frontend Review Queue surfaces consume that read view through
+`ReviewQueueViewItem`. The temporary `-v2` route suffix has been removed.
 
 The committed payload trace identity plan is documented in
 `../superpowers/plans/2026-06-03-review-trace-identity-contract.md`. Projection
@@ -60,7 +60,7 @@ be retired.
 
 | Consumer | Category | Current dependency | Retirement blocker |
 |---|---|---|---|
-| `backend/services/review_queue_projection_service.py` | projection contract owner | Builds the internal v1 projection shape, separates `runtime_status` from `legacy_bridge`, can project direct `ReviewRuntimeLink` rows through analysis runtime data, and adapts back to the legacy flat response. | Route consumers still need a cutover path away from the legacy flat adapter before bridge status/payload can retire. |
+| `backend/services/review_queue_projection_service.py` | projection contract owner | Builds the internal v1 projection shape, separates `runtime_status` from `legacy_bridge`, can project direct `ReviewRuntimeLink` rows through analysis runtime data, and adapts back to the legacy flat response. | Canonical route consumers are cut over to the bridge-free read view; remaining blocker is deleting or replacing internal legacy flat adapter dependencies. |
 | `backend/services/review_queue_service.py` | bridge writer and legacy route adapter | Creates `ValidationLog` rows and delegates legacy flat response assembly to `ReviewQueueProjectionService`. | Delete `from_validation_log()` adapter after routes or consumers use the projection contract directly. |
 | `backend/services/x_resolution_service.py` | retired payload consumer | Material task creation reads runtime `review_items` directly, packet reads require `input_snapshot_json`, and `validation_log_id` is compatibility metadata only. | Keep `validation_log_id` nullable until task/list response compatibility is intentionally changed. |
 | `backend/routes/governance.py` | route entrypoint link consumer | Treats `review_item_id` as a legacy id, then uses `ReviewRuntimeContextService` before calling runtime comparison reads. | Move the context service from legacy id lookup to direct runtime association storage while preserving route compatibility. |
@@ -173,7 +173,7 @@ true:
 2. Frontend comparison flow uses
    `GET /api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison`.
 3. `GET /api/governance/review-queue-v2` has been promoted back to canonical
-   `GET /api/governance/review-queue`.
+   `GET /api/governance/review-queue`. Done.
 4. No non-adapter frontend code reads `review_item_id`, `queue_status`,
    `bridge_status`, or `bridge_status_source`.
 5. Tests prove `ValidationLog.status` cannot drive canonical review status,
@@ -202,10 +202,10 @@ Wave 4 should split into small implementation PRs:
    `ReviewQueueService.from_validation_log()`. Done.
 9. Retire the governance review queue bridge projection or keep a compatibility
    adapter that no longer depends on `ValidationLog`. Started for runtime status
-   overlay, internal `ReviewQueueProjectionService`, direct runtime-link
-   projection, and frontend consumption of `/api/governance/review-queue-v2`;
-   the canonical route still returns the legacy flat response and legacy bridge
-   status fields remain bridge projection.
+   overlay, internal `ReviewQueueProjectionService`, and direct runtime-link
+   projection. Done for the route-facing review queue response:
+   `/api/governance/review-queue` now returns the bridge-free read view, and
+   the legacy flat adapter is no longer the canonical route contract.
 10. Define committed payload trace identity replacement before removing
    `review_trace.validation_log_ids`.
 11. Retire fixture/import paths that still create `ValidationLog`.
@@ -215,9 +215,6 @@ Wave 4 should split into small implementation PRs:
 ## Non-Goals For The Next PR
 
 - Do not delete or rename `ValidationLog`.
-- Do not change governance review queue response shape.
-- Do not promote `/api/governance/review-queue-v2` back to the canonical
-  governance review queue route yet.
 - Do not remove `XResolutionTask.validation_log_id`.
 - Do not change accepted-emission eligibility behavior.
 - Do not change schema bootstrap or trigger bootstrap.

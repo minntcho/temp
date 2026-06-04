@@ -151,7 +151,7 @@ the `/me` capabilities array, and the phase-2 policy catalog keys.
 | `x_resolution.ai_assist.result` | POST `/api/x-resolution/ai-assist-requests/{id}/result` | tier 0 |
 | `governance.submission.approve` | POST `/api/governance/approve/{id}` | tier 0 |
 | `governance.submission.reject` | POST `/api/governance/reject/{id}` | tier 0 |
-| `governance.review_queue.read` | GET `/api/governance/review-queue` (legacy compatibility route, returns `X-Replaced-By: /api/governance/review-queue-v2`); GET `/api/governance/review-queue-v2` (transitional v2 read view) | tier 0 ⚠ |
+| `governance.review_queue.read` | GET `/api/governance/review-queue` (canonical bridge-free read view, `review_queue_read.v2`) | tier 0 ⚠ |
 | `governance.review_comparison.read` | GET `/api/governance/review-queue/{id}/comparison` (legacy compatibility route, returns `X-Replaced-By` runtime comparison path) | tier 0 ⚠ |
 | `governance.integrity.verify` | GET `/api/governance/verify/{id}` | any assigned principal |
 | `rollup_snapshot.create` | POST `/api/rollup-snapshots` | tier 0 |

@@ -6,6 +6,6 @@ import type {
 import { toReviewQueueViewItemFromReadView } from './reviewQueueModel';
 
 export async function fetchReviewQueueViewItems(): Promise<ReviewQueueViewItem[]> {
-  const response = await apiClient.get<ReviewQueueReadViewResponse>('/api/governance/review-queue-v2');
+  const response = await apiClient.get<ReviewQueueReadViewResponse>('/api/governance/review-queue');
   return response.data.items.map(toReviewQueueViewItemFromReadView);
 }
