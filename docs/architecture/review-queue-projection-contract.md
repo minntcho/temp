@@ -138,7 +138,7 @@ The current flat fields should map into v1 sections like this:
 | `field_path`, `field_label` | `target` | Display target metadata. |
 | `raw_value`, `normalized_value`, `engine`, `decision`, `confidence`, `candidate_json`, `ai_status`, `admin_action`, `rfi_template_draft` | `observation` | Display payload. Some fields still depend on legacy payload. |
 | `review_status`, `resolution_status`, `runtime_status_source` | `runtime_status` | Canonical runtime status projection. |
-| `actions.can_open_comparison`, `actions.comparison_url` | `actions` | Canonical comparison navigation points to `/api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison`. |
+| `actions.can_open_comparison`, `actions.comparison_url`, `actions.comparison_disabled_reason` | `actions` | Canonical comparison navigation points to `/api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison` only when the item belongs to the current default runtime bundle. |
 | `queue_status`, `bridge_status`, `bridge_status_source` | `legacy_bridge` | Deprecated compatibility fields. |
 | `created_at` | `projection_meta` or section-specific timestamp | Source timestamp, not a decision timestamp. |
 
@@ -153,7 +153,10 @@ The current flat fields should map into v1 sections like this:
    the legacy flat response.
 4. `ReviewRuntimeContextService` owns runtime reference lookup.
 5. Comparison URLs must be derived from runtime `analysis_run_id` and
-   `queue_item_id`; legacy routes may only point to that runtime API surface.
+   `queue_item_id`, and may only be emitted for items in the current default
+   runtime bundle. Non-default runtime bundles must return
+   `actions.can_open_comparison=false` with `comparison_disabled_reason` instead
+   of an unscoped URL.
 6. The projection layer must not create review decisions, applied results,
    accepted emissions, audit records, or decision receipts.
 7. The projection layer must label legacy sources instead of hiding them.

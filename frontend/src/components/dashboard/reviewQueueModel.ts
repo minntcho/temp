@@ -58,6 +58,7 @@ export interface ReviewQueueViewStatus {
 export interface ReviewQueueViewActions {
   can_open_comparison?: boolean;
   comparison_url?: string;
+  comparison_disabled_reason?: string;
   can_request_evidence?: boolean;
   can_apply_result?: boolean;
 }

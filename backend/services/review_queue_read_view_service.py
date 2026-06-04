@@ -4,11 +4,13 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from services.analysis_runtime_service import AnalysisRuntimeService
 from services.review_queue_projection_service import ReviewQueueProjectionService
 from services.review_runtime_context_service import ReviewRuntimeContextService
 
 
 REVIEW_QUEUE_READ_VIEW_SCHEMA_VERSION = "review_queue_read.v2"
+NON_DEFAULT_RUNTIME_BUNDLE_REASON = "non_default_runtime_bundle"
 
 
 class ReviewQueueReadViewService:
@@ -32,6 +34,26 @@ class ReviewQueueReadViewService:
         return f"/api/analysis-runs/{analysis_run_id}/review-queue/{queue_item_id}/comparison"
 
     @classmethod
+    def comparison_action(
+        cls,
+        *,
+        synthetic_bundle_id: str | None,
+        analysis_run_id: str | None,
+        queue_item_id: str | None,
+    ) -> dict[str, Any]:
+        if not analysis_run_id or not queue_item_id:
+            return {"can_open_comparison": False}
+        if synthetic_bundle_id != AnalysisRuntimeService.bundle_id_from_environment():
+            return {
+                "can_open_comparison": False,
+                "comparison_disabled_reason": NON_DEFAULT_RUNTIME_BUNDLE_REASON,
+            }
+        return {
+            "can_open_comparison": True,
+            "comparison_url": cls.comparison_url(analysis_run_id, queue_item_id),
+        }
+
+    @classmethod
     def from_projection(cls, projection: dict[str, Any]) -> dict[str, Any]:
         observation = projection["observation"]
         runtime_status = projection.get("runtime_status") or {}
@@ -39,19 +61,17 @@ class ReviewQueueReadViewService:
         runtime_ref = projection["runtime_ref"]
         analysis_run_id = runtime_ref.get("analysis_run_id")
         queue_item_id = runtime_ref.get("queue_item_id")
-        comparison_url = (
-            cls.comparison_url(analysis_run_id, queue_item_id)
-            if analysis_run_id and queue_item_id
-            else None
+        comparison_action = cls.comparison_action(
+            synthetic_bundle_id=runtime_ref.get("synthetic_bundle_id"),
+            analysis_run_id=analysis_run_id,
+            queue_item_id=queue_item_id,
         )
         actions = {
-            "can_open_comparison": bool(comparison_url),
+            **comparison_action,
             "can_request_evidence": observation["decision"]
             in {"evidence_required", "new_catalog_candidate"},
             "can_apply_result": runtime_status.get("resolution_status") not in {"RESOLVED"},
         }
-        if comparison_url:
-            actions["comparison_url"] = comparison_url
 
         return {
             "id": projection["identity"]["review_item_id"],

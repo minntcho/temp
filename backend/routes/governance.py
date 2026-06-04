@@ -13,9 +13,17 @@ from services.review_runtime_context_service import ReviewRuntimeContextService
 router = APIRouter(prefix="/api/governance", tags=["Governance"])
 
 
-def _mark_legacy_review_queue_route(response: Response, *, replaced_by: str) -> None:
+def _mark_legacy_review_queue_route(
+    response: Response,
+    *,
+    replaced_by: str | None = None,
+    replacement_disabled_reason: str | None = None,
+) -> None:
     response.headers["X-Endpoint-Lifecycle"] = "legacy-compatibility"
-    response.headers["X-Replaced-By"] = replaced_by
+    if replaced_by:
+        response.headers["X-Replaced-By"] = replaced_by
+    if replacement_disabled_reason:
+        response.headers["X-Replacement-Disabled-Reason"] = replacement_disabled_reason
 
 
 class RejectSubmissionRequest(BaseModel):
@@ -93,13 +101,15 @@ def get_review_queue_comparison(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    comparison_url = ReviewQueueReadViewService.comparison_url(
-        context.link.analysis_run_id,
-        context.link.queue_item_id,
+    comparison_action = ReviewQueueReadViewService.comparison_action(
+        synthetic_bundle_id=context.link.synthetic_bundle_id,
+        analysis_run_id=context.link.analysis_run_id,
+        queue_item_id=context.link.queue_item_id,
     )
     _mark_legacy_review_queue_route(
         response,
-        replaced_by=comparison_url,
+        replaced_by=comparison_action.get("comparison_url"),
+        replacement_disabled_reason=comparison_action.get("comparison_disabled_reason"),
     )
 
     return {

@@ -21,7 +21,10 @@ from database.models import (
     ActivityData,
     AnalysisAppliedResult,
     AnalysisReviewEvent,
+    AnalysisReviewQueueItem,
+    AnalysisRun,
     AuditTrail,
+    InitialAnalysisResult,
     Submission,
     SubmissionAnalysisQueueLink,
     ValidationLog,
@@ -549,6 +552,28 @@ def test_governance_review_queue_canonical_strips_bridge_fields_and_uses_runtime
     assert "legacy_bridge" not in item
 
 
+def test_governance_review_queue_disables_comparison_for_non_default_runtime_bundle():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    move_submission_runtime_bundle(session, submission, "synthetic_imported_bundle")
+    link = runtime_links_for_submission(session, submission)[0]
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get("/api/governance/review-queue")
+
+    assert response.status_code == 200
+    payload = response.json()
+    item = next(row for row in payload["items"] if row["runtime_ref"]["queue_item_id"] == link.queue_item_id)
+    assert item["runtime_ref"]["synthetic_bundle_id"] == "synthetic_imported_bundle"
+    assert item["actions"]["can_open_comparison"] is False
+    assert item["actions"]["comparison_disabled_reason"] == "non_default_runtime_bundle"
+    assert "comparison_url" not in item["actions"]
+
+
 def test_governance_review_queue_canonical_does_not_create_authority_records():
     session = make_session()
     create_pcf_runtime_submission(session)
@@ -718,6 +743,29 @@ def test_governance_review_queue_comparison_route_resolves_linked_validation_log
     )
 
 
+def test_legacy_comparison_route_does_not_advertise_unscoped_replacement_for_non_default_bundle():
+    session = make_session()
+    submission = create_pcf_runtime_submission(session)
+    move_submission_runtime_bundle(session, submission, "synthetic_imported_bundle")
+    power_link = runtime_links_for_submission(session, submission)[1]
+    validation_log = session.query(ValidationLog).filter_by(queue_item_id=power_link.queue_item_id).one()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    response = client.get(f"/api/governance/review-queue/{validation_log.log_id}/comparison")
+
+    assert response.status_code == 200
+    comparison = response.json()
+    assert comparison["analysis_run_id"] == power_link.analysis_run_id
+    assert comparison["queue_item_id"] == power_link.queue_item_id
+    assert response.headers["x-endpoint-lifecycle"] == "legacy-compatibility"
+    assert "x-replaced-by" not in response.headers
+    assert response.headers["x-replacement-disabled-reason"] == "non_default_runtime_bundle"
+
+
 def test_approve_submission_uses_analysis_resolution_command_for_linked_logs(monkeypatch):
     session = make_session()
     submission = create_pcf_runtime_submission(session)
@@ -850,6 +898,40 @@ def create_pcf_runtime_submission(session):
     session.commit()
     session.refresh(submission)
     return submission
+
+
+def move_submission_runtime_bundle(session, submission, bundle_id):
+    links = runtime_links_for_submission(session, submission)
+    analysis_run_ids = {link.analysis_run_id for link in links}
+    initial_result_ids = {link.initial_result_id for link in links}
+    queue_item_ids = {link.queue_item_id for link in links}
+
+    (
+        session.query(AnalysisRun)
+        .filter(AnalysisRun.analysis_run_id.in_(analysis_run_ids))
+        .update({AnalysisRun.synthetic_bundle_id: bundle_id}, synchronize_session=False)
+    )
+    (
+        session.query(InitialAnalysisResult)
+        .filter(InitialAnalysisResult.initial_result_id.in_(initial_result_ids))
+        .update({InitialAnalysisResult.synthetic_bundle_id: bundle_id}, synchronize_session=False)
+    )
+    (
+        session.query(AnalysisReviewQueueItem)
+        .filter(AnalysisReviewQueueItem.queue_item_id.in_(queue_item_ids))
+        .update({AnalysisReviewQueueItem.synthetic_bundle_id: bundle_id}, synchronize_session=False)
+    )
+    (
+        session.query(SubmissionAnalysisQueueLink)
+        .filter(SubmissionAnalysisQueueLink.sub_id == submission.sub_id)
+        .update({SubmissionAnalysisQueueLink.synthetic_bundle_id: bundle_id}, synchronize_session=False)
+    )
+    (
+        session.query(ValidationLog)
+        .filter(ValidationLog.sub_id == submission.sub_id)
+        .update({ValidationLog.synthetic_bundle_id: bundle_id}, synchronize_session=False)
+    )
+    session.commit()
 
 
 def runtime_links_for_submission(session, submission):
