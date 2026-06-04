@@ -28,6 +28,23 @@ def test_supplier_dashboard_only_returns_own_company_submissions():
     assert [item["sub_id"] for item in response.json()] == [own_submission.sub_id]
 
 
+def test_tier0_dashboard_returns_all_company_submissions():
+    session = make_session()
+    first_submission = make_submission(company_id=101)
+    second_submission = make_submission(company_id=202)
+    session.add_all([first_submission, second_submission])
+    session.commit()
+    client = make_client(session, principal(company_id=1, tier_level=0))
+
+    response = client.get("/api/pcf/dashboard")
+
+    assert response.status_code == 200
+    assert {item["sub_id"] for item in response.json()} == {
+        first_submission.sub_id,
+        second_submission.sub_id,
+    }
+
+
 def test_supplier_rollup_cannot_read_another_company_product():
     session = make_session()
     own_product = Product(product_name="Supplier A Pack", company_id=101)
@@ -50,6 +67,24 @@ def test_supplier_rollup_cannot_read_another_company_product():
     response = client.get(f"/api/pcf/rollup/{other_product.product_id}")
 
     assert response.status_code == 404
+
+
+def test_tier0_rollup_can_read_another_company_product():
+    session = make_session()
+    other_product = Product(product_name="Supplier B Pack", company_id=202)
+    session.add(other_product)
+    session.flush()
+    other_submission = make_submission(company_id=202, product_id=other_product.product_id)
+    session.add(other_submission)
+    session.flush()
+    session.add(make_accepted_emission("AE-OTHER", other_submission, 99.0))
+    session.commit()
+    client = make_client(session, principal(company_id=1, tier_level=0))
+
+    response = client.get(f"/api/pcf/rollup/{other_product.product_id}")
+
+    assert response.status_code == 200
+    assert response.json()["total_rollup_tco2eq"] == 99.0
 
 
 def make_client(session, current_user) -> TestClient:

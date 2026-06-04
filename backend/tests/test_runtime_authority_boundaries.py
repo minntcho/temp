@@ -260,6 +260,19 @@ def test_pcf_x_resolution_task_creation_uses_review_items_not_bridge_logs():
     assert "create_material_tasks_for_validation_logs" not in text
 
 
+def test_pcf_company_visibility_policy_stays_behind_scope_helper():
+    route_text = (REPO_ROOT / "backend" / "routes" / "pcf.py").read_text(encoding="utf-8")
+    helper_text = (
+        REPO_ROOT / "backend" / "security" / "company_visibility.py"
+    ).read_text(encoding="utf-8")
+
+    assert "scope_company_owned_query_v1" in route_text
+    assert "_can_view_all_pcf_data" not in route_text
+    assert 'getattr(company, "tier_level"' not in route_text
+    assert "Temporary company visibility v1" in helper_text
+    assert "role and multi-tier object-scope scenarios are not modeled yet" in helper_text
+
+
 def test_x_resolution_packet_reads_require_stored_snapshots():
     text = (REPO_ROOT / "backend" / "services" / "x_resolution_service.py").read_text(
         encoding="utf-8"

@@ -7,6 +7,7 @@ from database import schemas
 from database.connection import get_db
 from database.models import Product, Submission, User
 from security.authz import Action, require_action
+from security.company_visibility import scope_company_owned_query_v1
 from services.pcf_submission_command_service import (
     PcfSubmissionCommandService,
     PcfSubmissionConflict,
@@ -15,11 +16,6 @@ from services.pcf_submission_command_service import (
 from services.rollup_service import RollupService
 
 router = APIRouter(prefix="/api/pcf", tags=["PCF Calculation"])
-
-
-def _can_view_all_pcf_data(current_user: User) -> bool:
-    company = getattr(current_user, "company", None)
-    return getattr(company, "tier_level", None) == 0
 
 
 @router.post("/calculate")
@@ -70,12 +66,11 @@ def get_pcf_dashboard(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.PCF_DASHBOARD_READ)),
 ):
-    submissions_query = db.query(Submission)
-    if not _can_view_all_pcf_data(current_user):
-        submissions_query = submissions_query.filter(
-            Submission.company_id == current_user.company_id
-        )
-    submissions = submissions_query.all()
+    submissions = scope_company_owned_query_v1(
+        db.query(Submission),
+        current_user,
+        Submission.company_id,
+    ).all()
     return [
         schemas.SubmissionResponse.from_orm_with_masking(
             submission,
@@ -91,15 +86,11 @@ def get_product_rollup(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_action(Action.PCF_ROLLUP_READ)),
 ):
-    if not _can_view_all_pcf_data(current_user):
-        product = (
-            db.query(Product)
-            .filter(
-                Product.product_id == product_id,
-                Product.company_id == current_user.company_id,
-            )
-            .first()
-        )
-        if product is None:
-            raise HTTPException(status_code=404, detail="Product not found")
+    product = scope_company_owned_query_v1(
+        db.query(Product).filter(Product.product_id == product_id),
+        current_user,
+        Product.company_id,
+    ).first()
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
     return RollupService.calculate_accepted_emission_rollup(db, product_id)
