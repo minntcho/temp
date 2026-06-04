@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from database.models import SyntheticImportBatch
-from services.synthetic_seed_importer import import_synthetic_seed_run
+from services.synthetic_seed_importer import import_synthetic_seed_artifacts
 from tools.synthetic_data.hash_utils import sha256_file
 from tools.synthetic_data.manifest_validator import resolve_bundle_path, validate_manifest_bundle
 
@@ -53,9 +53,9 @@ def import_synthetic_artifact_bundle(db: Session, run_dir: Path | str) -> Synthe
     try:
         validation = validate_manifest_bundle(resolved_run_dir)
         manifest = load_manifest(resolved_run_dir)
-        require_db_seed_artifacts(manifest)
+        artifact_paths = resolve_db_seed_artifact_paths(manifest=manifest, run_dir=resolved_run_dir)
 
-        seed_result = import_synthetic_seed_run(db, resolved_run_dir)
+        seed_result = import_synthetic_seed_artifacts(db, resolved_run_dir, artifact_paths)
         imported_at = datetime.utcnow()
         result = SyntheticArtifactImportResult(
             bundle_id=validation.bundle_id,

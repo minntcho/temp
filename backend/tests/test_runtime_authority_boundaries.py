@@ -229,7 +229,8 @@ def test_synthetic_validation_logs_are_documented_as_legacy_bridge_fixtures():
             "rather than\nreview authority",
         ),
         "docs/superpowers/plans/2026-06-04-synthetic-generator-runtime-authority-gaps.md": (
-            "G1, G3, G4, and G5 are complete",
+            "G1 through G5 are complete",
+            "Artifact-bundle DB seed import now uses manifest-declared JSONL artifacts",
             "`ValidationLog` generated rows are legacy bridge/projection fixtures, not authority",
         ),
     }

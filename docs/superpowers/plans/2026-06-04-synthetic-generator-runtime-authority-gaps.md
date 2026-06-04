@@ -1,6 +1,6 @@
 # Synthetic Generator Runtime Authority Gap Plan
 
-Status: current tracker. G1, G3, G4, and G5 are complete; G2 JSONL seed import remains pending.
+Status: current tracker. G1 through G5 are complete. Artifact-bundle DB seed import now uses manifest-declared JSONL artifacts; the direct CSV seed helper remains explicit legacy compatibility.
 
 This plan audits the `tools/synthetic_data` generator and backend import path against the runtime authority work that has landed so far: DB-backed analysis runtime, `ReviewRuntimeContextService`, direct review links, X-resolution packet snapshots, review queue projection contracts, and review trace identity planning.
 
@@ -24,11 +24,13 @@ The generator writes:
 
 This means JSONL artifacts exist and are hashable.
 
-### DB seed import is still CSV-backed
+### DB seed import now uses manifest JSONL artifacts
 
 The backend import CLI now enters through `import_synthetic_artifact_bundle()`, which validates the manifest and required db seed artifacts.
 
-However, the actual DB seed import still delegates to `import_synthetic_seed_run()`, which reads fixed CSV paths under:
+The actual artifact-bundle seed import now resolves manifest-declared JSONL paths and delegates to `import_synthetic_seed_artifacts()`.
+
+The direct helper `import_synthetic_seed_run()` still reads fixed CSV paths under:
 
 ```text
 run_dir/db_seed/*.csv
@@ -37,11 +39,9 @@ run_dir/db_seed/*.csv
 Therefore the current state is:
 
 ```text
-JSONL artifacts are produced and validated,
-but db seed truth for import still comes from CSV.
+JSONL artifacts are produced, validated, and used as the artifact-bundle DB seed import source.
+CSV seed files remain compatibility exports and an explicit legacy direct-helper path.
 ```
-
-This is a real gap, but it is not the first implementation gap to close.
 
 ### ValidationLog remains a generated fixture
 
@@ -220,19 +220,21 @@ Foundation status:
 
 - `synthetic_artifact_importer` can resolve required `db_seed` JSONL artifact paths from `manifest.json`;
 - `synthetic_seed_importer` exposes a parallel JSONL seed artifact import path that reuses the existing DB row builders and validators;
-- `import_synthetic_artifact_bundle()` still reads fixed `db_seed/*.csv` files until the next importer migration slice switches its default source.
+- `import_synthetic_artifact_bundle()` now uses manifest-declared JSONL artifacts as its default DB seed source;
+- `import_synthetic_seed_run()` still reads fixed `db_seed/*.csv` files as an explicit legacy direct-helper path.
 
 ## Current Order And Remaining Work
 
 ```text
 Done:
 G1. map synthetic generator runtime authority gaps
+G2. switch db seed importer from CSV paths to manifest JSONL artifacts
 G4. emit/import synthetic review runtime links
 G3. mark synthetic validation logs as legacy bridge fixtures
 G5. add review_event_id to synthetic applied result artifacts
 
 Pending:
-G2. switch db seed importer from CSV paths to manifest JSONL artifacts
+None in this tracker.
 ```
 
 ## Why G4 Before G2
@@ -250,18 +252,17 @@ The safer sequence is:
 2. then move the importer to canonical JSONL transport.
 ```
 
-The repo has followed this sequence for G3, G4, and G5. The remaining G2 importer migration can now focus on transport/source-of-truth changes instead of re-litigating the runtime authority boundary.
+The repo followed this sequence for G3, G4, G5, and then G2. The remaining follow-up is no longer transport migration; it is any future cleanup that retires or rewrites the legacy CSV seed contract.
 
 ## Non-Goals
 
 This plan does not:
 
 - change generator code;
-- change importer code;
 - add new DB schema;
 - remove CSV outputs;
 - delete or rename `ValidationLog`;
-- require JSONL-only imports immediately;
+- remove the explicit legacy CSV seed helper immediately;
 - infer historical `review_event_id` links for rows generated before explicit linkage existed;
 - make synthetic expected effects into governance authority.
 
@@ -269,8 +270,8 @@ This plan does not:
 
 This tracker is current when the repo records that:
 
-- generator JSONL emission is not enough while DB seed import still reads CSV;
+- artifact-bundle DB seed import uses manifest-declared JSONL artifacts as the canonical source;
+- CSV seed outputs and the direct CSV helper are legacy compatibility, not artifact-bundle authority;
 - synthetic `review_context` artifacts now exercise direct review runtime links with synthetic data;
 - `ValidationLog` generated rows are legacy bridge/projection fixtures, not authority;
-- `review_event_id` in generated applied result artifacts is explicit for newly generated bundles;
-- JSONL import migration is important but should follow path-coverage work.
+- `review_event_id` in generated applied result artifacts is explicit for newly generated bundles.

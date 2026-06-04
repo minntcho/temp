@@ -72,6 +72,31 @@ def test_import_synthetic_artifact_bundle_imports_db_seed_and_returns_audit_cont
         assert audit.imported_at == result.imported_at
 
 
+def test_import_synthetic_artifact_bundle_uses_manifest_jsonl_artifacts_without_csv_seed_files():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = generate_seed_run(Path(tmpdir))
+        manifest_path = run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        custom_submissions_path = run_dir / "artifacts" / "db_seed" / "custom_submissions.jsonl"
+        (run_dir / "artifacts" / "db_seed" / "submissions.jsonl").rename(custom_submissions_path)
+        for artifact in manifest["artifacts"]:
+            if artifact["artifact_id"] == "submissions":
+                artifact["path"] = "artifacts/db_seed/custom_submissions.jsonl"
+                break
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        for path in (run_dir / "db_seed").glob("*.csv"):
+            path.unlink()
+        session = make_session()
+
+        result = import_synthetic_artifact_bundle(session, run_dir)
+
+        assert result.record_counts["submissions"] == 6
+        assert session.query(Submission).filter_by(sub_id=9003).one().synthetic_bundle_id == "review_smoke_seed_1"
+        audit = session.query(SyntheticImportBatch).filter_by(bundle_id="review_smoke_seed_1").one()
+        assert audit.import_status == "IMPORTED"
+        assert audit.row_counts == result.record_counts
+
+
 def test_import_synthetic_artifact_bundle_upserts_audit_row_for_same_bundle():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = generate_seed_run(Path(tmpdir))
