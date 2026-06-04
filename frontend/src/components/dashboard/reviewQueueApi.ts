@@ -1,19 +1,11 @@
 import apiClient from '@/lib/api';
-import {
-  ReviewQueueItem,
+import type {
+  ReviewQueueReadViewResponse,
   ReviewQueueViewItem,
-  toReviewQueueViewItem,
 } from './reviewQueueModel';
-
-interface LegacyReviewQueueResponse {
-  items: ReviewQueueItem[];
-}
-
-export async function fetchLegacyReviewQueueViewItems(): Promise<ReviewQueueViewItem[]> {
-  const response = await apiClient.get<LegacyReviewQueueResponse>('/api/governance/review-queue');
-  return response.data.items.map(toReviewQueueViewItem);
-}
+import { toReviewQueueViewItemFromReadView } from './reviewQueueModel';
 
 export async function fetchReviewQueueViewItems(): Promise<ReviewQueueViewItem[]> {
-  return fetchLegacyReviewQueueViewItems();
+  const response = await apiClient.get<ReviewQueueReadViewResponse>('/api/governance/review-queue-v2');
+  return response.data.items.map(toReviewQueueViewItemFromReadView);
 }

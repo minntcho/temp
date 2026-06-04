@@ -49,6 +49,7 @@ const {
   resolveReviewQueueItems,
   resolveXResolutionTasks,
   toReviewQueueViewItem,
+  toReviewQueueViewItemFromReadView,
 } = moduleRef.exports;
 
 assert.equal(DEMO_REVIEW_ITEMS.length, 3);
@@ -143,6 +144,58 @@ assert.equal(resolvedDemo.source, 'demo');
 assert.equal(resolvedDemo.items.length, DEMO_REVIEW_ITEMS.length);
 assert.equal(resolvedDemo.items[0].item_key, 'legacy:90001');
 assert.equal(Object.hasOwn(resolvedDemo.items[0], 'queue_status'), false);
+
+const readViewItem = toReviewQueueViewItemFromReadView({
+  id: 'runtime:pcf_runtime:AR-0001:RQ-0001',
+  runtime_ref: {
+    synthetic_bundle_id: 'pcf_runtime',
+    analysis_run_id: 'AR-0001',
+    queue_item_id: 'RQ-0001',
+    initial_result_id: 'IAR-0001',
+  },
+  target: {
+    sub_id: 9001,
+    activity_id: 1234,
+    field_path: 'activity_data.raw_input',
+    field_label: 'Material',
+  },
+  observation: {
+    field_path: 'activity_data.raw_input',
+    field_label: 'Material',
+    raw_value: 'synthetic-api-row',
+    normalized_value: 'UNKNOWN',
+    engine: 'analysis_runtime',
+    decision: 'evidence_required',
+    candidate_json: [],
+    confidence: 0.2,
+    ai_status: 'not_run',
+  },
+  status: {
+    review_status: 'HUMAN_CONFIRMED',
+    resolution_status: 'RESOLVED',
+    source: 'analysis_review_event_projection',
+  },
+});
+
+assert.equal(readViewItem.item_key, 'runtime:pcf_runtime:AR-0001:RQ-0001');
+assert.equal(readViewItem.sub_id, 9001);
+assert.equal(readViewItem.field_path, 'activity_data.raw_input');
+assert.equal(readViewItem.field_label, 'Material');
+assert.equal(readViewItem.raw_value, 'synthetic-api-row');
+assert.equal(readViewItem.normalized_value, 'UNKNOWN');
+assert.equal(readViewItem.status.review_status, 'HUMAN_CONFIRMED');
+assert.equal(readViewItem.status.resolution_status, 'RESOLVED');
+assert.equal(readViewItem.runtime_ref.synthetic_bundle_id, 'pcf_runtime');
+assert.equal(readViewItem.runtime_ref.analysis_run_id, 'AR-0001');
+assert.equal(readViewItem.runtime_ref.queue_item_id, 'RQ-0001');
+assert.equal(readViewItem.runtime_ref.initial_result_id, 'IAR-0001');
+assert.equal(Object.hasOwn(readViewItem, 'review_item_id'), false);
+assert.equal(Object.hasOwn(readViewItem, 'queue_status'), false);
+assert.equal(Object.hasOwn(readViewItem, 'bridge_status'), false);
+assert.equal(Object.hasOwn(readViewItem, 'bridge_status_source'), false);
+assert.equal(Object.hasOwn(readViewItem, 'legacy_bridge'), false);
+assert.equal(Object.hasOwn(readViewItem, 'rfi_template_draft'), false);
+assert.equal(Object.hasOwn(readViewItem, 'compat'), false);
 
 const summary = buildReviewQueueSummary(demoViewItems, {
   [getReviewItemKey(materialViewItem)]: materialDraft,

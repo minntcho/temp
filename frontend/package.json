@@ -15,6 +15,7 @@
     "test:injection-workflow": "node scripts/injection-workflow-model.test.cjs",
     "test:layout-visibility": "node scripts/layout-visibility.test.cjs",
     "test:anomaly-review": "node scripts/anomaly-review-model.test.cjs",
+    "test:review-queue-api": "node scripts/review-queue-api.test.cjs",
     "test:review-queue": "node scripts/review-queue-model.test.cjs",
     "start": "next start",
     "lint": "next lint"

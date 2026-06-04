@@ -81,6 +81,44 @@ export interface ReviewQueueViewItem {
   };
 }
 
+export interface ReviewQueueReadViewTarget {
+  sub_id?: number;
+  activity_id?: number;
+  field_path?: string;
+  field_label?: string;
+}
+
+export interface ReviewQueueReadViewObservation {
+  field_path?: string;
+  field_label?: string;
+  raw_value: string | number;
+  normalized_value?: string | number;
+  engine?: string;
+  decision: string;
+  candidate_json?: ReviewCandidate[];
+  confidence?: number;
+  ai_status?: string;
+}
+
+export interface ReviewQueueReadViewItem {
+  id: string;
+  runtime_ref: ReviewQueueRuntimeRef;
+  target: ReviewQueueReadViewTarget;
+  observation: ReviewQueueReadViewObservation;
+  status?: ReviewQueueViewStatus & {
+    source?: string;
+  };
+}
+
+export interface ReviewQueueReadViewResponse {
+  items: ReviewQueueReadViewItem[];
+  meta?: {
+    schema_version?: string;
+    endpoint_lifecycle?: string;
+    canonical_target?: string;
+  };
+}
+
 export interface XResolutionTask {
   synthetic_bundle_id: string;
   task_id: string;
@@ -476,6 +514,31 @@ export function toReviewQueueViewItem(item: ReviewQueueItem): ReviewQueueViewIte
     source_batch_id: item.source_batch_id,
     source_item_type: item.source_item_type,
     compat: legacyId ? { legacy_review_item_id: legacyId } : undefined,
+  };
+}
+
+export function toReviewQueueViewItemFromReadView(
+  item: ReviewQueueReadViewItem,
+): ReviewQueueViewItem {
+  const fieldPath = item.observation.field_path || item.target.field_path || 'unknown';
+
+  return {
+    item_key: item.id,
+    sub_id: item.target.sub_id,
+    field_path: fieldPath,
+    field_label: item.observation.field_label || item.target.field_label,
+    raw_value: item.observation.raw_value,
+    normalized_value: item.observation.normalized_value,
+    engine: item.observation.engine || 'analysis_runtime',
+    decision: item.observation.decision,
+    candidate_json: item.observation.candidate_json || [],
+    confidence: item.observation.confidence,
+    ai_status: item.observation.ai_status,
+    status: {
+      review_status: item.status?.review_status,
+      resolution_status: item.status?.resolution_status,
+    },
+    runtime_ref: item.runtime_ref,
   };
 }
 

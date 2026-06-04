@@ -26,7 +26,8 @@ implementation has started with `ReviewQueueProjectionService`, including a
 direct `ReviewRuntimeLink` projection source backed by analysis runtime rows.
 The legacy governance route still returns the legacy flat response, while
 `GET /api/governance/review-queue-v2` exposes a transitional bridge-free read
-view for consumer cutover.
+view for consumer cutover. Frontend Review Queue surfaces now consume that v2
+read view through `ReviewQueueViewItem`.
 
 The committed payload trace identity plan is documented in
 `../superpowers/plans/2026-06-03-review-trace-identity-contract.md`. Projection
