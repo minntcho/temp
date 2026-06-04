@@ -250,6 +250,20 @@ def list_rollup_snapshot_decision_receipts(
     return {"status": "success", "data": receipts}
 
 
+@router.get("/{snapshot_id}/decision-attempts")
+def list_rollup_snapshot_decision_attempts(
+    snapshot_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_action(Action.ROLLUP_SNAPSHOT_DECISION_ATTEMPT_READ)),
+):
+    try:
+        attempts = DecisionAttemptService.list_rollup_snapshot_attempts(db, snapshot_id=snapshot_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {"status": "success", "data": attempts}
+
+
 @router.post("/{snapshot_id}/retract")
 def retract_rollup_snapshot(
     snapshot_id: str,

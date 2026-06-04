@@ -587,6 +587,9 @@ Authenticated actor with rollup_snapshot.publish permission
 -> command guard rejects the transition
 -> HTTP 409
 -> DecisionAttempt(action=rollup_snapshot.publish, outcome=DENY, deny_stage=COMMAND_GUARD)
+
+GET /api/rollup-snapshots/{snapshot_id}/decision-attempts
+-> recorded DecisionAttempt metadata for that snapshot
 ```
 
 `DecisionAttempt` v1 is intentionally narrower than `DecisionReceipt`. It is not
@@ -594,7 +597,8 @@ a receipt for a completed transition, does not reference
 `RollupSnapshotStatusEvent`, and does not hash command input payloads. Anonymous
 401 requests do not write rows. The command guard scope is limited to rollup
 publish status/precondition rejects. Other command guard denials, validation
-failures, and all-action audit coverage remain future work.
+failures, and all-action audit coverage remain future work. The read route
+returns stored metadata only, not request bodies.
 
 ### Artifact API split
 

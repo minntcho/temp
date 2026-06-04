@@ -621,6 +621,63 @@ def test_publish_route_rejects_anonymous_request_without_decision_attempt():
     assert session.query(db_models.DecisionAttempt).count() == 0
 
 
+def test_list_decision_attempts_route_returns_recorded_denial_history():
+    session = make_session()
+    product, _child = create_product_tree_with_accepted_emissions(session)
+    snapshot = create_approved_rollup_snapshot(session, product.product_id)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_supplier_user
+    client = TestClient(app)
+
+    try:
+        denied_response = client.post(
+            f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            json={"changed_at": "2026-06-02T13:00:00"},
+        )
+        app.dependency_overrides[get_current_user] = fake_buyer_user
+        response = client.get(f"/api/rollup-snapshots/{snapshot['snapshot_id']}/decision-attempts")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert denied_response.status_code == 403
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "success"
+
+    attempt = session.query(db_models.DecisionAttempt).one()
+    assert payload["data"] == [
+        {
+            "decision_attempt_id": attempt.decision_attempt_id,
+            "action": "rollup_snapshot.publish",
+            "subject_type": "RollupSnapshot",
+            "subject_id": snapshot["snapshot_id"],
+            "actor_user_id": "supplier-admin@local",
+            "actor_company_id": 2,
+            "outcome": "DENY",
+            "deny_stage": "AUTHZ",
+            "deny_reason": "missing_required_action",
+            "request_path": f"/api/rollup-snapshots/{snapshot['snapshot_id']}/publish",
+            "request_method": "POST",
+            "created_at": attempt.created_at,
+        }
+    ]
+
+
+def test_list_decision_attempts_route_returns_404_for_missing_snapshot():
+    session = make_session()
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = fake_buyer_user
+    client = TestClient(app)
+
+    try:
+        response = client.get("/api/rollup-snapshots/RS-NOPE/decision-attempts")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert "rollup snapshot not found" in response.json()["detail"]
+
+
 def test_get_publish_decision_receipt_route_returns_recorded_hashes():
     session = make_session()
     product, _child = create_product_tree_with_accepted_emissions(session)
